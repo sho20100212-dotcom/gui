@@ -689,35 +689,39 @@ public class CarpetGuiScreen extends Screen {
         }
     }
 
-    private void renderPhotoStyleToggle(DrawContext context, int rightX, int centerY, boolean isOn) {
+    private void drawPill(DrawContext context, int x, int y, int w, int h, int color) {
+        int r = h / 2;
+        if (w <= h) {
+            drawFilledCircle(context, x + w / 2, y + h / 2, r, color);
+            return;
+        }
+        drawFilledCircle(context, x + r, y + r, r, color);
+        drawFilledCircle(context, x + w - r - 1, y + r, r, color);
+        context.fill(x + r, y, x + w - r, y + h, color);
+    }
+
+    private void renderPhotoStyleToggle(DrawContext context, int rightX, int centerY, boolean isOn, boolean hovered) {
         // 写真のスイッチに近いピル型トラック＋丸い白っぽいツマミ
         int trackW = 28;
         int trackH = 12;
         int x = rightX - trackW;
         int y = centerY - trackH / 2;
-        int r = trackH / 2;
 
-        int outerBorder = isOn ? 0xFF6EE7A0 : 0xFFD0D7DE;
-        int trackFill = isOn ? 0xCC2EA043 : 0xAA6E7681;
+        int outerColor = isOn ? 0xFF6EE7A0 : (hovered ? 0xFFFFFFFF : 0xFFD0D7DE);
         int innerWell = isOn ? 0xFF238636 : 0xFF57606A;
+        int trackFill = isOn ? 0xCC2EA043 : 0xAA6E7681;
 
         // 外枠ピル
-        drawFilledCircle(context, x + r, y + r, r, outerBorder);
-        drawFilledCircle(context, x + trackW - r - 1, y + r, r, outerBorder);
-        context.fill(x + r, y, x + trackW - r, y + trackH, outerBorder);
-
+        drawPill(context, x, y, trackW, trackH, outerColor);
         // 内部トラック
-        int inY = y + 1;
-        int inH = trackH - 2;
-        int inR = inH / 2;
-        drawFilledCircle(context, x + 1 + inR, inY + inR, inR, trackFill);
-        drawFilledCircle(context, x + trackW - 2 - inR, inY + inR, inR, trackFill);
-        context.fill(x + 1 + inR, inY, x + trackW - 1 - inR, inY + inH, innerWell);
+        drawPill(context, x + 1, y + 1, trackW - 2, trackH - 2, innerWell);
+        drawPill(context, x + 2, y + 2, trackW - 4, trackH - 4, trackFill);
 
         // 丸いツマミ（オフは左、オンは右）
         int knobR = 4;
         int knobCy = y + trackH / 2;
         int knobCx = isOn ? (x + trackW - knobR - 3) : (x + knobR + 3);
+        drawFilledCircle(context, knobCx, knobCy, knobR + 1, 0x66000000);
         drawFilledCircle(context, knobCx, knobCy, knobR, 0xFFF6F8FA);
     }
 
@@ -797,7 +801,7 @@ public class CarpetGuiScreen extends Screen {
             context.drawTextWithShadow(this.textRenderer, clippedEn, nameStartX, y + 15, COLOR_TEXT_SECONDARY);
 
             if (isOn || isOff) {
-                renderPhotoStyleToggle(context, rowRight - 6, y + boxH / 2, isOn);
+                renderPhotoStyleToggle(context, rowRight - 6, y + boxH / 2, isOn, isHovered);
             } else if (formattedValue != null) {
                 context.drawTextWithShadow(this.textRenderer, formattedValue, valueDrawX, y + (boxH - 8) / 2, COLOR_TEXT_PRIMARY);
             }
@@ -1167,7 +1171,6 @@ public class CarpetGuiScreen extends Screen {
                     return true;
                 }
 
-                // 選択と同時に真偽値ルールなら1クリックで即オン/オフ切替
                 selectRule(rule);
                 toggleRuleValue(rule);
                 return true;

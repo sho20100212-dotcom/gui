@@ -11,12 +11,6 @@ public class CarpetGuiTranslations {
         loadChunk1(DESCRIPTIONS);
         loadChunk2(DESCRIPTIONS);
         loadChunk3(DESCRIPTIONS);
-        loadChunk4(DESCRIPTIONS);
-        loadChunk5(DESCRIPTIONS);
-        loadChunk6(DESCRIPTIONS);
-        loadChunk7(DESCRIPTIONS);
-        loadChunk8(DESCRIPTIONS);
-        loadChunk9(DESCRIPTIONS);
     }
 
     public static String getDescription(String ruleName) {
@@ -66,7 +60,7 @@ public class CarpetGuiTranslations {
         map.put("breedingCooldownDisabled", "すべてのMobの繁殖クールダウンをなくし、連続で繁殖できるようにします。");
         map.put("carpetCommandPermissionLevel", "/carpet コマンドを実行するために必要な権限レベルを設定します（.confでも指定可能）。");
         map.put("carpets", "カーペットを使った特定の挙動や権限制限を制御します。");
-        map.put("cauldronBlockItemInteractFix", "大釜にブロックを設置する際の操作判定を修正します。");
+        map.put("cauldronBlockItemInteractFix", "大釜（かまど/水入り等）にブロックを設置する際の操作判定を修正します。");
         map.put("chainStone", "特定の石ブロックがピストン等で連鎖して押し引きされるようにします。");
         map.put("chatMessageLengthLimitUnlocked", "チャットメッセージやコマンド文字列の長さ制限を解除します。");
         map.put("chickenShearing", "ニワトリにハサミを使って羽根を刈り取れるようにします（刈るたびにニワトリにダメージが入ります）。");
@@ -199,14 +193,4 @@ public class CarpetGuiTranslations {
         map.put("xpNoCooldown", "プレイヤーが経験値オーブを回収する際のクールダウンをなくし、瞬時に全回収します。");
         map.put("yeetUpdateSuppressionCrash", "更新抑制による例外エラーを完全に握りつぶしてサーバー稼働を継続させます。");
     }
-
-    private static void loadChunk4(Map<String, String> map) {}
-    private static void loadChunk5(Map<String, String> map) {}
-    private static void loadChunk6(Map<String, String> map) {}
-    private static void loadChunk7(Map<String, String> map) {}
-    private static void loadChunk8(Map<String, String> map) {}
-    private static void loadChunk9(Map<String, String> map) {}
 }
-```[cite: 2]
-
-もし「この特定のルール名（英語のまま残っているもの）の説明文も日本語にしてほしい」というものがあれば、ルール名をそのまま送っていただければ個別に追加します。

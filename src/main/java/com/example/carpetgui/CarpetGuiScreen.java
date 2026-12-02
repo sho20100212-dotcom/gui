@@ -16,7 +16,7 @@ import java.util.*;
 import java.util.stream.Collectors;
 
 public class CarpetGuiScreen extends Screen {
-    private static final String TAB_FAVORITES = "★ お気に入り";
+    private static final String TAB_FAVORITES = "FAVORITES";
     private static final String TAB_ALL = "すべて";
     private static final int TOP_BAR_HEIGHT = 20;
 
@@ -91,18 +91,17 @@ public class CarpetGuiScreen extends Screen {
         this.rightPanelX = (int) (this.width * 0.62) + 8;
         this.rightPanelWidth = Math.max(80, this.width - this.rightPanelX - 10);
 
-        int searchWidth = 66;
-        int searchX = this.width - searchWidth - 1;
+        // 右上の検索入力ウィジェット（枠・背景なし。文字入力時に右上に表示）
+        int searchInputW = 90;
         this.searchField = new TextFieldWidget(
                 this.textRenderer,
-                searchX + 4,
+                this.width - searchInputW - 22,
                 6,
-                searchWidth - 6,
-                14,
-                Text.literal("🔍")
+                searchInputW,
+                12,
+                Text.literal("")
         );
         this.searchField.setDrawsBackground(false);
-        this.searchField.setPlaceholder(Text.literal("🔍").formatted(Formatting.GRAY));
         this.searchField.setChangedListener(text -> {
             this.scrollOffset = 0;
             updateFilteredRules();
@@ -370,26 +369,54 @@ public class CarpetGuiScreen extends Screen {
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         context.fill(0, 0, this.width, this.height, 0x99000000);
 
-        renderTabsAndSearchBox(context);
+        renderTabsAndIcons(context);
         renderRuleList(context, mouseX, mouseY);
         renderRightPanel(context, mouseX, mouseY);
 
         super.render(context, mouseX, mouseY, delta);
     }
 
-    private int getTabAreaWidth() {
-        return Math.max(120, this.width - 70);
+    private int getFavIconWidth() {
+        return 20;
     }
 
-    private void renderTabsAndSearchBox(DrawContext context) {
-        int count = Math.max(1, tabs.size());
+    private int getSearchIconX() {
+        return this.width - 18;
+    }
+
+    private int getTabAreaStartX() {
+        return getFavIconWidth();
+    }
+
+    private int getTabAreaWidth() {
+        int activeSearchW = (searchField != null && (searchField.isFocused() || !searchField.getText().isEmpty())) ? 94 : 4;
+        return Math.max(100, getSearchIconX() - activeSearchW - getTabAreaStartX());
+    }
+
+    private void renderTabsAndIcons(DrawContext context) {
+        // 左端：囲いなしの ☆ / ★ アイコンのみ
+        boolean favSelected = TAB_FAVORITES.equals(selectedTab);
+        String favIcon = favSelected ? "★" : "☆";
+        int favColor = favSelected ? 0xFFFFD700 : 0xFFE6EDF3;
+        context.drawCenteredTextWithShadow(this.textRenderer, favIcon, 10, 6, favColor);
+
+        // 通常タブ
+        List<String> normalTabs = new ArrayList<>();
+        for (String t : tabs) {
+            if (!TAB_FAVORITES.equals(t)) {
+                normalTabs.add(t);
+            }
+        }
+
+        int count = Math.max(1, normalTabs.size());
+        int startX = getTabAreaStartX();
         int areaWidth = getTabAreaWidth();
         int tabWidth = areaWidth / count;
 
-        for (int i = 0; i < tabs.size(); i++) {
-            String tabName = tabs.get(i);
-            int x = i * tabWidth;
-            int w = (i == tabs.size() - 1) ? (areaWidth - x) : (tabWidth - 1);
+        for (int i = 0; i < normalTabs.size(); i++) {
+            String tabName = normalTabs.get(i);
+            int x = startX + i * tabWidth;
+            int w = (i == normalTabs.size() - 1) ? (startX + areaWidth - x) : (tabWidth - 1);
             boolean isSelected = tabName.equals(selectedTab);
 
             int bgColor = isSelected ? 0xCC3A404D : 0xCC141414;
@@ -400,10 +427,7 @@ public class CarpetGuiScreen extends Screen {
                 context.fill(x + 1, TOP_BAR_HEIGHT - 2, x + w - 1, TOP_BAR_HEIGHT, 0xFF4A90E2);
             }
 
-            int textColor = TAB_FAVORITES.equals(tabName)
-                    ? (isSelected ? 0xFFFFD700 : 0xFFDAA520)
-                    : (isSelected ? 0xFFFFFFFF : 0xFFBBBBBB);
-
+            int textColor = isSelected ? 0xFFFFFFFF : 0xFFBBBBBB;
             int rawTextWidth = this.textRenderer.getWidth(tabName);
             int maxTextWidth = Math.max(16, w - 4);
             context.getMatrices().push();
@@ -418,11 +442,11 @@ public class CarpetGuiScreen extends Screen {
             context.getMatrices().pop();
         }
 
-        int sx = areaWidth + 1;
-        int sw = this.width - sx - 1;
+        // 右端：囲いなしの虫眼鏡アイコンのみ
         boolean searchFocused = searchField != null && searchField.isFocused();
-        context.fill(sx, 0, sx + sw, TOP_BAR_HEIGHT, 0x88141414);
-        context.drawBorder(sx, 0, sw, TOP_BAR_HEIGHT, searchFocused ? 0xFF8899AA : 0xFF444444);
+        String qText = searchField != null ? searchField.getText() : "";
+        int lensColor = (searchFocused || !qText.isEmpty()) ? 0xFF7FDBFF : 0xFFE6EDF3;
+        context.drawCenteredTextWithShadow(this.textRenderer, "🔍", getSearchIconX() + 8, 6, lensColor);
     }
 
     private void renderRuleList(DrawContext context, int mouseX, int mouseY) {
@@ -434,7 +458,7 @@ public class CarpetGuiScreen extends Screen {
 
         if (filteredRules.isEmpty()) {
             String emptyMsg = TAB_FAVORITES.equals(selectedTab)
-                    ? "お気に入り登録されたルールはありません（左端の ★ で追加）"
+                    ? "お気に入り登録されたルールはありません（左端の ☆ で追加）"
                     : "該当するルールが見つかりません";
             context.drawCenteredTextWithShadow(this.textRenderer, emptyMsg, listWidth / 2, listTop + 30, 0xFFAAAAAA);
         }
@@ -473,7 +497,6 @@ public class CarpetGuiScreen extends Screen {
             int nameMaxRight = Math.max(nameStartX + 10, rowRight - valWidth - 12);
             int availW = nameMaxRight - nameStartX;
 
-            // 上段：日本語名、下段：英語名（元のルール名）
             String jpName = extractJapaneseNameOnly(rule.name());
             String enName = rule.name();
 
@@ -772,12 +795,20 @@ public class CarpetGuiScreen extends Screen {
             }
         }
 
-        int areaWidth = getTabAreaWidth();
-        if (mouseY >= 0 && mouseY <= TOP_BAR_HEIGHT && mouseX > areaWidth) {
+        // 左端 ☆ / ★ クリック
+        if (mouseY >= 0 && mouseY <= TOP_BAR_HEIGHT && mouseX >= 0 && mouseX < getFavIconWidth()) {
+            this.selectedTab = TAB_FAVORITES;
+            this.scrollOffset = 0;
+            updateFilteredRules();
+            return true;
+        }
+
+        // 右端 🔍 クリック
+        if (mouseY >= 0 && mouseY <= TOP_BAR_HEIGHT && mouseX >= getSearchIconX() - 2) {
             if (searchField != null) {
                 this.setFocused(searchField);
                 searchField.setFocused(true);
-                return searchField.mouseClicked(mouseX, mouseY, button);
+                return true;
             }
         }
 
@@ -799,11 +830,19 @@ public class CarpetGuiScreen extends Screen {
             return true;
         }
 
-        if (mouseY >= 0 && mouseY <= TOP_BAR_HEIGHT && mouseX <= areaWidth) {
-            int tabWidth = areaWidth / Math.max(1, tabs.size());
-            int clickedIndex = (int) (mouseX / Math.max(1, tabWidth));
-            if (clickedIndex >= 0 && clickedIndex < tabs.size()) {
-                this.selectedTab = tabs.get(clickedIndex);
+        int startX = getTabAreaStartX();
+        int areaWidth = getTabAreaWidth();
+        if (mouseY >= 0 && mouseY <= TOP_BAR_HEIGHT && mouseX >= startX && mouseX <= startX + areaWidth) {
+            List<String> normalTabs = new ArrayList<>();
+            for (String t : tabs) {
+                if (!TAB_FAVORITES.equals(t)) {
+                    normalTabs.add(t);
+                }
+            }
+            int tabWidth = areaWidth / Math.max(1, normalTabs.size());
+            int clickedIndex = (int) ((mouseX - startX) / Math.max(1, tabWidth));
+            if (clickedIndex >= 0 && clickedIndex < normalTabs.size()) {
+                this.selectedTab = normalTabs.get(clickedIndex);
                 this.scrollOffset = 0;
                 updateFilteredRules();
                 return true;

@@ -190,10 +190,12 @@ public class CarpetGuiScreen extends Screen {
         Collection<String> categories = rule.categories();
         for (String cat : categories) {
             String lower = cat.toLowerCase(Locale.ROOT);
+            if (lower.equals("cca") || lower.equals("crystal") || lower.equals("crystal_addition") || lower.equals("crystaladdition")) {
+                return "Crystal Addition";
+            }
             if (lower.equals("extras")) return "Carpet Extra";
             if (lower.equals("tis")) return "TIS Addition";
             if (lower.equals("igny")) return "IGNY Addition";
-            if (lower.equals("cca") || lower.equals("crystal")) return "Crystal Addition";
             if (lower.equals("gca") || lower.equals("gugle")) return "Gugle Addition";
         }
         return "Carpet";

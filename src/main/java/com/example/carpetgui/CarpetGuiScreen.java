@@ -682,34 +682,43 @@ public class CarpetGuiScreen extends Screen {
         context.drawCenteredTextWithShadow(this.textRenderer, "🔍", getSearchIconX() + 8, 6, lensColor);
     }
 
-    private void drawRoundKnob(DrawContext context, int cx, int cy, int radius, int color) {
+    private void drawFilledCircle(DrawContext context, int cx, int cy, int radius, int color) {
         for (int dy = -radius; dy <= radius; dy++) {
-            int span = (int) Math.floor(Math.sqrt(Math.max(0, radius * radius - dy * dy)));
+            int span = (int) Math.floor(Math.sqrt(Math.max(0.0, radius * radius - dy * dy)));
             context.fill(cx - span, cy + dy, cx + span + 1, cy + dy + 1, color);
         }
     }
 
-    private void renderRoundToggle(DrawContext context, int rightX, int centerY, boolean isOn) {
-        int trackW = 26;
+    private void renderPhotoStyleToggle(DrawContext context, int rightX, int centerY, boolean isOn) {
+        // 写真のスイッチに近いピル型トラック＋丸い白っぽいツマミ
+        int trackW = 28;
         int trackH = 12;
         int x = rightX - trackW;
         int y = centerY - trackH / 2;
+        int r = trackH / 2;
 
-        int trackBg = isOn ? 0xCC2EA043 : 0x9930363D;
-        int trackBorder = isOn ? 0xFF56D364 : 0xFF586069;
+        int outerBorder = isOn ? 0xFF6EE7A0 : 0xFFD0D7DE;
+        int trackFill = isOn ? 0xCC2EA043 : 0xAA6E7681;
+        int innerWell = isOn ? 0xFF238636 : 0xFF57606A;
 
-        // カプセル型トラック（両端の丸み＋中央の帯）
-        int rTrack = trackH / 2;
-        drawRoundKnob(context, x + rTrack, y + rTrack, rTrack, trackBg);
-        drawRoundKnob(context, x + trackW - rTrack - 1, y + rTrack, rTrack, trackBg);
-        context.fill(x + rTrack, y, x + trackW - rTrack, y + trackH, trackBg);
-        context.drawBorder(x, y, trackW, trackH, trackBorder);
+        // 外枠ピル
+        drawFilledCircle(context, x + r, y + r, r, outerBorder);
+        drawFilledCircle(context, x + trackW - r - 1, y + r, r, outerBorder);
+        context.fill(x + r, y, x + trackW - r, y + trackH, outerBorder);
 
-        // 丸いノブ（オン＝右側、オフ＝左側）
+        // 内部トラック
+        int inY = y + 1;
+        int inH = trackH - 2;
+        int inR = inH / 2;
+        drawFilledCircle(context, x + 1 + inR, inY + inR, inR, trackFill);
+        drawFilledCircle(context, x + trackW - 2 - inR, inY + inR, inR, trackFill);
+        context.fill(x + 1 + inR, inY, x + trackW - 1 - inR, inY + inH, innerWell);
+
+        // 丸いツマミ（オフは左、オンは右）
         int knobR = 4;
         int knobCy = y + trackH / 2;
-        int knobCx = isOn ? (x + trackW - knobR - 3) : (x + knobR + 2);
-        drawRoundKnob(context, knobCx, knobCy, knobR, 0xFFFFFFFF);
+        int knobCx = isOn ? (x + trackW - knobR - 3) : (x + knobR + 3);
+        drawFilledCircle(context, knobCx, knobCy, knobR, 0xFFF6F8FA);
     }
 
     private void renderRuleList(DrawContext context, int mouseX, int mouseY) {
@@ -761,7 +770,7 @@ public class CarpetGuiScreen extends Screen {
             Text formattedValue = null;
 
             if (isOn || isOff) {
-                rightElemWidth = 26;
+                rightElemWidth = 28;
             } else {
                 formattedValue = formatRuleValue(currentVal);
                 rightElemWidth = this.textRenderer.getWidth(formattedValue);
@@ -788,7 +797,7 @@ public class CarpetGuiScreen extends Screen {
             context.drawTextWithShadow(this.textRenderer, clippedEn, nameStartX, y + 15, COLOR_TEXT_SECONDARY);
 
             if (isOn || isOff) {
-                renderRoundToggle(context, rowRight - 6, y + boxH / 2, isOn);
+                renderPhotoStyleToggle(context, rowRight - 6, y + boxH / 2, isOn);
             } else if (formattedValue != null) {
                 context.drawTextWithShadow(this.textRenderer, formattedValue, valueDrawX, y + (boxH - 8) / 2, COLOR_TEXT_PRIMARY);
             }
@@ -1158,11 +1167,9 @@ public class CarpetGuiScreen extends Screen {
                     return true;
                 }
 
-                if (this.selectedRule == rule) {
-                    toggleRuleValue(rule);
-                } else {
-                    selectRule(rule);
-                }
+                // 選択と同時に真偽値ルールなら1クリックで即オン/オフ切替
+                selectRule(rule);
+                toggleRuleValue(rule);
                 return true;
             }
         }
@@ -1191,9 +1198,9 @@ public class CarpetGuiScreen extends Screen {
     private void toggleRuleValue(CarpetRule<?> rule) {
         String current = pendingChanges.getOrDefault(rule.name(), RuleHelper.toRuleString(rule.value()));
         String next = null;
-        if ("true".equalsIgnoreCase(current)) {
+        if ("true".equalsIgnoreCase(current.trim())) {
             next = "false";
-        } else if ("false".equalsIgnoreCase(current)) {
+        } else if ("false".equalsIgnoreCase(current.trim())) {
             next = "true";
         }
         if (next != null) {

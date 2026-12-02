@@ -146,7 +146,7 @@ public class CarpetGuiScreen extends Screen {
                 return I18n.translate(key);
             }
         }
-        return rule.description().getString();
+        return name;
     }
 
     private void updateFilteredRules() {

@@ -15,14 +15,18 @@ import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 import org.lwjgl.glfw.GLFW;
 
+import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.jar.JarEntry;
 import java.util.jar.JarInputStream;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 public class CarpetGuiScreen extends Screen {
@@ -32,6 +36,10 @@ public class CarpetGuiScreen extends Screen {
     private static final int TOP_BAR_HEIGHT = 20;
     private static final int SEARCH_INPUT_W = 56;
     private static final int SEARCH_GAP_FROM_ICON = 6;
+
+    // 新規ワールドや別ワールドでも共通で保持されるグローバルお気に入りセット
+    private static final Set<String> GLOBAL_FAVORITES = new LinkedHashSet<>();
+    private static boolean favoritesLoaded = false;
 
     private final List<String> tabs = new ArrayList<>();
     private String selectedTab = "Carpet";
@@ -96,6 +104,65 @@ public class CarpetGuiScreen extends Screen {
 
     public CarpetGuiScreen() {
         super(Text.literal("Carpet Mod GUI"));
+        ensureFavoritesLoaded();
+    }
+
+    private static Path getGlobalFavoritesFile() {
+        return FabricLoader.getInstance().getConfigDir().resolve("carpetgui-favorites.json");
+    }
+
+    private static synchronized void ensureFavoritesLoaded() {
+        if (favoritesLoaded) return;
+        favoritesLoaded = true;
+        Path file = getGlobalFavoritesFile();
+        if (!Files.exists(file)) return;
+        try {
+            String content = Files.readString(file, StandardCharsets.UTF_8);
+            Matcher m = Pattern.compile("\"([^\"]+)\"").matcher(content);
+            while (m.find()) {
+                String ruleName = m.group(1);
+                if (!ruleName.isBlank()) {
+                    GLOBAL_FAVORITES.add(ruleName);
+                }
+            }
+        } catch (IOException ignored) {
+        }
+    }
+
+    private static synchronized void saveFavoritesToDisk() {
+        Path file = getGlobalFavoritesFile();
+        try {
+            if (file.getParent() != null) {
+                Files.createDirectories(file.getParent());
+            }
+            List<String> sorted = new ArrayList<>(GLOBAL_FAVORITES);
+            Collections.sort(sorted);
+            StringBuilder sb = new StringBuilder("[\n");
+            for (int i = 0; i < sorted.size(); i++) {
+                String escaped = sorted.get(i).replace("\\", "\\\\").replace("\"", "\\\"");
+                sb.append("  \"").append(escaped).append("\"");
+                if (i < sorted.size() - 1) sb.append(",");
+                sb.append("\n");
+            }
+            sb.append("]\n");
+            Files.writeString(file, sb.toString(), StandardCharsets.UTF_8);
+        } catch (IOException ignored) {
+        }
+    }
+
+    private boolean isRuleFavorite(String ruleName) {
+        ensureFavoritesLoaded();
+        return GLOBAL_FAVORITES.contains(ruleName);
+    }
+
+    private void toggleRuleFavorite(String ruleName) {
+        ensureFavoritesLoaded();
+        if (GLOBAL_FAVORITES.contains(ruleName)) {
+            GLOBAL_FAVORITES.remove(ruleName);
+        } else {
+            GLOBAL_FAVORITES.add(ruleName);
+        }
+        saveFavoritesToDisk();
     }
 
     private int getSearchInputX() {
@@ -105,6 +172,7 @@ public class CarpetGuiScreen extends Screen {
     @Override
     protected void init() {
         super.init();
+        ensureFavoritesLoaded();
         loadRulesFromCarpet();
 
         this.rightPanelX = (int) (this.width * 0.62) + 8;
@@ -193,7 +261,6 @@ public class CarpetGuiScreen extends Screen {
 
         Set<String> seenRuleNames = new HashSet<>();
 
-        // 1. 標準 Carpet settingsManager
         if (CarpetServer.settingsManager != null) {
             for (CarpetRule<?> rule : CarpetServer.settingsManager.getCarpetRules()) {
                 if (seenRuleNames.add(rule.name())) {
@@ -207,7 +274,6 @@ public class CarpetGuiScreen extends Screen {
             }
         }
 
-        // 2. CCA 由来の Mod Jar / クラスから SettingsManager を総当たりで探索
         for (SettingsManager ccaMgr : findCrystalSettingsManagers()) {
             for (CarpetRule<?> rule : ccaMgr.getCarpetRules()) {
                 if (seenRuleNames.add(rule.name())) {
@@ -386,7 +452,7 @@ public class CarpetGuiScreen extends Screen {
         this.filteredRules = allRules.stream()
                 .filter(rule -> {
                     if (TAB_FAVORITES.equals(selectedTab)) {
-                        return CarpetGuiConfig.isFavorite(rule.name());
+                        return isRuleFavorite(rule.name());
                     }
                     if (TAB_ALL.equals(selectedTab)) {
                         return true;
@@ -642,7 +708,7 @@ public class CarpetGuiScreen extends Screen {
             context.fill(4, y, rowRight, y + boxH, rowBg);
             context.drawBorder(4, y, rowRight - 4, boxH, borderColor);
 
-            boolean fav = CarpetGuiConfig.isFavorite(rule.name());
+            boolean fav = isRuleFavorite(rule.name());
             context.drawTextWithShadow(
                     this.textRenderer,
                     fav ? "★" : "☆",
@@ -1020,7 +1086,7 @@ public class CarpetGuiScreen extends Screen {
                 int rowRight = listWidth - 22;
 
                 if (mouseX >= 4 && mouseX <= 20) {
-                    CarpetGuiConfig.toggleFavorite(rule.name());
+                    toggleRuleFavorite(rule.name());
                     if (TAB_FAVORITES.equals(selectedTab)) {
                         updateFilteredRules();
                     }

@@ -5,7 +5,6 @@ import carpet.api.settings.CarpetRule;
 import carpet.api.settings.RuleHelper;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.client.gui.widget.TextFieldWidget;
 import net.minecraft.client.resource.language.I18n;
 import net.minecraft.text.OrderedText;
@@ -29,14 +28,13 @@ public class CarpetGuiScreen extends Screen {
     private CarpetRule<?> selectedRule = null;
 
     private final Map<String, String> pendingChanges = new LinkedHashMap<>();
-    private boolean permanentMode = false;
+    private boolean permanentMode = false; // false = 一時, true = 永続的
 
     private int scrollOffset = 0;
     private static final int ROW_HEIGHT = 20;
 
     private TextFieldWidget searchField;
     private TextFieldWidget valueEditField;
-    private ButtonWidget modeToggleButton;
     private boolean updatingValueField = false;
 
     private boolean currentRuleIsBoolean = false;
@@ -56,6 +54,12 @@ public class CarpetGuiScreen extends Screen {
     private int rightPanelX = 0;
     private int rightPanelWidth = 100;
     private int valueLabelY = 0;
+
+    // カスタム半透明ボタンの座標
+    private int modeBtnX, modeBtnY, modeBtnW, modeBtnH;
+    private int cancelBtnX, cancelBtnY, cancelBtnW, cancelBtnH;
+    private int resetBtnX, resetBtnY, resetBtnW, resetBtnH;
+    private int saveBtnX, saveBtnY, saveBtnW, saveBtnH;
 
     private static class OptionRect {
         final String option;
@@ -85,16 +89,18 @@ public class CarpetGuiScreen extends Screen {
         this.rightPanelX = (int) (this.width * 0.62) + 8;
         this.rightPanelWidth = Math.max(80, this.width - this.rightPanelX - 10);
 
+        // 右上の検索欄（黒い背景・白枠を消してタブと同じ半透明デザインに統合）
         int searchWidth = 66;
-        int searchX = this.width - searchWidth - 4;
+        int searchX = this.width - searchWidth - 1;
         this.searchField = new TextFieldWidget(
                 this.textRenderer,
-                searchX,
-                2,
-                searchWidth,
-                16,
+                searchX + 4,
+                6,
+                searchWidth - 6,
+                14,
                 Text.literal("🔍")
         );
+        this.searchField.setDrawsBackground(false);
         this.searchField.setPlaceholder(Text.literal("🔍").formatted(Formatting.GRAY));
         this.searchField.setChangedListener(text -> {
             this.scrollOffset = 0;
@@ -102,36 +108,29 @@ public class CarpetGuiScreen extends Screen {
         });
         this.addDrawableChild(this.searchField);
 
+        // 下部ボタン座標（すべて半透明カスタム描画）
         int halfWidth = (this.rightPanelWidth - 4) / 2;
-        int modeY = this.height - 76;
-        int cancelSaveY = this.height - 54;
-        int applyY = this.height - 30;
+        this.modeBtnX = this.rightPanelX;
+        this.modeBtnY = this.height - 76;
+        this.modeBtnW = this.rightPanelWidth;
+        this.modeBtnH = 18;
 
-        this.modeToggleButton = this.addDrawableChild(ButtonWidget.builder(
-                getModeButtonText(),
-                button -> {
-                    this.permanentMode = !this.permanentMode;
-                    button.setMessage(getModeButtonText());
-                }
-        ).dimensions(this.rightPanelX, modeY, this.rightPanelWidth, 18).build());
+        this.cancelBtnX = this.rightPanelX;
+        this.cancelBtnY = this.height - 54;
+        this.cancelBtnW = halfWidth;
+        this.cancelBtnH = 20;
 
-        this.addDrawableChild(ButtonWidget.builder(Text.literal("キャンセル"), button -> {
-            this.close();
-        }).dimensions(this.rightPanelX, cancelSaveY, halfWidth, 20).build());
+        this.resetBtnX = this.rightPanelX + halfWidth + 4;
+        this.resetBtnY = this.height - 54;
+        this.resetBtnW = halfWidth;
+        this.resetBtnH = 20;
 
-        this.addDrawableChild(ButtonWidget.builder(Text.literal("元に戻す"), button -> {
-            this.pendingChanges.clear();
-            if (selectedRule != null) {
-                configureControlsForRule(selectedRule);
-            }
-            syncValueEditField();
-        }).dimensions(this.rightPanelX + halfWidth + 4, cancelSaveY, halfWidth, 20).build());
+        this.saveBtnX = this.rightPanelX;
+        this.saveBtnY = this.height - 30;
+        this.saveBtnW = this.rightPanelWidth;
+        this.saveBtnH = 20;
 
-        this.addDrawableChild(ButtonWidget.builder(Text.literal("変更を保存"), button -> {
-            applyChanges();
-            this.close();
-        }).dimensions(this.rightPanelX, applyY, this.rightPanelWidth, 20).build());
-
+        // 値の直接編集欄（オン/オフ以外の場合のみ表示）
         int editFieldY = this.height - 104;
         this.valueLabelY = editFieldY - 11;
         this.valueEditField = new TextFieldWidget(
@@ -154,18 +153,12 @@ public class CarpetGuiScreen extends Screen {
         });
         this.addDrawableChild(this.valueEditField);
 
+        // 数値スライダー
         this.sliderX = this.rightPanelX;
         this.sliderWidth = this.rightPanelWidth;
         this.sliderY = this.valueLabelY - 26;
 
         updateFilteredRules();
-    }
-
-    private Text getModeButtonText() {
-        if (permanentMode) {
-            return Text.literal("保存方式: 永続 (setDefault)").formatted(Formatting.GOLD);
-        }
-        return Text.literal("保存方式: 一時 (ワールド抜けでリセット)").formatted(Formatting.AQUA);
     }
 
     private void loadRulesFromCarpet() {
@@ -366,19 +359,18 @@ public class CarpetGuiScreen extends Screen {
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         context.fill(0, 0, this.width, this.height, 0x99000000);
 
-        renderTabs(context);
+        renderTabsAndSearchBox(context);
         renderRuleList(context, mouseX, mouseY);
-        renderRightPanel(context);
+        renderRightPanel(context, mouseX, mouseY);
 
         super.render(context, mouseX, mouseY, delta);
     }
 
     private int getTabAreaWidth() {
-        if (searchField == null) return this.width;
-        return Math.max(120, searchField.getX() - 4);
+        return Math.max(120, this.width - 70);
     }
 
-    private void renderTabs(DrawContext context) {
+    private void renderTabsAndSearchBox(DrawContext context) {
         int count = Math.max(1, tabs.size());
         int areaWidth = getTabAreaWidth();
         int tabWidth = areaWidth / count;
@@ -414,6 +406,13 @@ public class CarpetGuiScreen extends Screen {
             }
             context.getMatrices().pop();
         }
+
+        // 右上の検索欄枠（黒い塗りつぶしなしでタブと同じ半透明デザイン）
+        int sx = areaWidth + 1;
+        int sw = this.width - sx - 1;
+        boolean searchFocused = searchField != null && searchField.isFocused();
+        context.fill(sx, 0, sx + sw, TOP_BAR_HEIGHT, 0x88141414);
+        context.drawBorder(sx, 0, sw, TOP_BAR_HEIGHT, searchFocused ? 0xFF8899AA : 0xFF444444);
     }
 
     private void renderRuleList(DrawContext context, int mouseX, int mouseY) {
@@ -496,7 +495,7 @@ public class CarpetGuiScreen extends Screen {
         return Text.literal(trimmed).formatted(Formatting.WHITE);
     }
 
-    private void renderRightPanel(DrawContext context) {
+    private void renderRightPanel(DrawContext context, int mouseX, int mouseY) {
         optionRects.clear();
 
         int panelX = (int) (this.width * 0.62) + 4;
@@ -557,6 +556,28 @@ public class CarpetGuiScreen extends Screen {
         if (!currentRuleIsBoolean && currentRuleOptions.isEmpty() && selectedRule != null) {
             context.drawTextWithShadow(this.textRenderer, "値の直接編集:", panelX + 4, this.valueLabelY, 0xFFBBBBBB);
         }
+
+        // 下部の半透明ボタン描画（一時 / 永続的・キャンセル・元に戻す・変更を保存）
+        String modeLabel = permanentMode ? "永続的" : "一時";
+        int modeTextColor = permanentMode ? 0xFFFFD166 : 0xFF7FDBFF;
+        drawTranslucentButton(context, modeBtnX, modeBtnY, modeBtnW, modeBtnH, modeLabel, modeTextColor, mouseX, mouseY);
+        drawTranslucentButton(context, cancelBtnX, cancelBtnY, cancelBtnW, cancelBtnH, "キャンセル", 0xFFFFFFFF, mouseX, mouseY);
+        drawTranslucentButton(context, resetBtnX, resetBtnY, resetBtnW, resetBtnH, "元に戻す", 0xFFFFFFFF, mouseX, mouseY);
+        drawTranslucentButton(context, saveBtnX, saveBtnY, saveBtnW, saveBtnH, "変更を保存", 0xFF6EE7A0, mouseX, mouseY);
+    }
+
+    private void drawTranslucentButton(DrawContext context, int x, int y, int w, int h, String label, int textColor, int mouseX, int mouseY) {
+        boolean hovered = mouseX >= x && mouseX <= x + w && mouseY >= y && mouseY <= y + h;
+        int bg = hovered ? 0xBB2E3440 : 0x99181818;
+        int border = hovered ? 0xFF8899AA : 0xFF555555;
+        context.fill(x, y, x + w, y + h, bg);
+        context.drawBorder(x, y, w, h, border);
+        int textY = y + (h - 8) / 2;
+        context.drawCenteredTextWithShadow(this.textRenderer, label, x + w / 2, textY, textColor);
+    }
+
+    private boolean isInside(double mx, double my, int x, int y, int w, int h) {
+        return mx >= x && mx <= x + w && my >= y && my <= y + h;
     }
 
     private void renderOptionButtons(DrawContext context, int panelX) {
@@ -578,7 +599,7 @@ public class CarpetGuiScreen extends Screen {
                 btnY += btnH + 3;
             }
             boolean isCurrent = opt.equalsIgnoreCase(activeVal);
-            int bg = isCurrent ? 0xCC3B7A57 : 0xCC242424;
+            int bg = isCurrent ? 0xBB3B7A57 : 0x99242424;
             int border = isCurrent ? 0xFF6EE7A0 : 0xFF555555;
             context.fill(curX, btnY, curX + bw, btnY + btnH, bg);
             context.drawBorder(curX, btnY, bw, btnH, border);
@@ -605,7 +626,7 @@ public class CarpetGuiScreen extends Screen {
         String rangeLabel = "数値スライダー (" + formatSliderNum(sliderMin) + " 〜 " + formatSliderNum(sliderMax) + "):";
         context.drawTextWithShadow(this.textRenderer, rangeLabel, sliderX - 4, sliderY - 12, 0xFFBBBBBB);
 
-        context.fill(sliderX, sliderY, sliderX + sliderWidth, sliderY + SLIDER_HEIGHT, 0xCC222222);
+        context.fill(sliderX, sliderY, sliderX + sliderWidth, sliderY + SLIDER_HEIGHT, 0x99222222);
         context.drawBorder(sliderX, sliderY, sliderWidth, SLIDER_HEIGHT, 0xFF666666);
 
         int fillW = (int) Math.round(ratio * sliderWidth);
@@ -678,6 +699,42 @@ public class CarpetGuiScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (button == 0) {
+            // 下部の半透明ボタンクリック判定
+            if (isInside(mouseX, mouseY, modeBtnX, modeBtnY, modeBtnW, modeBtnH)) {
+                this.permanentMode = !this.permanentMode;
+                return true;
+            }
+            if (isInside(mouseX, mouseY, cancelBtnX, cancelBtnY, cancelBtnW, cancelBtnH)) {
+                this.close();
+                return true;
+            }
+            if (isInside(mouseX, mouseY, resetBtnX, resetBtnY, resetBtnW, resetBtnH)) {
+                this.pendingChanges.clear();
+                if (selectedRule != null) {
+                    configureControlsForRule(selectedRule);
+                }
+                syncValueEditField();
+                return true;
+            }
+            if (isInside(mouseX, mouseY, saveBtnX, saveBtnY, saveBtnW, saveBtnH)) {
+                applyChanges();
+                this.close();
+                return true;
+            }
+        }
+
+        // 右上検索欄の枠クリック時にフォーカス
+        int areaWidth = getTabAreaWidth();
+        if (mouseY >= 0 && mouseY <= TOP_BAR_HEIGHT && mouseX > areaWidth) {
+            if (searchField != null) {
+                this.setFocused(searchField);
+                searchField.setFocused(true);
+                return searchField.mouseClicked(mouseX, mouseY, button);
+            }
+        }
+
+        // 複数選択肢ボタンのクリック判定
         if (!currentRuleOptions.isEmpty() && selectedRule != null && button == 0) {
             for (OptionRect rect : optionRects) {
                 if (mouseX >= rect.x && mouseX <= rect.x + rect.w
@@ -702,7 +759,6 @@ public class CarpetGuiScreen extends Screen {
             return true;
         }
 
-        int areaWidth = getTabAreaWidth();
         if (mouseY >= 0 && mouseY <= TOP_BAR_HEIGHT && mouseX <= areaWidth) {
             int tabWidth = areaWidth / Math.max(1, tabs.size());
             int clickedIndex = (int) (mouseX / Math.max(1, tabWidth));

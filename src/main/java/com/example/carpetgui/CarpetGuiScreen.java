@@ -19,6 +19,8 @@ public class CarpetGuiScreen extends Screen {
     private static final String TAB_FAVORITES = "FAVORITES";
     private static final String TAB_ALL = "すべて";
     private static final int TOP_BAR_HEIGHT = 20;
+    private static final int SEARCH_INPUT_W = 56;
+    private static final int SEARCH_GAP_FROM_ICON = 6;
 
     private final List<String> tabs = new ArrayList<>();
     private String selectedTab = "Carpet";
@@ -83,6 +85,10 @@ public class CarpetGuiScreen extends Screen {
         super(Text.literal("Carpet Mod GUI"));
     }
 
+    private int getSearchInputX() {
+        return Math.max(getFavIconWidth() + 40, getSearchIconX() - SEARCH_INPUT_W - SEARCH_GAP_FROM_ICON);
+    }
+
     @Override
     protected void init() {
         super.init();
@@ -91,17 +97,17 @@ public class CarpetGuiScreen extends Screen {
         this.rightPanelX = (int) (this.width * 0.62) + 8;
         this.rightPanelWidth = Math.max(80, this.width - this.rightPanelX - 10);
 
-        int searchInputW = 58;
-        int searchInputX = getSearchIconX() - searchInputW - 8;
+        int searchInputX = getSearchInputX();
         this.searchField = new TextFieldWidget(
                 this.textRenderer,
                 searchInputX,
                 6,
-                searchInputW,
+                SEARCH_INPUT_W,
                 12,
                 Text.literal("")
         );
         this.searchField.setDrawsBackground(false);
+        this.searchField.setMaxLength(16);
         this.searchField.setChangedListener(text -> {
             this.scrollOffset = 0;
             updateFilteredRules();
@@ -373,21 +379,7 @@ public class CarpetGuiScreen extends Screen {
         renderRuleList(context, mouseX, mouseY);
         renderRightPanel(context, mouseX, mouseY);
 
-        if (searchField != null && (searchField.isFocused() || !searchField.getText().isEmpty())) {
-            int sLeft = Math.max(getTabAreaStartX() + getTabAreaWidth() + 2, searchField.getX() - 2);
-            int sRight = getSearchIconX() - 6;
-            if (sRight > sLeft) {
-                context.enableScissor(sLeft, 0, sRight, TOP_BAR_HEIGHT);
-                searchField.render(context, mouseX, mouseY, delta);
-                context.disableScissor();
-            }
-        }
-
-        for (var child : this.children()) {
-            if (child != searchField && child instanceof net.minecraft.client.gui.Drawable drawable) {
-                drawable.render(context, mouseX, mouseY, delta);
-            }
-        }
+        super.render(context, mouseX, mouseY, delta);
     }
 
     private int getFavIconWidth() {
@@ -403,7 +395,7 @@ public class CarpetGuiScreen extends Screen {
     }
 
     private int getTabAreaWidth() {
-        return Math.max(100, getSearchIconX() - 6 - getTabAreaStartX());
+        return Math.max(100, getSearchIconX() - SEARCH_INPUT_W - SEARCH_GAP_FROM_ICON - 4 - getTabAreaStartX());
     }
 
     private void renderTabsAndIcons(DrawContext context) {

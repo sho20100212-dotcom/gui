@@ -91,11 +91,11 @@ public class CarpetGuiScreen extends Screen {
         this.rightPanelX = (int) (this.width * 0.62) + 8;
         this.rightPanelWidth = Math.max(80, this.width - this.rightPanelX - 10);
 
-        // 右上の検索入力ウィジェット（枠・背景なし。文字入力時に右上に表示）
-        int searchInputW = 90;
+        // 虫眼鏡の左側に配置する検索入力欄（タブ領域を縮めないためスペースが発生しない）
+        int searchInputW = 92;
         this.searchField = new TextFieldWidget(
                 this.textRenderer,
-                this.width - searchInputW - 22,
+                getSearchIconX() - searchInputW - 2,
                 6,
                 searchInputW,
                 12,
@@ -389,18 +389,15 @@ public class CarpetGuiScreen extends Screen {
     }
 
     private int getTabAreaWidth() {
-        int activeSearchW = (searchField != null && (searchField.isFocused() || !searchField.getText().isEmpty())) ? 94 : 4;
-        return Math.max(100, getSearchIconX() - activeSearchW - getTabAreaStartX());
+        return Math.max(100, getSearchIconX() - 4 - getTabAreaStartX());
     }
 
     private void renderTabsAndIcons(DrawContext context) {
-        // 左端：囲いなしの ☆ / ★ アイコンのみ
         boolean favSelected = TAB_FAVORITES.equals(selectedTab);
         String favIcon = favSelected ? "★" : "☆";
         int favColor = favSelected ? 0xFFFFD700 : 0xFFE6EDF3;
         context.drawCenteredTextWithShadow(this.textRenderer, favIcon, 10, 6, favColor);
 
-        // 通常タブ
         List<String> normalTabs = new ArrayList<>();
         for (String t : tabs) {
             if (!TAB_FAVORITES.equals(t)) {
@@ -442,7 +439,6 @@ public class CarpetGuiScreen extends Screen {
             context.getMatrices().pop();
         }
 
-        // 右端：囲いなしの虫眼鏡アイコンのみ
         boolean searchFocused = searchField != null && searchField.isFocused();
         String qText = searchField != null ? searchField.getText() : "";
         int lensColor = (searchFocused || !qText.isEmpty()) ? 0xFF7FDBFF : 0xFFE6EDF3;
@@ -458,7 +454,7 @@ public class CarpetGuiScreen extends Screen {
 
         if (filteredRules.isEmpty()) {
             String emptyMsg = TAB_FAVORITES.equals(selectedTab)
-                    ? "お気に入り登録されたルールはありません（左端の ☆ で追加）"
+                    ? "お気に入り登録されたルールはありません（左端の ★ で追加）"
                     : "該当するルールが見つかりません";
             context.drawCenteredTextWithShadow(this.textRenderer, emptyMsg, listWidth / 2, listTop + 30, 0xFFAAAAAA);
         }
@@ -795,7 +791,6 @@ public class CarpetGuiScreen extends Screen {
             }
         }
 
-        // 左端 ☆ / ★ クリック
         if (mouseY >= 0 && mouseY <= TOP_BAR_HEIGHT && mouseX >= 0 && mouseX < getFavIconWidth()) {
             this.selectedTab = TAB_FAVORITES;
             this.scrollOffset = 0;
@@ -803,7 +798,6 @@ public class CarpetGuiScreen extends Screen {
             return true;
         }
 
-        // 右端 🔍 クリック
         if (mouseY >= 0 && mouseY <= TOP_BAR_HEIGHT && mouseX >= getSearchIconX() - 2) {
             if (searchField != null) {
                 this.setFocused(searchField);

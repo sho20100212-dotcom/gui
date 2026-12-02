@@ -203,7 +203,7 @@ public class CarpetGuiScreen extends Screen {
             }
         }
 
-        // 2. FabricLoader の Mod メタデータ／クラス名から CCA 系 SettingsManager を探索
+        // 2. Crystal Carpet Addition (CCA) 独自の SettingsManager を探索
         for (SettingsManager ccaMgr : findCrystalSettingsManagers()) {
             for (CarpetRule<?> rule : ccaMgr.getCarpetRules()) {
                 if (seenRuleNames.add(rule.name())) {
@@ -233,18 +233,15 @@ public class CarpetGuiScreen extends Screen {
                 "cca.CCAServer"
         ));
 
-        for (ModContainer mod : FabricLoader.getInstance().getAllMods()) {
-            String id = mod.getMetadata().getId().toLowerCase(Locale.ROOT);
-            String name = mod.getMetadata().getName().toLowerCase(Locale.ROOT);
-            if (id.contains("cca") || id.contains("crystal") || name.contains("crystal")) {
-                for (String entryKey : mod.getMetadata().getEntrypointKeys()) {
-                    for (var adapter : mod.getEntrypoints(entryKey, Object.class)) {
-                        if (adapter != null) {
-                            candidateClasses.add(adapter.getClass().getName());
-                        }
-                    }
+        try {
+            for (ModContainer mod : FabricLoader.getInstance().getAllMods()) {
+                String id = mod.getMetadata().getId().toLowerCase(Locale.ROOT);
+                String name = mod.getMetadata().getName().toLowerCase(Locale.ROOT);
+                if (id.contains("cca") || id.contains("crystal") || name.contains("crystal")) {
+                    candidateClasses.add(id + "." + mod.getMetadata().getId());
                 }
             }
+        } catch (Throwable ignored) {
         }
 
         for (String className : candidateClasses) {

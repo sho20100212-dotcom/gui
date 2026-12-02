@@ -11,6 +11,7 @@ import net.minecraft.client.resource.language.I18n;
 import net.minecraft.text.OrderedText;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
+import org.lwjgl.glfw.GLFW;
 
 import java.util.*;
 import java.util.stream.Collectors;
@@ -18,6 +19,7 @@ import java.util.stream.Collectors;
 public class CarpetGuiScreen extends Screen {
     private static final String TAB_FAVORITES = "★ お気に入り";
     private static final String TAB_ALL = "すべて";
+    private static final int TOP_BAR_HEIGHT = 20;
 
     private final List<String> tabs = new ArrayList<>();
     private String selectedTab = "Carpet";
@@ -35,6 +37,7 @@ public class CarpetGuiScreen extends Screen {
     private TextFieldWidget valueEditField;
     private boolean updatingValueField = false;
 
+    private boolean currentRuleIsBoolean = false;
     private boolean sliderActive = false;
     private boolean draggingSlider = false;
     private boolean sliderIsFloat = false;
@@ -45,6 +48,10 @@ public class CarpetGuiScreen extends Screen {
     private int sliderWidth = 100;
     private static final int SLIDER_HEIGHT = 14;
 
+    private int rightPanelX = 0;
+    private int rightPanelWidth = 100;
+    private int valueLabelY = 0;
+
     public CarpetGuiScreen() {
         super(Text.literal("Carpet Mod GUI"));
     }
@@ -54,23 +61,62 @@ public class CarpetGuiScreen extends Screen {
         super.init();
         loadRulesFromCarpet();
 
-        int rightPanelX = (int) (this.width * 0.62) + 8;
-        int rightPanelWidth = this.width - rightPanelX - 10;
+        this.rightPanelX = (int) (this.width * 0.62) + 8;
+        this.rightPanelWidth = Math.max(80, this.width - this.rightPanelX - 10);
 
-        this.sliderX = rightPanelX;
-        this.sliderY = this.height - 134;
-        this.sliderWidth = rightPanelWidth;
+        // 上部タブバーの右端に検索ボックスを配置
+        int searchWidth = Math.min(180, Math.max(100, this.width / 5));
+        int searchX = this.width - searchWidth - 4;
+        this.searchField = new TextFieldWidget(
+                this.textRenderer,
+                searchX,
+                2,
+                searchWidth,
+                16,
+                Text.literal("検索")
+        );
+        this.searchField.setPlaceholder(Text.literal("検索...").formatted(Formatting.GRAY));
+        this.searchField.setChangedListener(text -> {
+            this.scrollOffset = 0;
+            updateFilteredRules();
+        });
+        this.addDrawableChild(this.searchField);
 
+        // 下部ボタン群（重なり防止のため十分な間隔を確保）
+        int halfWidth = (this.rightPanelWidth - 4) / 2;
+        int cancelSaveY = this.height - 54;
+        int applyY = this.height - 30;
+
+        this.addDrawableChild(ButtonWidget.builder(Text.literal("キャンセル"), button -> {
+            this.close();
+        }).dimensions(this.rightPanelX, cancelSaveY, halfWidth, 20).build());
+
+        this.addDrawableChild(ButtonWidget.builder(Text.literal("元に戻す"), button -> {
+            this.pendingChanges.clear();
+            if (selectedRule != null) {
+                configureControlsForRule(selectedRule);
+            }
+            syncValueEditField();
+        }).dimensions(this.rightPanelX + halfWidth + 4, cancelSaveY, halfWidth, 20).build());
+
+        this.addDrawableChild(ButtonWidget.builder(Text.literal("変更を保存"), button -> {
+            applyChanges();
+            this.close();
+        }).dimensions(this.rightPanelX, applyY, this.rightPanelWidth, 20).build());
+
+        // 値の直接編集欄（オン/オフ以外の場合のみ表示）
+        int editFieldY = this.height - 80;
+        this.valueLabelY = editFieldY - 12;
         this.valueEditField = new TextFieldWidget(
                 this.textRenderer,
-                rightPanelX,
-                this.height - 112,
-                rightPanelWidth,
+                this.rightPanelX,
+                editFieldY,
+                this.rightPanelWidth,
                 18,
                 Text.literal("値を編集")
         );
         this.valueEditField.setChangedListener(newText -> {
-            if (!updatingValueField && selectedRule != null) {
+            if (!updatingValueField && selectedRule != null && !currentRuleIsBoolean) {
                 String currentSaved = RuleHelper.toRuleString(selectedRule.value());
                 if (newText.equals(currentSaved)) {
                     pendingChanges.remove(selectedRule.name());
@@ -81,36 +127,10 @@ public class CarpetGuiScreen extends Screen {
         });
         this.addDrawableChild(this.valueEditField);
 
-        this.searchField = new TextFieldWidget(
-                this.textRenderer,
-                rightPanelX,
-                this.height - 84,
-                rightPanelWidth,
-                18,
-                Text.literal("検索")
-        );
-        this.searchField.setPlaceholder(Text.literal("ルール名・説明文で検索...").formatted(Formatting.GRAY));
-        this.searchField.setChangedListener(text -> {
-            this.scrollOffset = 0;
-            updateFilteredRules();
-        });
-        this.addDrawableChild(this.searchField);
-
-        int halfWidth = (rightPanelWidth - 4) / 2;
-
-        this.addDrawableChild(ButtonWidget.builder(Text.literal("キャンセル"), button -> {
-            this.close();
-        }).dimensions(rightPanelX, this.height - 58, halfWidth, 20).build());
-
-        this.addDrawableChild(ButtonWidget.builder(Text.literal("元に戻す"), button -> {
-            this.pendingChanges.clear();
-            syncValueEditField();
-        }).dimensions(rightPanelX + halfWidth + 4, this.height - 58, halfWidth, 20).build());
-
-        this.addDrawableChild(ButtonWidget.builder(Text.literal("変更を保存"), button -> {
-            applyChanges();
-            this.close();
-        }).dimensions(rightPanelX, this.height - 34, rightPanelWidth, 20).build());
+        // 数値スライダー（直接編集ラベルより十分上に配置）
+        this.sliderX = this.rightPanelX;
+        this.sliderWidth = this.rightPanelWidth;
+        this.sliderY = this.valueLabelY - 28;
 
         updateFilteredRules();
     }
@@ -168,7 +188,7 @@ public class CarpetGuiScreen extends Screen {
     }
 
     private void updateFilteredRules() {
-        String query = searchField != null ? searchField.getText().toLowerCase(Locale.ROOT) : "";
+        String query = searchField != null ? searchField.getText().toLowerCase(Locale.ROOT).trim() : "";
 
         this.filteredRules = allRules.stream()
                 .filter(rule -> {
@@ -202,16 +222,26 @@ public class CarpetGuiScreen extends Screen {
 
     private void selectRule(CarpetRule<?> rule) {
         this.selectedRule = rule;
-        configureSliderForRule(rule);
+        configureControlsForRule(rule);
         syncValueEditField();
     }
 
-    private void configureSliderForRule(CarpetRule<?> rule) {
+    private boolean isBooleanValue(String rawVal) {
+        return "true".equalsIgnoreCase(rawVal.trim()) || "false".equalsIgnoreCase(rawVal.trim());
+    }
+
+    private void configureControlsForRule(CarpetRule<?> rule) {
+        this.currentRuleIsBoolean = false;
         this.sliderActive = false;
         this.draggingSlider = false;
         if (rule == null) return;
 
         String rawVal = pendingChanges.getOrDefault(rule.name(), RuleHelper.toRuleString(rule.value()));
+        if (isBooleanValue(rawVal)) {
+            this.currentRuleIsBoolean = true;
+            return;
+        }
+
         try {
             double parsed = Double.parseDouble(rawVal.trim());
             if (!Double.isFinite(parsed)) return;
@@ -243,13 +273,15 @@ public class CarpetGuiScreen extends Screen {
     private void syncValueEditField() {
         if (this.valueEditField == null) return;
         updatingValueField = true;
-        if (selectedRule == null) {
+        boolean showEditor = (selectedRule != null) && !currentRuleIsBoolean;
+        this.valueEditField.visible = showEditor;
+        this.valueEditField.setEditable(showEditor);
+        if (!showEditor) {
             this.valueEditField.setText("");
-            this.valueEditField.setEditable(false);
+            this.valueEditField.setFocused(false);
         } else {
             String val = pendingChanges.getOrDefault(selectedRule.name(), RuleHelper.toRuleString(selectedRule.value()));
             this.valueEditField.setText(val);
-            this.valueEditField.setEditable(true);
         }
         updatingValueField = false;
     }
@@ -274,23 +306,28 @@ public class CarpetGuiScreen extends Screen {
         super.render(context, mouseX, mouseY, delta);
     }
 
+    private int getTabAreaWidth() {
+        if (searchField == null) return this.width;
+        return Math.max(120, searchField.getX() - 4);
+    }
+
     private void renderTabs(DrawContext context) {
-        int tabHeight = 20;
         int count = Math.max(1, tabs.size());
-        int tabWidth = this.width / count;
+        int areaWidth = getTabAreaWidth();
+        int tabWidth = areaWidth / count;
 
         for (int i = 0; i < tabs.size(); i++) {
             String tabName = tabs.get(i);
             int x = i * tabWidth;
-            int w = (i == tabs.size() - 1) ? (this.width - x) : (tabWidth - 1);
+            int w = (i == tabs.size() - 1) ? (areaWidth - x) : (tabWidth - 1);
             boolean isSelected = tabName.equals(selectedTab);
 
             int bgColor = isSelected ? 0xCC3A404D : 0xCC141414;
-            context.fill(x, 0, x + w, tabHeight, bgColor);
-            context.drawBorder(x, 0, w, tabHeight, isSelected ? 0xFF8899AA : 0xFF444444);
+            context.fill(x, 0, x + w, TOP_BAR_HEIGHT, bgColor);
+            context.drawBorder(x, 0, w, TOP_BAR_HEIGHT, isSelected ? 0xFF8899AA : 0xFF444444);
 
             if (isSelected) {
-                context.fill(x + 1, tabHeight - 2, x + w - 1, tabHeight, 0xFF4A90E2);
+                context.fill(x + 1, TOP_BAR_HEIGHT - 2, x + w - 1, TOP_BAR_HEIGHT, 0xFF4A90E2);
             }
 
             int textColor = TAB_FAVORITES.equals(tabName)
@@ -298,7 +335,7 @@ public class CarpetGuiScreen extends Screen {
                     : (isSelected ? 0xFFFFFFFF : 0xFFBBBBBB);
 
             int rawTextWidth = this.textRenderer.getWidth(tabName);
-            int maxTextWidth = Math.max(20, w - 6);
+            int maxTextWidth = Math.max(16, w - 4);
             context.getMatrices().push();
             if (rawTextWidth > maxTextWidth) {
                 float scale = (float) maxTextWidth / (float) rawTextWidth;
@@ -355,7 +392,6 @@ public class CarpetGuiScreen extends Screen {
             Text formattedValue = formatRuleValue(currentVal);
             int valWidth = this.textRenderer.getWidth(formattedValue);
 
-            // ルール名が右側の値表示に重ならないようクリップして描画
             int nameStartX = 22;
             int nameMaxRight = Math.max(nameStartX + 10, rowRight - valWidth - 12);
             String displayName = CarpetGuiTranslations.getRuleName(rule.name());
@@ -397,7 +433,16 @@ public class CarpetGuiScreen extends Screen {
         int panelX = (int) (this.width * 0.62) + 4;
         int panelY = 24;
         int panelWidth = this.width - panelX - 8;
-        int panelHeight = this.height - (sliderActive ? 174 : 152);
+
+        int topOfBottomControls;
+        if (sliderActive) {
+            topOfBottomControls = sliderY - 16;
+        } else if (!currentRuleIsBoolean && selectedRule != null) {
+            topOfBottomControls = valueLabelY - 4;
+        } else {
+            topOfBottomControls = this.height - 62;
+        }
+        int panelHeight = Math.max(48, topOfBottomControls - panelY - 4);
 
         context.fill(panelX, panelY, panelX + panelWidth, panelY + panelHeight, 0xBB101010);
         context.drawBorder(panelX, panelY, panelWidth, panelHeight, 0xFF555555);
@@ -436,7 +481,9 @@ public class CarpetGuiScreen extends Screen {
             renderNumericSlider(context);
         }
 
-        context.drawTextWithShadow(this.textRenderer, "値の直接編集:", panelX + 4, this.height - 124, 0xFFBBBBBB);
+        if (!currentRuleIsBoolean && selectedRule != null) {
+            context.drawTextWithShadow(this.textRenderer, "値の直接編集:", panelX + 4, this.valueLabelY, 0xFFBBBBBB);
+        }
     }
 
     private void renderNumericSlider(DrawContext context) {
@@ -497,6 +544,35 @@ public class CarpetGuiScreen extends Screen {
     }
 
     @Override
+    public boolean charTyped(char chr, int modifiers) {
+        // 他の入力欄にフォーカスしていない場合、文字キーを押したら検索欄へフォーカスして入力
+        if (searchField != null && !searchField.isFocused()
+                && (valueEditField == null || !valueEditField.isFocused())
+                && !Character.isISOControl(chr)) {
+            this.setFocused(searchField);
+            searchField.setFocused(true);
+            return searchField.charTyped(chr, modifiers);
+        }
+        return super.charTyped(chr, modifiers);
+    }
+
+    @Override
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
+            return super.keyPressed(keyCode, scanCode, modifiers);
+        }
+        if (searchField != null && !searchField.isFocused()
+                && (valueEditField == null || !valueEditField.isFocused())
+                && keyCode != GLFW.GLFW_KEY_UP && keyCode != GLFW.GLFW_KEY_DOWN
+                && keyCode != GLFW.GLFW_KEY_LEFT && keyCode != GLFW.GLFW_KEY_RIGHT
+                && keyCode != GLFW.GLFW_KEY_TAB && keyCode != GLFW.GLFW_KEY_ENTER) {
+            this.setFocused(searchField);
+            searchField.setFocused(true);
+        }
+        return super.keyPressed(keyCode, scanCode, modifiers);
+    }
+
+    @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (sliderActive && button == 0
                 && mouseX >= sliderX && mouseX <= sliderX + sliderWidth
@@ -506,8 +582,9 @@ public class CarpetGuiScreen extends Screen {
             return true;
         }
 
-        if (mouseY >= 0 && mouseY <= 20) {
-            int tabWidth = this.width / Math.max(1, tabs.size());
+        int areaWidth = getTabAreaWidth();
+        if (mouseY >= 0 && mouseY <= TOP_BAR_HEIGHT && mouseX <= areaWidth) {
+            int tabWidth = areaWidth / Math.max(1, tabs.size());
             int clickedIndex = (int) (mouseX / Math.max(1, tabWidth));
             if (clickedIndex >= 0 && clickedIndex < tabs.size()) {
                 this.selectedTab = tabs.get(clickedIndex);
@@ -543,7 +620,7 @@ public class CarpetGuiScreen extends Screen {
                         pendingChanges.put(rule.name(), defVal);
                     }
                     if (this.selectedRule == rule) {
-                        configureSliderForRule(rule);
+                        configureControlsForRule(rule);
                         syncValueEditField();
                     }
                     return true;
@@ -593,6 +670,7 @@ public class CarpetGuiScreen extends Screen {
             } else {
                 pendingChanges.put(rule.name(), next);
             }
+            configureControlsForRule(rule);
             syncValueEditField();
         }
     }

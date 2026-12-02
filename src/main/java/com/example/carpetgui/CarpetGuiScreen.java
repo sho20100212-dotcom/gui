@@ -35,6 +35,17 @@ public class CarpetGuiScreen extends Screen {
     private TextFieldWidget valueEditField;
     private boolean updatingValueField = false;
 
+    // 数値スライダー用の状態
+    private boolean sliderActive = false;
+    private boolean draggingSlider = false;
+    private boolean sliderIsFloat = false;
+    private double sliderMin = 0.0;
+    private double sliderMax = 100.0;
+    private int sliderX = 0;
+    private int sliderY = 0;
+    private int sliderWidth = 100;
+    private static final int SLIDER_HEIGHT = 14;
+
     public CarpetGuiScreen() {
         super(Text.literal("Carpet Mod GUI"));
     }
@@ -46,6 +57,10 @@ public class CarpetGuiScreen extends Screen {
 
         int rightPanelX = (int) (this.width * 0.65) + 8;
         int rightPanelWidth = this.width - rightPanelX - 10;
+
+        this.sliderX = rightPanelX;
+        this.sliderY = this.height - 134;
+        this.sliderWidth = rightPanelWidth;
 
         this.valueEditField = new TextFieldWidget(
                 this.textRenderer,
@@ -188,7 +203,43 @@ public class CarpetGuiScreen extends Screen {
 
     private void selectRule(CarpetRule<?> rule) {
         this.selectedRule = rule;
+        configureSliderForRule(rule);
         syncValueEditField();
+    }
+
+    // 選択ルールの型・現在値に応じてスライダーの範囲を設定
+    private void configureSliderForRule(CarpetRule<?> rule) {
+        this.sliderActive = false;
+        this.draggingSlider = false;
+        if (rule == null) return;
+
+        String rawVal = pendingChanges.getOrDefault(rule.name(), RuleHelper.toRuleString(rule.value()));
+        try {
+            double parsed = Double.parseDouble(rawVal.trim());
+            if (!Double.isFinite(parsed)) return;
+
+            this.sliderActive = true;
+            this.sliderIsFloat = rawVal.contains(".") || rule.value() instanceof Float || rule.value() instanceof Double;
+
+            if (parsed < 0) {
+                this.sliderMin = Math.min(-10.0, Math.floor(parsed * 1.5));
+                this.sliderMax = Math.max(32.0, Math.ceil(Math.abs(parsed) * 2.0));
+            } else if (parsed <= 1.0 && this.sliderIsFloat) {
+                this.sliderMin = 0.0;
+                this.sliderMax = 5.0;
+            } else if (parsed <= 16.0) {
+                this.sliderMin = 0.0;
+                this.sliderMax = 64.0;
+            } else if (parsed <= 128.0) {
+                this.sliderMin = 0.0;
+                this.sliderMax = Math.max(128.0, Math.ceil(parsed * 1.5));
+            } else {
+                this.sliderMin = 0.0;
+                this.sliderMax = Math.ceil(parsed * 2.0);
+            }
+        } catch (NumberFormatException ignored) {
+            this.sliderActive = false;
+        }
     }
 
     private void syncValueEditField() {
@@ -331,7 +382,7 @@ public class CarpetGuiScreen extends Screen {
         int panelX = (int) (this.width * 0.65) + 4;
         int panelY = 24;
         int panelWidth = this.width - panelX - 8;
-        int panelHeight = this.height - 152;
+        int panelHeight = this.height - (sliderActive ? 174 : 152);
 
         context.fill(panelX, panelY, panelX + panelWidth, panelY + panelHeight, 0xBB101010);
         context.drawBorder(panelX, panelY, panelWidth, panelHeight, 0xFF555555);
@@ -358,11 +409,84 @@ public class CarpetGuiScreen extends Screen {
             }
         }
 
+        if (sliderActive && selectedRule != null) {
+            renderNumericSlider(context);
+        }
+
         context.drawTextWithShadow(this.textRenderer, "値の直接編集:", panelX + 4, this.height - 124, 0xFFBBBBBB);
+    }
+
+    private void renderNumericSlider(DrawContext context) {
+        String currentStr = pendingChanges.getOrDefault(selectedRule.name(), RuleHelper.toRuleString(selectedRule.value()));
+        double val = sliderMin;
+        try {
+            val = Double.parseDouble(currentStr.trim());
+        } catch (NumberFormatException ignored) {
+        }
+
+        double ratio = (sliderMax > sliderMin) ? ((val - sliderMin) / (sliderMax - sliderMin)) : 0.0;
+        ratio = Math.max(0.0, Math.min(1.0, ratio));
+
+        String rangeLabel = "数値スライダー (" + formatSliderNum(sliderMin) + " 〜 " + formatSliderNum(sliderMax) + "):";
+        context.drawTextWithShadow(this.textRenderer, rangeLabel, sliderX - 4, sliderY - 12, 0xFFBBBBBB);
+
+        // バーの背景と枠
+        context.fill(sliderX, sliderY, sliderX + sliderWidth, sliderY + SLIDER_HEIGHT, 0xCC222222);
+        context.drawBorder(sliderX, sliderY, sliderWidth, SLIDER_HEIGHT, 0xFF666666);
+
+        // 塗りつぶしバー
+        int fillW = (int) Math.round(ratio * sliderWidth);
+        if (fillW > 0) {
+            context.fill(sliderX + 1, sliderY + 1, sliderX + Math.min(sliderWidth - 1, fillW), sliderY + SLIDER_HEIGHT - 1, 0xCC4A7AC9);
+        }
+
+        // つまみ（ノブ）
+        int knobW = 8;
+        int knobX = sliderX + (int) Math.round(ratio * (sliderWidth - knobW));
+        context.fill(knobX, sliderY - 1, knobX + knobW, sliderY + SLIDER_HEIGHT + 1, 0xFFFFFFFF);
+    }
+
+    private String formatSliderNum(double d) {
+        if (sliderIsFloat) {
+            return String.format(Locale.ROOT, "%.2f", d);
+        }
+        return Long.toString(Math.round(d));
+    }
+
+    private void updateValueFromMouseSlider(double mouseX) {
+        if (!sliderActive || selectedRule == null) return;
+        double ratio = (mouseX - sliderX) / Math.max(1.0, (double) sliderWidth);
+        ratio = Math.max(0.0, Math.min(1.0, ratio));
+
+        double rawNew = sliderMin + ratio * (sliderMax - sliderMin);
+        String formatted;
+        if (sliderIsFloat) {
+            double rounded = Math.round(rawNew * 100.0) / 100.0;
+            formatted = Double.toString(rounded);
+        } else {
+            formatted = Long.toString(Math.round(rawNew));
+        }
+
+        String savedVal = RuleHelper.toRuleString(selectedRule.value());
+        if (formatted.equals(savedVal)) {
+            pendingChanges.remove(selectedRule.name());
+        } else {
+            pendingChanges.put(selectedRule.name(), formatted);
+        }
+        syncValueEditField();
     }
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        // 数値スライダーのクリック開始
+        if (sliderActive && button == 0
+                && mouseX >= sliderX && mouseX <= sliderX + sliderWidth
+                && mouseY >= sliderY - 2 && mouseY <= sliderY + SLIDER_HEIGHT + 2) {
+            this.draggingSlider = true;
+            updateValueFromMouseSlider(mouseX);
+            return true;
+        }
+
         if (mouseY >= 0 && mouseY <= 20) {
             int tabWidth = Math.max(68, this.width / Math.max(1, tabs.size()));
             int clickedIndex = (int) (mouseX / tabWidth);
@@ -399,7 +523,10 @@ public class CarpetGuiScreen extends Screen {
                     } else {
                         pendingChanges.put(rule.name(), defVal);
                     }
-                    if (this.selectedRule == rule) syncValueEditField();
+                    if (this.selectedRule == rule) {
+                        configureSliderForRule(rule);
+                        syncValueEditField();
+                    }
                     return true;
                 }
 
@@ -413,6 +540,24 @@ public class CarpetGuiScreen extends Screen {
         }
 
         return super.mouseClicked(mouseX, mouseY, button);
+    }
+
+    @Override
+    public boolean mouseDragged(double mouseX, double mouseY, int button, double deltaX, double deltaY) {
+        if (this.draggingSlider && button == 0) {
+            updateValueFromMouseSlider(mouseX);
+            return true;
+        }
+        return super.mouseDragged(mouseX, mouseY, button, deltaX, deltaY);
+    }
+
+    @Override
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        if (this.draggingSlider) {
+            this.draggingSlider = false;
+            return true;
+        }
+        return super.mouseReleased(mouseX, mouseY, button);
     }
 
     private void toggleRuleValue(CarpetRule<?> rule) {

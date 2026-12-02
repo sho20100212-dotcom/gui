@@ -1,6 +1,7 @@
 package com.example.carpetgui;
 
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 
 public class CarpetGuiTranslations {
@@ -33,14 +34,31 @@ public class CarpetGuiTranslations {
         loadDescs10(DESCRIPTIONS);
         loadDescs11(DESCRIPTIONS);
         loadCarpetFixes(NAMES, DESCRIPTIONS);
+        loadExtraShulkerFixes(NAMES, DESCRIPTIONS);
     }
 
     public static String getRuleName(String ruleName) {
-        return NAMES.getOrDefault(ruleName, ruleName);
+        if (ruleName == null) return "";
+        if (NAMES.containsKey(ruleName)) return NAMES.get(ruleName);
+        String lower = ruleName.toLowerCase(Locale.ROOT);
+        for (Map.Entry<String, String> e : NAMES.entrySet()) {
+            if (e.getKey().toLowerCase(Locale.ROOT).equals(lower)) {
+                return e.getValue();
+            }
+        }
+        return ruleName;
     }
 
     public static String getDescription(String ruleName) {
-        return DESCRIPTIONS.get(ruleName);
+        if (ruleName == null) return null;
+        if (DESCRIPTIONS.containsKey(ruleName)) return DESCRIPTIONS.get(ruleName);
+        String lower = ruleName.toLowerCase(Locale.ROOT);
+        for (Map.Entry<String, String> e : DESCRIPTIONS.entrySet()) {
+            if (e.getKey().toLowerCase(Locale.ROOT).equals(lower)) {
+                return e.getValue();
+            }
+        }
+        return null;
     }
 
     private static void loadNames0(Map<String, String> map) {
@@ -1252,5 +1270,31 @@ public class CarpetGuiTranslations {
 
         names.put("xpPerSculkCatalyst", "スカルクカタリスト経験値量 (xpPerSculkCatalyst)");
         descs.put("xpPerSculkCatalyst", "スカルクカタリストを破壊したときにドロップする経験値量を設定します。");
+    }
+
+    private static void loadExtraShulkerFixes(Map<String, String> names, Map<String, String> descs) {
+        names.put("allowListingFakePlayers", "ボットプレイヤーリスト表示許可 (allowListingFakePlayers)");
+        descs.put("allowListingFakePlayers", "/player コマンドで召喚したボットプレイヤーをサーバーリストのオンライン人数・プレイヤー一覧に表示するかどうかを制御します。");
+
+        names.put("clientShulkerSync", "クライアントシュルカー同期 (clientShulkerSync)");
+        descs.put("clientShulkerSync", "クライアント側でスタックされたシュルカーボックスのインベントリ表示や操作の同期を改善します。");
+
+        names.put("hopperCollectSingleShulkers", "ホッパー単体シュルカー回収 (hopperCollectSingleShulkers)");
+        descs.put("hopperCollectSingleShulkers", "ホッパーがアイテム化したシュルカーボックスを1個ずつ吸い込んで回収するようにします。");
+
+        names.put("hopperShulkerStacking", "ホッパー内シュルカー自動スタック (hopperShulkerStacking)");
+        descs.put("hopperShulkerStacking", "ホッパーがシュルカーボックスを移送・回収する際、空のシュルカーボックス同士を自動でスタックできるようにします。");
+
+        names.put("legacyShulkerItemMerging", "旧仕様シュルカーアイテム結合 (legacyShulkerItemMerging)");
+        descs.put("legacyShulkerItemMerging", "地面に落ちているシュルカーボックスのアイテムエンティティ同士が旧バージョンの挙動で結合・スタックするようにします。");
+
+        names.put("minecartCollectSingleShulkers", "ホッパートロッコ単体シュルカー回収 (minecartCollectSingleShulkers)");
+        descs.put("minecartCollectSingleShulkers", "ホッパー付きトロッコがアイテム化したシュルカーボックスを1個ずつ吸い込んで回収するようにします。");
+
+        names.put("overstackedMinecartSlowdown", "過剰スタック時のトロッコ減速 (overstackedMinecartSlowdown)");
+        descs.put("overstackedMinecartSlowdown", "スタックされたシュルカーボックスなどを積載したホッパー付きトロッコの移動速度減衰を計算に反映させます。");
+
+        names.put("overstackedShulkerSignalStrength", "過剰スタックシュルカー信号強度 (overstackedShulkerSignalStrength)");
+        descs.put("overstackedShulkerSignalStrength", "スタックされたシュルカーボックスが入ったコンテナをコンパレーターで読み取る際、スタック数に応じた信号強度を出力します。");
     }
 }

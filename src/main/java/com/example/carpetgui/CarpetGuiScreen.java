@@ -150,7 +150,7 @@ public class CarpetGuiScreen extends Screen {
                 return I18n.translate(key);
             }
         }
-        return name;
+        return CarpetGuiTranslations.getRuleName(name);
     }
 
     private void updateFilteredRules() {
@@ -168,8 +168,11 @@ public class CarpetGuiScreen extends Screen {
                 })
                 .filter(rule -> {
                     if (query.isEmpty()) return true;
+                    String jpName = CarpetGuiTranslations.getRuleName(rule.name()).toLowerCase(Locale.ROOT);
                     String desc = getLocalizedDescription(rule).toLowerCase(Locale.ROOT);
-                    return rule.name().toLowerCase(Locale.ROOT).contains(query) || desc.contains(query);
+                    return rule.name().toLowerCase(Locale.ROOT).contains(query)
+                            || jpName.contains(query)
+                            || desc.contains(query);
                 })
                 .sorted(Comparator.comparing(CarpetRule::name))
                 .collect(Collectors.toList());
@@ -286,7 +289,13 @@ public class CarpetGuiScreen extends Screen {
                     fav ? 0xFFFFD700 : 0xFF666666
             );
 
-            context.drawTextWithShadow(this.textRenderer, rule.name(), 22, y + 5, 0xFFFFFFFF);
+            context.drawTextWithShadow(
+                    this.textRenderer,
+                    CarpetGuiTranslations.getRuleName(rule.name()),
+                    22,
+                    y + 5,
+                    0xFFFFFFFF
+            );
 
             String currentVal = pendingChanges.getOrDefault(rule.name(), RuleHelper.toRuleString(rule.value()));
             Text formattedValue = formatRuleValue(currentVal);
@@ -330,7 +339,7 @@ public class CarpetGuiScreen extends Screen {
         if (selectedRule != null) {
             context.drawTextWithShadow(
                     this.textRenderer,
-                    Text.literal(selectedRule.name()).formatted(Formatting.BOLD),
+                    Text.literal(CarpetGuiTranslations.getRuleName(selectedRule.name())).formatted(Formatting.BOLD),
                     panelX + 8,
                     panelY + 8,
                     0xFFFFFFFF

@@ -3,6 +3,7 @@ package com.example.carpetgui;
 import carpet.CarpetServer;
 import carpet.api.settings.CarpetRule;
 import carpet.api.settings.RuleHelper;
+import carpet.api.settings.SettingsManager;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.TextFieldWidget;
@@ -12,6 +13,8 @@ import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 import org.lwjgl.glfw.GLFW;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -26,6 +29,8 @@ public class CarpetGuiScreen extends Screen {
     private String selectedTab = "Carpet";
 
     private final List<CarpetRule<?>> allRules = new ArrayList<>();
+    private final Map<CarpetRule<?>, String> ruleSources = new IdentityHashMap<>();
+    private final Set<CarpetRule<?>> ccaRules = Collections.newSetFromMap(new IdentityHashMap<>());
     private List<CarpetRule<?>> filteredRules = new ArrayList<>();
     private CarpetRule<?> selectedRule = null;
 
@@ -170,23 +175,90 @@ public class CarpetGuiScreen extends Screen {
 
     private void loadRulesFromCarpet() {
         allRules.clear();
+        ruleSources.clear();
+        ccaRules.clear();
         tabs.clear();
         tabs.add(TAB_FAVORITES);
         tabs.add(TAB_ALL);
         tabs.add("Carpet");
 
+        Set<String> seenRuleNames = new HashSet<>();
+
+        // 1. 標準 Carpet settingsManager
         if (CarpetServer.settingsManager != null) {
-            allRules.addAll(CarpetServer.settingsManager.getCarpetRules());
-            for (CarpetRule<?> rule : allRules) {
-                String source = detectModSource(rule);
-                if (!tabs.contains(source)) {
-                    tabs.add(source);
+            for (CarpetRule<?> rule : CarpetServer.settingsManager.getCarpetRules()) {
+                if (seenRuleNames.add(rule.name())) {
+                    allRules.add(rule);
+                    String source = classifyByCategoryOrName(rule, false);
+                    if ("Crystal Addition".equals(source)) {
+                        ccaRules.add(rule);
+                    }
+                    ruleSources.put(rule, source);
                 }
+            }
+        }
+
+        // 2. Crystal Carpet Addition (CCA) 独自の SettingsManager をリフレクションで探索
+        for (SettingsManager ccaMgr : findCrystalSettingsManagers()) {
+            for (CarpetRule<?> rule : ccaMgr.getCarpetRules()) {
+                if (seenRuleNames.add(rule.name())) {
+                    allRules.add(rule);
+                    ccaRules.add(rule);
+                    ruleSources.put(rule, "Crystal Addition");
+                }
+            }
+        }
+
+        for (CarpetRule<?> rule : allRules) {
+            String source = ruleSources.getOrDefault(rule, "Carpet");
+            if (!tabs.contains(source)) {
+                tabs.add(source);
             }
         }
     }
 
-    private String detectModSource(CarpetRule<?> rule) {
+    private List<SettingsManager> findCrystalSettingsManagers() {
+        List<SettingsManager> found = new ArrayList<>();
+        String[] candidateClasses = new String[]{
+                "crystal0404.crystalcarpetaddition.CrystalCarpetAddition",
+                "crystal0404.crystalcarpetaddition.CrystalCarpetAdditionServer",
+                "crystal0404.crystalcarpetaddition.CrystalCarpetAdditionSettings",
+                "com.crystal0404.crystalcarpetaddition.CrystalCarpetAddition",
+                "cca.CrystalCarpetAddition",
+                "cca.CCAServer"
+        };
+
+        for (String className : candidateClasses) {
+            try {
+                Class<?> clazz = Class.forName(className);
+                for (Field field : clazz.getDeclaredFields()) {
+                    if (SettingsManager.class.isAssignableFrom(field.getType())) {
+                        field.setAccessible(true);
+                        Object val = field.get(null);
+                        if (val instanceof SettingsManager sm && !found.contains(sm)) {
+                            found.add(sm);
+                        }
+                    }
+                }
+                for (Method method : clazz.getDeclaredMethods()) {
+                    if (method.getParameterCount() == 0 && SettingsManager.class.isAssignableFrom(method.getReturnType())) {
+                        method.setAccessible(true);
+                        Object val = method.invoke(null);
+                        if (val instanceof SettingsManager sm && !found.contains(sm)) {
+                            found.add(sm);
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return found;
+    }
+
+    private String classifyByCategoryOrName(CarpetRule<?> rule, boolean fromCcaManager) {
+        if (fromCcaManager) {
+            return "Crystal Addition";
+        }
         Collection<String> categories = rule.categories();
         if (categories != null) {
             for (String cat : categories) {
@@ -206,6 +278,10 @@ public class CarpetGuiScreen extends Screen {
             return "Crystal Addition";
         }
         return "Carpet";
+    }
+
+    private String detectModSource(CarpetRule<?> rule) {
+        return ruleSources.getOrDefault(rule, "Carpet");
     }
 
     private String getLocalizedDescription(CarpetRule<?> rule) {
@@ -371,10 +447,19 @@ public class CarpetGuiScreen extends Screen {
 
     private void applyChanges() {
         if (this.client == null || this.client.player == null) return;
+        Map<String, CarpetRule<?>> byName = new HashMap<>();
+        for (CarpetRule<?> r : allRules) {
+            byName.put(r.name(), r);
+        }
+
         for (Map.Entry<String, String> entry : pendingChanges.entrySet()) {
+            String ruleName = entry.getKey();
+            CarpetRule<?> targetRule = byName.get(ruleName);
+            boolean isCca = targetRule != null && ccaRules.contains(targetRule);
+            String prefix = isCca ? "cca " : "carpet ";
             String command = permanentMode
-                    ? ("carpet setDefault " + entry.getKey() + " " + entry.getValue())
-                    : ("carpet " + entry.getKey() + " " + entry.getValue());
+                    ? (prefix + "setDefault " + ruleName + " " + entry.getValue())
+                    : (prefix + ruleName + " " + entry.getValue());
             this.client.player.networkHandler.sendChatCommand(command);
         }
         pendingChanges.clear();

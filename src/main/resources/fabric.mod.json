@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "carpetgui",
+  "version": "${version}",
+  "name": "Carpet GUI",
+  "description": "日本語・お気に入り対応の Carpet Mod 設定画面",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "com.example.carpetgui.CarpetGuiClient"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.16.10",
+    "minecraft": "~1.21.4",
+    "fabric-api": "*",
+    "carpet": "*"
+  }
+}

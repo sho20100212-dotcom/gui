@@ -91,9 +91,8 @@ public class CarpetGuiScreen extends Screen {
         this.rightPanelX = (int) (this.width * 0.62) + 8;
         this.rightPanelWidth = Math.max(80, this.width - this.rightPanelX - 10);
 
-        // 虫眼鏡（getSearchIconX()）の左隣にぴったり収まる検索入力欄
-        int searchInputW = 64;
-        int searchInputX = getSearchIconX() - searchInputW - 4;
+        int searchInputW = 58;
+        int searchInputX = getSearchIconX() - searchInputW - 8;
         this.searchField = new TextFieldWidget(
                 this.textRenderer,
                 searchInputX,
@@ -374,10 +373,9 @@ public class CarpetGuiScreen extends Screen {
         renderRuleList(context, mouseX, mouseY);
         renderRightPanel(context, mouseX, mouseY);
 
-        // searchField の描画を虫眼鏡アイコン（getSearchIconX()）より右にはみ出させない
-        if (searchField != null) {
-            int sLeft = searchField.getX() - 2;
-            int sRight = getSearchIconX() - 2;
+        if (searchField != null && (searchField.isFocused() || !searchField.getText().isEmpty())) {
+            int sLeft = Math.max(getTabAreaStartX() + getTabAreaWidth() + 2, searchField.getX() - 2);
+            int sRight = getSearchIconX() - 6;
             if (sRight > sLeft) {
                 context.enableScissor(sLeft, 0, sRight, TOP_BAR_HEIGHT);
                 searchField.render(context, mouseX, mouseY, delta);
@@ -385,7 +383,6 @@ public class CarpetGuiScreen extends Screen {
             }
         }
 
-        // searchField 以外の DrawableChild を描画
         for (var child : this.children()) {
             if (child != searchField && child instanceof net.minecraft.client.gui.Drawable drawable) {
                 drawable.render(context, mouseX, mouseY, delta);
@@ -406,7 +403,7 @@ public class CarpetGuiScreen extends Screen {
     }
 
     private int getTabAreaWidth() {
-        return Math.max(100, getSearchIconX() - 4 - getTabAreaStartX());
+        return Math.max(100, getSearchIconX() - 6 - getTabAreaStartX());
     }
 
     private void renderTabsAndIcons(DrawContext context) {
@@ -471,7 +468,7 @@ public class CarpetGuiScreen extends Screen {
 
         if (filteredRules.isEmpty()) {
             String emptyMsg = TAB_FAVORITES.equals(selectedTab)
-                    ? "お気に入り登録されたルールはありません（左端の ★ で追加）"
+                    ? "お気に入り登録されたルールはありません（左端の ☆ で追加）"
                     : "該当するルールが見つかりません";
             context.drawCenteredTextWithShadow(this.textRenderer, emptyMsg, listWidth / 2, listTop + 30, 0xFFAAAAAA);
         }

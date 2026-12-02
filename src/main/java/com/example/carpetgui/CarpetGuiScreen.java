@@ -38,11 +38,11 @@ public class CarpetGuiScreen extends Screen {
     private static final int SEARCH_GAP_FROM_ICON = 6;
 
     // AsutanTweaks glass / widgets 系のカラーパレット
-    private static final int PANEL_BG = 0xB8161A24;
-    private static final int PANEL_HOVER = 0xCC202634;
-    private static final int PANEL_SELECTED = 0xCC28364E;
-    private static final int STROKE_SUBTLE = 0x38FFFFFF;
-    private static final int STROKE_ACCENT = 0xC05AA9FF;
+    private static final int PANEL_BG = 0x99161A24;
+    private static final int PANEL_HOVER = 0xB8222836;
+    private static final int PANEL_SELECTED = 0xC428364E;
+    private static final int STROKE_SUBTLE = 0x66DCE3EC;
+    private static final int STROKE_ACCENT = 0xCC5AA9FF;
     private static final int ACCENT_BLUE = 0xFF9FD0FF;
     private static final int ACCENT_GOLD = 0xFFFFE08A;
     private static final int ACCENT_GREEN = 0xFF6EE7A0;
@@ -629,7 +629,7 @@ public class CarpetGuiScreen extends Screen {
         dt = lastFrameNs == 0 ? 0.016f : Math.min(0.1f, (now - lastFrameNs) / 1e9f);
         lastFrameNs = now;
 
-        context.fill(0, 0, this.width, this.height, 0x9905070D);
+        context.fill(0, 0, this.width, this.height, 0x88070A10);
 
         renderTabsAndIcons(context);
         renderRuleList(context, mouseX, mouseY);
@@ -656,8 +656,13 @@ public class CarpetGuiScreen extends Screen {
 
     private void drawGlassPanel(DrawContext context, int x, int y, int w, int h, int bg, int border) {
         context.fill(x, y, x + w, y + h, bg);
-        context.drawBorder(x, y, w, h, border);
-        context.fill(x + 1, y + 1, x + w - 1, y + 2, 0x24FFFFFF);
+        // 上辺のガラス光沢ライン
+        context.fill(x + 1, y + 1, x + w - 1, y + 2, 0x2EFFFFFF);
+        // 4辺の枠線（Glass 調の明るいエッジ）
+        context.fill(x, y, x + w, y + 1, border);
+        context.fill(x, y + h - 1, x + w, y + h, border);
+        context.fill(x, y, x + 1, y + h, border);
+        context.fill(x + w - 1, y, x + w, y + h, border);
     }
 
     private void renderTabsAndIcons(DrawContext context) {
@@ -713,46 +718,55 @@ public class CarpetGuiScreen extends Screen {
         context.drawCenteredTextWithShadow(this.textRenderer, "🔍", getSearchIconX() + 8, 7, lensColor);
     }
 
-    private void drawCircle(DrawContext context, int cx, int cy, int radius, int color) {
+    private void drawSmoothDisc(DrawContext context, int cx, int cy, int radius, int color) {
+        int r2 = radius * radius;
         for (int dy = -radius; dy <= radius; dy++) {
-            int span = (int) Math.floor(Math.sqrt(Math.max(0.0, radius * radius - dy * dy)));
-            context.fill(cx - span, cy + dy, cx + span + 1, cy + dy + 1, color);
+            double xSpan = Math.sqrt(Math.max(0.0, r2 - dy * dy));
+            int left = (int) Math.floor(cx - xSpan);
+            int right = (int) Math.ceil(cx + xSpan + 1);
+            context.fill(left, cy + dy, right, cy + dy + 1, color);
         }
     }
 
-    private void drawPill(DrawContext context, int x, int y, int w, int h, int color) {
-        int r = h / 2;
-        if (w <= h) {
-            drawCircle(context, x + w / 2, y + h / 2, r, color);
-            return;
-        }
-        drawCircle(context, x + r, y + r, r, color);
-        drawCircle(context, x + w - r - 1, y + r, r, color);
-        context.fill(x + r, y, x + w - r, y + h, color);
-    }
-
-    private void renderAsutanToggle(DrawContext context, String ruleKey, int rightX, int centerY, boolean isOn, boolean hovered) {
+    /**
+     * 写真のスイッチに合わせた「丸い輪郭ピル＋暗めのトラック＋丸い白いノブ」
+     */
+    private void drawPhotoStylePillSwitch(DrawContext context, String ruleKey, int rightX, int centerY, boolean isOn, boolean hovered) {
         float knobT = approach(ruleKey, isOn ? 1.0f : 0.0f, 18.0f);
 
-        int trackW = 28;
-        int trackH = 12;
+        int trackW = 30;
+        int trackH = 13;
         int x = rightX - trackW;
         int y = centerY - trackH / 2;
+        int rOuter = trackH / 2;
 
-        int outerRing = isOn ? ACCENT_GREEN : (hovered ? TEXT_PRIMARY : 0xFFD0D7DE);
-        int trackBg = isOn ? 0xCC2EA043 : 0xAA485260;
+        int ringColor = isOn ? ACCENT_GREEN : (hovered ? TEXT_PRIMARY : 0xE6E8EEF5);
+        int fillColor = isOn ? 0xB82EA043 : 0x883A404A;
 
-        drawPill(context, x, y, trackW, trackH, outerRing);
-        drawPill(context, x + 1, y + 1, trackW - 2, trackH - 2, trackBg);
+        // 左半円・右半円・中央帯でピル型を形成
+        int leftCx = x + rOuter;
+        int rightCx = x + trackW - rOuter;
+        int cy = y + rOuter;
 
+        // 外枠ピル（明るい縁取り）
+        drawSmoothDisc(context, leftCx, cy, rOuter, ringColor);
+        drawSmoothDisc(context, rightCx, cy, rOuter, ringColor);
+        context.fill(leftCx, y, rightCx + 1, y + trackH, ringColor);
+
+        // 内側トラック（暗めの半透明）
+        int rInner = Math.max(1, rOuter - 1);
+        drawSmoothDisc(context, leftCx, cy, rInner, fillColor);
+        drawSmoothDisc(context, rightCx, cy, rInner, fillColor);
+        context.fill(leftCx, y + 1, rightCx + 1, y + trackH - 1, fillColor);
+
+        // 丸い白ノブ（オフは左端寄り、オンは右端寄り）
         int knobR = 4;
-        int knobCy = y + trackH / 2;
-        int minCx = x + knobR + 3;
-        int maxCx = x + trackW - knobR - 3;
-        int knobCx = Math.round(minCx + (maxCx - minCx) * knobT);
+        int minKnobCx = leftCx + 1;
+        int maxKnobCx = rightCx - 1;
+        int knobCx = Math.round(minKnobCx + (maxKnobCx - minKnobCx) * knobT);
 
-        drawCircle(context, knobCx, knobCy + 1, knobR + 1, 0x70000000);
-        drawCircle(context, knobCx, knobCy, knobR, TEXT_PRIMARY);
+        drawSmoothDisc(context, knobCx, cy + 1, knobR, 0x66000000);
+        drawSmoothDisc(context, knobCx, cy, knobR, 0xFFF7F9FC);
     }
 
     private void renderRuleList(DrawContext context, int mouseX, int mouseY) {
@@ -803,7 +817,7 @@ public class CarpetGuiScreen extends Screen {
             Text formattedValue = null;
 
             if (isOn || isOff) {
-                rightElemWidth = 28;
+                rightElemWidth = 30;
             } else {
                 formattedValue = formatRuleValue(currentVal);
                 rightElemWidth = this.textRenderer.getWidth(formattedValue);
@@ -830,7 +844,7 @@ public class CarpetGuiScreen extends Screen {
             context.drawTextWithShadow(this.textRenderer, clippedEn, nameStartX, y + 15, TEXT_SECONDARY);
 
             if (isOn || isOff) {
-                renderAsutanToggle(context, rule.name(), rowRight - 6, y + boxH / 2, isOn, isHovered);
+                drawPhotoStylePillSwitch(context, rule.name(), rowRight - 6, y + boxH / 2, isOn, isHovered);
             } else if (formattedValue != null) {
                 context.drawTextWithShadow(this.textRenderer, formattedValue, valueDrawX, y + (boxH - 8) / 2, TEXT_PRIMARY);
             }

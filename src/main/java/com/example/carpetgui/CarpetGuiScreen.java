@@ -682,6 +682,36 @@ public class CarpetGuiScreen extends Screen {
         context.drawCenteredTextWithShadow(this.textRenderer, "🔍", getSearchIconX() + 8, 6, lensColor);
     }
 
+    private void drawRoundKnob(DrawContext context, int cx, int cy, int radius, int color) {
+        for (int dy = -radius; dy <= radius; dy++) {
+            int span = (int) Math.floor(Math.sqrt(Math.max(0, radius * radius - dy * dy)));
+            context.fill(cx - span, cy + dy, cx + span + 1, cy + dy + 1, color);
+        }
+    }
+
+    private void renderRoundToggle(DrawContext context, int rightX, int centerY, boolean isOn) {
+        int trackW = 26;
+        int trackH = 12;
+        int x = rightX - trackW;
+        int y = centerY - trackH / 2;
+
+        int trackBg = isOn ? 0xCC2EA043 : 0x9930363D;
+        int trackBorder = isOn ? 0xFF56D364 : 0xFF586069;
+
+        // カプセル型トラック（両端の丸み＋中央の帯）
+        int rTrack = trackH / 2;
+        drawRoundKnob(context, x + rTrack, y + rTrack, rTrack, trackBg);
+        drawRoundKnob(context, x + trackW - rTrack - 1, y + rTrack, rTrack, trackBg);
+        context.fill(x + rTrack, y, x + trackW - rTrack, y + trackH, trackBg);
+        context.drawBorder(x, y, trackW, trackH, trackBorder);
+
+        // 丸いノブ（オン＝右側、オフ＝左側）
+        int knobR = 4;
+        int knobCy = y + trackH / 2;
+        int knobCx = isOn ? (x + trackW - knobR - 3) : (x + knobR + 2);
+        drawRoundKnob(context, knobCx, knobCy, knobR, 0xFFFFFFFF);
+    }
+
     private void renderRuleList(DrawContext context, int mouseX, int mouseY) {
         int listTop = 24;
         int listBottom = this.height - 6;
@@ -723,11 +753,23 @@ public class CarpetGuiScreen extends Screen {
             );
 
             String currentVal = pendingChanges.getOrDefault(rule.name(), RuleHelper.toRuleString(rule.value()));
-            Text formattedValue = formatRuleValue(currentVal);
-            int valWidth = this.textRenderer.getWidth(formattedValue);
+            boolean isOn = "true".equalsIgnoreCase(currentVal.trim());
+            boolean isOff = "false".equalsIgnoreCase(currentVal.trim());
+
+            int rightElemWidth;
+            int valueDrawX = 0;
+            Text formattedValue = null;
+
+            if (isOn || isOff) {
+                rightElemWidth = 26;
+            } else {
+                formattedValue = formatRuleValue(currentVal);
+                rightElemWidth = this.textRenderer.getWidth(formattedValue);
+                valueDrawX = rowRight - rightElemWidth - 6;
+            }
 
             int nameStartX = 22;
-            int nameMaxRight = Math.max(nameStartX + 10, rowRight - valWidth - 12);
+            int nameMaxRight = Math.max(nameStartX + 10, rowRight - rightElemWidth - 12);
             int availW = nameMaxRight - nameStartX;
 
             String jpName = extractJapaneseNameOnly(rule.name());
@@ -745,7 +787,11 @@ public class CarpetGuiScreen extends Screen {
             }
             context.drawTextWithShadow(this.textRenderer, clippedEn, nameStartX, y + 15, COLOR_TEXT_SECONDARY);
 
-            context.drawTextWithShadow(this.textRenderer, formattedValue, rowRight - valWidth - 6, y + (boxH - 8) / 2, COLOR_TEXT_PRIMARY);
+            if (isOn || isOff) {
+                renderRoundToggle(context, rowRight - 6, y + boxH / 2, isOn);
+            } else if (formattedValue != null) {
+                context.drawTextWithShadow(this.textRenderer, formattedValue, valueDrawX, y + (boxH - 8) / 2, COLOR_TEXT_PRIMARY);
+            }
 
             int resetX = rowRight + 2;
             boolean isDefault = currentVal.equals(RuleHelper.toRuleString(rule.defaultValue()));

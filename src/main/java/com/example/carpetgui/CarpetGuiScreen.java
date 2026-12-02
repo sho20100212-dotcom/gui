@@ -91,11 +91,12 @@ public class CarpetGuiScreen extends Screen {
         this.rightPanelX = (int) (this.width * 0.62) + 8;
         this.rightPanelWidth = Math.max(80, this.width - this.rightPanelX - 10);
 
-        // 虫眼鏡の左側に配置する検索入力欄（タブ領域を縮めないためスペースが発生しない）
-        int searchInputW = 92;
+        // 虫眼鏡（getSearchIconX()）の左隣にぴったり収まる検索入力欄
+        int searchInputW = 64;
+        int searchInputX = getSearchIconX() - searchInputW - 4;
         this.searchField = new TextFieldWidget(
                 this.textRenderer,
-                getSearchIconX() - searchInputW - 2,
+                searchInputX,
                 6,
                 searchInputW,
                 12,
@@ -373,7 +374,23 @@ public class CarpetGuiScreen extends Screen {
         renderRuleList(context, mouseX, mouseY);
         renderRightPanel(context, mouseX, mouseY);
 
-        super.render(context, mouseX, mouseY, delta);
+        // searchField の描画を虫眼鏡アイコン（getSearchIconX()）より右にはみ出させない
+        if (searchField != null) {
+            int sLeft = searchField.getX() - 2;
+            int sRight = getSearchIconX() - 2;
+            if (sRight > sLeft) {
+                context.enableScissor(sLeft, 0, sRight, TOP_BAR_HEIGHT);
+                searchField.render(context, mouseX, mouseY, delta);
+                context.disableScissor();
+            }
+        }
+
+        // searchField 以外の DrawableChild を描画
+        for (var child : this.children()) {
+            if (child != searchField && child instanceof net.minecraft.client.gui.Drawable drawable) {
+                drawable.render(context, mouseX, mouseY, delta);
+            }
+        }
     }
 
     private int getFavIconWidth() {

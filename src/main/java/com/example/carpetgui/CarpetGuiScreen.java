@@ -18,7 +18,11 @@ import org.lwjgl.glfw.GLFW;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.*;
+import java.util.jar.JarEntry;
+import java.util.jar.JarInputStream;
 import java.util.stream.Collectors;
 
 public class CarpetGuiScreen extends Screen {
@@ -203,7 +207,7 @@ public class CarpetGuiScreen extends Screen {
             }
         }
 
-        // 2. Crystal Carpet Addition (CCA) 独自の SettingsManager を探索
+        // 2. CCA 由来の Mod Jar / クラスから SettingsManager を総当たりで探索
         for (SettingsManager ccaMgr : findCrystalSettingsManagers()) {
             for (CarpetRule<?> rule : ccaMgr.getCarpetRules()) {
                 if (seenRuleNames.add(rule.name())) {
@@ -224,21 +228,28 @@ public class CarpetGuiScreen extends Screen {
 
     private List<SettingsManager> findCrystalSettingsManagers() {
         List<SettingsManager> found = new ArrayList<>();
-        Set<String> candidateClasses = new LinkedHashSet<>(Arrays.asList(
-                "crystal0404.crystalcarpetaddition.CrystalCarpetAddition",
-                "crystal0404.crystalcarpetaddition.CrystalCarpetAdditionServer",
-                "crystal0404.crystalcarpetaddition.CrystalCarpetAdditionSettings",
-                "com.crystal0404.crystalcarpetaddition.CrystalCarpetAddition",
-                "cca.CrystalCarpetAddition",
-                "cca.CCAServer"
-        ));
+        Set<String> candidateClasses = new LinkedHashSet<>();
 
         try {
             for (ModContainer mod : FabricLoader.getInstance().getAllMods()) {
                 String id = mod.getMetadata().getId().toLowerCase(Locale.ROOT);
                 String name = mod.getMetadata().getName().toLowerCase(Locale.ROOT);
                 if (id.contains("cca") || id.contains("crystal") || name.contains("crystal")) {
-                    candidateClasses.add(id + "." + mod.getMetadata().getId());
+                    for (Path rootPath : mod.getRootPaths()) {
+                        collectClassNamesFromPath(rootPath, candidateClasses);
+                    }
+                    Path modsDir = FabricLoader.getInstance().getGameDir().resolve("mods");
+                    if (Files.isDirectory(modsDir)) {
+                        try (var stream = Files.list(modsDir)) {
+                            stream.filter(p -> p.toString().endsWith(".jar"))
+                                    .filter(p -> {
+                                        String fn = p.getFileName().toString().toLowerCase(Locale.ROOT);
+                                        return fn.contains("cca") || fn.contains("crystal");
+                                    })
+                                    .forEach(jarPath -> collectClassNamesFromJar(jarPath, candidateClasses));
+                        } catch (Throwable ignored) {
+                        }
+                    }
                 }
             }
         } catch (Throwable ignored) {
@@ -246,12 +257,39 @@ public class CarpetGuiScreen extends Screen {
 
         for (String className : candidateClasses) {
             try {
-                Class<?> clazz = Class.forName(className);
+                Class<?> clazz = Class.forName(className, false, CarpetGuiScreen.class.getClassLoader());
                 inspectClassForSettingsManager(clazz, found);
             } catch (Throwable ignored) {
             }
         }
         return found;
+    }
+
+    private void collectClassNamesFromPath(Path rootPath, Set<String> out) {
+        try (var walk = Files.walk(rootPath)) {
+            walk.filter(Files::isRegularFile)
+                    .filter(p -> p.toString().endsWith(".class"))
+                    .forEach(p -> {
+                        String rel = rootPath.relativize(p).toString().replace('\\', '/');
+                        if (rel.endsWith(".class") && !rel.contains("$")) {
+                            out.add(rel.substring(0, rel.length() - 6).replace('/', '.'));
+                        }
+                    });
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void collectClassNamesFromJar(Path jarPath, Set<String> out) {
+        try (JarInputStream jis = new JarInputStream(Files.newInputStream(jarPath))) {
+            JarEntry entry;
+            while ((entry = jis.getNextJarEntry()) != null) {
+                String name = entry.getName();
+                if (!entry.isDirectory() && name.endsWith(".class") && !name.contains("$")) {
+                    out.add(name.substring(0, name.length() - 6).replace('/', '.'));
+                }
+            }
+        } catch (Throwable ignored) {
+        }
     }
 
     private void inspectClassForSettingsManager(Class<?> clazz, List<SettingsManager> found) {

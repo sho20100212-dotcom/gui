@@ -29,7 +29,7 @@ public class CarpetGuiScreen extends Screen {
     private CarpetRule<?> selectedRule = null;
 
     private final Map<String, String> pendingChanges = new LinkedHashMap<>();
-    private boolean permanentMode = false; // false = 一時（ワールド抜けでリセット）, true = 永続（setDefault）
+    private boolean permanentMode = false;
 
     private int scrollOffset = 0;
     private static final int ROW_HEIGHT = 20;
@@ -85,7 +85,6 @@ public class CarpetGuiScreen extends Screen {
         this.rightPanelX = (int) (this.width * 0.62) + 8;
         this.rightPanelWidth = Math.max(80, this.width - this.rightPanelX - 10);
 
-        // 上部右端に小さな検索欄（🔍）を配置
         int searchWidth = 66;
         int searchX = this.width - searchWidth - 4;
         this.searchField = new TextFieldWidget(
@@ -103,7 +102,6 @@ public class CarpetGuiScreen extends Screen {
         });
         this.addDrawableChild(this.searchField);
 
-        // 下部ボタン群：一時 / 永続 切替・キャンセル・元に戻す・変更を保存
         int halfWidth = (this.rightPanelWidth - 4) / 2;
         int modeY = this.height - 76;
         int cancelSaveY = this.height - 54;
@@ -134,7 +132,6 @@ public class CarpetGuiScreen extends Screen {
             this.close();
         }).dimensions(this.rightPanelX, applyY, this.rightPanelWidth, 20).build());
 
-        // 値の直接編集欄（オン/オフ以外の場合のみ表示）
         int editFieldY = this.height - 104;
         this.valueLabelY = editFieldY - 11;
         this.valueEditField = new TextFieldWidget(
@@ -157,7 +154,6 @@ public class CarpetGuiScreen extends Screen {
         });
         this.addDrawableChild(this.valueEditField);
 
-        // 数値スライダー（直接編集ラベルより十分上に配置）
         this.sliderX = this.rightPanelX;
         this.sliderWidth = this.rightPanelWidth;
         this.sliderY = this.valueLabelY - 26;
@@ -269,28 +265,20 @@ public class CarpetGuiScreen extends Screen {
 
     private List<String> extractOptionsForRule(CarpetRule<?> rule, String rawVal) {
         Set<String> opts = new LinkedHashSet<>();
-        try {
-            Collection<String> apiOpts = rule.options();
-            if (apiOpts != null) {
-                for (String o : apiOpts) {
-                    if (o != null && !o.isBlank()) {
-                        opts.add(o.trim());
-                    }
-                }
-            }
-        } catch (Throwable ignored) {
-        }
-
         String lowerName = rule.name().toLowerCase(Locale.ROOT);
+
         if (lowerName.equals("lightupdates")) {
             opts.addAll(Arrays.asList("ignored", "off", "on", "suppressed"));
+        } else if (lowerName.contains("permission") || lowerName.equals("carpetcommandpermissionlevel")) {
+            opts.addAll(Arrays.asList("ops", "true", "false", "0", "1", "2", "3", "4"));
+        } else if (lowerName.contains("mode")) {
+            opts.addAll(Arrays.asList("true", "false", "on", "off"));
         }
 
         String defStr = RuleHelper.toRuleString(rule.defaultValue());
         if (defStr != null && !defStr.isBlank()) opts.add(defStr.trim());
         if (rawVal != null && !rawVal.isBlank()) opts.add(rawVal.trim());
 
-        // true/false のみの場合はオン/オフ行クリックで扱うため複数選択肢バーからは除外
         if (opts.size() <= 2 && opts.containsAll(Arrays.asList("true", "false"))) {
             return Collections.emptyList();
         }
@@ -690,7 +678,6 @@ public class CarpetGuiScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        // 複数選択肢ボタンのクリック判定
         if (!currentRuleOptions.isEmpty() && selectedRule != null && button == 0) {
             for (OptionRect rect : optionRects) {
                 if (mouseX >= rect.x && mouseX <= rect.x + rect.w

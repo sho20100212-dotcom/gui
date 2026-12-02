@@ -41,7 +41,7 @@ public class CarpetGuiScreen extends Screen {
     private static boolean favoritesLoaded = false;
 
     private final List<String> tabs = new ArrayList<>();
-    private String selectedTab = "Carpet";
+    private String selectedTab = TAB_ALL;
 
     private final List<CarpetRule<?>> allRules = new ArrayList<>();
     private final Map<CarpetRule<?>, String> ruleSources = new IdentityHashMap<>();

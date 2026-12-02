@@ -35,7 +35,6 @@ public class CarpetGuiScreen extends Screen {
     private TextFieldWidget valueEditField;
     private boolean updatingValueField = false;
 
-    // 数値スライダー用の状態
     private boolean sliderActive = false;
     private boolean draggingSlider = false;
     private boolean sliderIsFloat = false;
@@ -55,7 +54,7 @@ public class CarpetGuiScreen extends Screen {
         super.init();
         loadRulesFromCarpet();
 
-        int rightPanelX = (int) (this.width * 0.65) + 8;
+        int rightPanelX = (int) (this.width * 0.62) + 8;
         int rightPanelWidth = this.width - rightPanelX - 10;
 
         this.sliderX = rightPanelX;
@@ -207,7 +206,6 @@ public class CarpetGuiScreen extends Screen {
         syncValueEditField();
     }
 
-    // 選択ルールの型・現在値に応じてスライダーの範囲を設定
     private void configureSliderForRule(CarpetRule<?> rule) {
         this.sliderActive = false;
         this.draggingSlider = false;
@@ -278,33 +276,46 @@ public class CarpetGuiScreen extends Screen {
 
     private void renderTabs(DrawContext context) {
         int tabHeight = 20;
-        int tabWidth = Math.max(68, this.width / Math.max(1, tabs.size()));
+        int count = Math.max(1, tabs.size());
+        int tabWidth = this.width / count;
 
         for (int i = 0; i < tabs.size(); i++) {
             String tabName = tabs.get(i);
             int x = i * tabWidth;
+            int w = (i == tabs.size() - 1) ? (this.width - x) : (tabWidth - 1);
             boolean isSelected = tabName.equals(selectedTab);
 
             int bgColor = isSelected ? 0xCC3A404D : 0xCC141414;
-            context.fill(x, 0, x + tabWidth - 1, tabHeight, bgColor);
-            context.drawBorder(x, 0, tabWidth - 1, tabHeight, isSelected ? 0xFF8899AA : 0xFF444444);
+            context.fill(x, 0, x + w, tabHeight, bgColor);
+            context.drawBorder(x, 0, w, tabHeight, isSelected ? 0xFF8899AA : 0xFF444444);
 
             if (isSelected) {
-                context.fill(x + 1, tabHeight - 2, x + tabWidth - 2, tabHeight, 0xFF4A90E2);
+                context.fill(x + 1, tabHeight - 2, x + w - 1, tabHeight, 0xFF4A90E2);
             }
 
             int textColor = TAB_FAVORITES.equals(tabName)
                     ? (isSelected ? 0xFFFFD700 : 0xFFDAA520)
                     : (isSelected ? 0xFFFFFFFF : 0xFFBBBBBB);
 
-            context.drawCenteredTextWithShadow(this.textRenderer, tabName, x + tabWidth / 2, 6, textColor);
+            int rawTextWidth = this.textRenderer.getWidth(tabName);
+            int maxTextWidth = Math.max(20, w - 6);
+            context.getMatrices().push();
+            if (rawTextWidth > maxTextWidth) {
+                float scale = (float) maxTextWidth / (float) rawTextWidth;
+                context.getMatrices().translate(x + w / 2.0f, 10.0f, 0.0f);
+                context.getMatrices().scale(scale, scale, 1.0f);
+                context.drawCenteredTextWithShadow(this.textRenderer, tabName, 0, -4, textColor);
+            } else {
+                context.drawCenteredTextWithShadow(this.textRenderer, tabName, x + w / 2, 6, textColor);
+            }
+            context.getMatrices().pop();
         }
     }
 
     private void renderRuleList(DrawContext context, int mouseX, int mouseY) {
         int listTop = 24;
         int listBottom = this.height - 6;
-        int listWidth = (int) (this.width * 0.65);
+        int listWidth = (int) (this.width * 0.62);
 
         context.enableScissor(0, listTop, listWidth, listBottom);
 
@@ -340,17 +351,20 @@ public class CarpetGuiScreen extends Screen {
                     fav ? 0xFFFFD700 : 0xFF666666
             );
 
-            context.drawTextWithShadow(
-                    this.textRenderer,
-                    CarpetGuiTranslations.getRuleName(rule.name()),
-                    22,
-                    y + 5,
-                    0xFFFFFFFF
-            );
-
             String currentVal = pendingChanges.getOrDefault(rule.name(), RuleHelper.toRuleString(rule.value()));
             Text formattedValue = formatRuleValue(currentVal);
             int valWidth = this.textRenderer.getWidth(formattedValue);
+
+            // ルール名が右側の値表示に重ならないようクリップして描画
+            int nameStartX = 22;
+            int nameMaxRight = Math.max(nameStartX + 10, rowRight - valWidth - 12);
+            String displayName = CarpetGuiTranslations.getRuleName(rule.name());
+            String clippedName = this.textRenderer.trimToWidth(displayName, nameMaxRight - nameStartX);
+            if (!clippedName.equals(displayName) && clippedName.length() > 2) {
+                clippedName = clippedName.substring(0, clippedName.length() - 1) + "…";
+            }
+            context.drawTextWithShadow(this.textRenderer, clippedName, nameStartX, y + 5, 0xFFFFFFFF);
+
             context.drawTextWithShadow(this.textRenderer, formattedValue, rowRight - valWidth - 6, y + 5, 0xFFFFFFFF);
 
             int resetX = rowRight + 2;
@@ -375,11 +389,12 @@ public class CarpetGuiScreen extends Screen {
         } else if ("false".equalsIgnoreCase(rawValue)) {
             return Text.literal("オフ").formatted(Formatting.RED);
         }
-        return Text.literal(rawValue).formatted(Formatting.WHITE);
+        String trimmed = rawValue.length() > 12 ? rawValue.substring(0, 11) + "…" : rawValue;
+        return Text.literal(trimmed).formatted(Formatting.WHITE);
     }
 
     private void renderRightPanel(DrawContext context) {
-        int panelX = (int) (this.width * 0.65) + 4;
+        int panelX = (int) (this.width * 0.62) + 4;
         int panelY = 24;
         int panelWidth = this.width - panelX - 8;
         int panelHeight = this.height - (sliderActive ? 174 : 152);
@@ -388,24 +403,32 @@ public class CarpetGuiScreen extends Screen {
         context.drawBorder(panelX, panelY, panelWidth, panelHeight, 0xFF555555);
 
         if (selectedRule != null) {
-            context.drawTextWithShadow(
-                    this.textRenderer,
-                    Text.literal(CarpetGuiTranslations.getRuleName(selectedRule.name())).formatted(Formatting.BOLD),
-                    panelX + 8,
-                    panelY + 8,
-                    0xFFFFFFFF
+            int curY = panelY + 8;
+            String titleStr = CarpetGuiTranslations.getRuleName(selectedRule.name());
+            List<OrderedText> titleLines = this.textRenderer.wrapLines(
+                    Text.literal(titleStr).formatted(Formatting.BOLD),
+                    panelWidth - 16
             );
+            for (OrderedText tLine : titleLines) {
+                if (curY + 11 > panelY + panelHeight - 6) break;
+                context.drawTextWithShadow(this.textRenderer, tLine, panelX + 8, curY, 0xFFFFFFFF);
+                curY += 11;
+            }
 
-            String modTag = "[" + detectModSource(selectedRule) + "]  デフォルト: " + RuleHelper.toRuleString(selectedRule.defaultValue());
-            context.drawTextWithShadow(this.textRenderer, modTag, panelX + 8, panelY + 21, 0xFF88AACC);
+            curY += 2;
+            if (curY + 11 <= panelY + panelHeight - 6) {
+                String modTag = "[" + detectModSource(selectedRule) + "]  デフォルト: " + RuleHelper.toRuleString(selectedRule.defaultValue());
+                String clippedTag = this.textRenderer.trimToWidth(modTag, panelWidth - 16);
+                context.drawTextWithShadow(this.textRenderer, clippedTag, panelX + 8, curY, 0xFF88AACC);
+                curY += 14;
+            }
 
             String desc = getLocalizedDescription(selectedRule);
             List<OrderedText> lines = this.textRenderer.wrapLines(Text.literal(desc), panelWidth - 16);
-            int textY = panelY + 36;
             for (OrderedText line : lines) {
-                if (textY + 11 > panelY + panelHeight - 6) break;
-                context.drawTextWithShadow(this.textRenderer, line, panelX + 8, textY, 0xFFDDDDDD);
-                textY += 11;
+                if (curY + 11 > panelY + panelHeight - 6) break;
+                context.drawTextWithShadow(this.textRenderer, line, panelX + 8, curY, 0xFFDDDDDD);
+                curY += 11;
             }
         }
 
@@ -430,17 +453,14 @@ public class CarpetGuiScreen extends Screen {
         String rangeLabel = "数値スライダー (" + formatSliderNum(sliderMin) + " 〜 " + formatSliderNum(sliderMax) + "):";
         context.drawTextWithShadow(this.textRenderer, rangeLabel, sliderX - 4, sliderY - 12, 0xFFBBBBBB);
 
-        // バーの背景と枠
         context.fill(sliderX, sliderY, sliderX + sliderWidth, sliderY + SLIDER_HEIGHT, 0xCC222222);
         context.drawBorder(sliderX, sliderY, sliderWidth, SLIDER_HEIGHT, 0xFF666666);
 
-        // 塗りつぶしバー
         int fillW = (int) Math.round(ratio * sliderWidth);
         if (fillW > 0) {
             context.fill(sliderX + 1, sliderY + 1, sliderX + Math.min(sliderWidth - 1, fillW), sliderY + SLIDER_HEIGHT - 1, 0xCC4A7AC9);
         }
 
-        // つまみ（ノブ）
         int knobW = 8;
         int knobX = sliderX + (int) Math.round(ratio * (sliderWidth - knobW));
         context.fill(knobX, sliderY - 1, knobX + knobW, sliderY + SLIDER_HEIGHT + 1, 0xFFFFFFFF);
@@ -478,7 +498,6 @@ public class CarpetGuiScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        // 数値スライダーのクリック開始
         if (sliderActive && button == 0
                 && mouseX >= sliderX && mouseX <= sliderX + sliderWidth
                 && mouseY >= sliderY - 2 && mouseY <= sliderY + SLIDER_HEIGHT + 2) {
@@ -488,8 +507,8 @@ public class CarpetGuiScreen extends Screen {
         }
 
         if (mouseY >= 0 && mouseY <= 20) {
-            int tabWidth = Math.max(68, this.width / Math.max(1, tabs.size()));
-            int clickedIndex = (int) (mouseX / tabWidth);
+            int tabWidth = this.width / Math.max(1, tabs.size());
+            int clickedIndex = (int) (mouseX / Math.max(1, tabWidth));
             if (clickedIndex >= 0 && clickedIndex < tabs.size()) {
                 this.selectedTab = tabs.get(clickedIndex);
                 this.scrollOffset = 0;
@@ -500,7 +519,7 @@ public class CarpetGuiScreen extends Screen {
 
         int listTop = 24;
         int listBottom = this.height - 6;
-        int listWidth = (int) (this.width * 0.65);
+        int listWidth = (int) (this.width * 0.62);
 
         if (mouseX >= 4 && mouseX <= listWidth && mouseY >= listTop && mouseY <= listBottom) {
             int clickedRow = (int) ((mouseY - listTop + scrollOffset) / ROW_HEIGHT);
@@ -580,7 +599,7 @@ public class CarpetGuiScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
-        int listWidth = (int) (this.width * 0.65);
+        int listWidth = (int) (this.width * 0.62);
         if (mouseX <= listWidth) {
             int maxScroll = Math.max(0, (filteredRules.size() * ROW_HEIGHT) - (this.height - 34));
             this.scrollOffset = (int) Math.max(0, Math.min(maxScroll, this.scrollOffset - verticalAmount * 20));

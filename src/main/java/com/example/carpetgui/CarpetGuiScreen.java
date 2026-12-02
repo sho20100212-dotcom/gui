@@ -37,7 +37,6 @@ public class CarpetGuiScreen extends Screen {
     private static final int SEARCH_INPUT_W = 56;
     private static final int SEARCH_GAP_FROM_ICON = 6;
 
-    // 新規ワールドや別ワールドでも共通で保持されるグローバルお気に入りセット
     private static final Set<String> GLOBAL_FAVORITES = new LinkedHashSet<>();
     private static boolean favoritesLoaded = false;
 
@@ -51,7 +50,7 @@ public class CarpetGuiScreen extends Screen {
     private CarpetRule<?> selectedRule = null;
 
     private final Map<String, String> pendingChanges = new LinkedHashMap<>();
-    private boolean permanentMode = false;
+    private boolean permanentMode = true;
 
     private int scrollOffset = 0;
     private static final int ROW_HEIGHT = 28;

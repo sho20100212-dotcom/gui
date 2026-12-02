@@ -4,6 +4,8 @@ import carpet.CarpetServer;
 import carpet.api.settings.CarpetRule;
 import carpet.api.settings.RuleHelper;
 import carpet.api.settings.SettingsManager;
+import net.fabricmc.loader.api.FabricLoader;
+import net.fabricmc.loader.api.ModContainer;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.TextFieldWidget;
@@ -15,12 +17,14 @@ import org.lwjgl.glfw.GLFW;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.util.*;
 import java.util.stream.Collectors;
 
 public class CarpetGuiScreen extends Screen {
     private static final String TAB_FAVORITES = "FAVORITES";
     private static final String TAB_ALL = "すべて";
+    private static final String TAB_CCA = "Crystal Addition";
     private static final int TOP_BAR_HEIGHT = 20;
     private static final int SEARCH_INPUT_W = 56;
     private static final int SEARCH_GAP_FROM_ICON = 6;
@@ -181,6 +185,7 @@ public class CarpetGuiScreen extends Screen {
         tabs.add(TAB_FAVORITES);
         tabs.add(TAB_ALL);
         tabs.add("Carpet");
+        tabs.add(TAB_CCA);
 
         Set<String> seenRuleNames = new HashSet<>();
 
@@ -190,7 +195,7 @@ public class CarpetGuiScreen extends Screen {
                 if (seenRuleNames.add(rule.name())) {
                     allRules.add(rule);
                     String source = classifyByCategoryOrName(rule, false);
-                    if ("Crystal Addition".equals(source)) {
+                    if (TAB_CCA.equals(source)) {
                         ccaRules.add(rule);
                     }
                     ruleSources.put(rule, source);
@@ -198,13 +203,13 @@ public class CarpetGuiScreen extends Screen {
             }
         }
 
-        // 2. Crystal Carpet Addition (CCA) 独自の SettingsManager をリフレクションで探索
+        // 2. FabricLoader の Mod メタデータ／クラス名から CCA 系 SettingsManager を探索
         for (SettingsManager ccaMgr : findCrystalSettingsManagers()) {
             for (CarpetRule<?> rule : ccaMgr.getCarpetRules()) {
                 if (seenRuleNames.add(rule.name())) {
                     allRules.add(rule);
                     ccaRules.add(rule);
-                    ruleSources.put(rule, "Crystal Addition");
+                    ruleSources.put(rule, TAB_CCA);
                 }
             }
         }
@@ -219,45 +224,71 @@ public class CarpetGuiScreen extends Screen {
 
     private List<SettingsManager> findCrystalSettingsManagers() {
         List<SettingsManager> found = new ArrayList<>();
-        String[] candidateClasses = new String[]{
+        Set<String> candidateClasses = new LinkedHashSet<>(Arrays.asList(
                 "crystal0404.crystalcarpetaddition.CrystalCarpetAddition",
                 "crystal0404.crystalcarpetaddition.CrystalCarpetAdditionServer",
                 "crystal0404.crystalcarpetaddition.CrystalCarpetAdditionSettings",
                 "com.crystal0404.crystalcarpetaddition.CrystalCarpetAddition",
                 "cca.CrystalCarpetAddition",
                 "cca.CCAServer"
-        };
+        ));
+
+        for (ModContainer mod : FabricLoader.getInstance().getAllMods()) {
+            String id = mod.getMetadata().getId().toLowerCase(Locale.ROOT);
+            String name = mod.getMetadata().getName().toLowerCase(Locale.ROOT);
+            if (id.contains("cca") || id.contains("crystal") || name.contains("crystal")) {
+                for (String entryKey : mod.getMetadata().getEntrypointKeys()) {
+                    for (var adapter : mod.getEntrypoints(entryKey, Object.class)) {
+                        if (adapter != null) {
+                            candidateClasses.add(adapter.getClass().getName());
+                        }
+                    }
+                }
+            }
+        }
 
         for (String className : candidateClasses) {
             try {
                 Class<?> clazz = Class.forName(className);
-                for (Field field : clazz.getDeclaredFields()) {
-                    if (SettingsManager.class.isAssignableFrom(field.getType())) {
-                        field.setAccessible(true);
-                        Object val = field.get(null);
-                        if (val instanceof SettingsManager sm && !found.contains(sm)) {
-                            found.add(sm);
-                        }
-                    }
-                }
-                for (Method method : clazz.getDeclaredMethods()) {
-                    if (method.getParameterCount() == 0 && SettingsManager.class.isAssignableFrom(method.getReturnType())) {
-                        method.setAccessible(true);
-                        Object val = method.invoke(null);
-                        if (val instanceof SettingsManager sm && !found.contains(sm)) {
-                            found.add(sm);
-                        }
-                    }
-                }
+                inspectClassForSettingsManager(clazz, found);
             } catch (Throwable ignored) {
             }
         }
         return found;
     }
 
+    private void inspectClassForSettingsManager(Class<?> clazz, List<SettingsManager> found) {
+        for (Field field : clazz.getDeclaredFields()) {
+            if (!Modifier.isStatic(field.getModifiers())) continue;
+            if (SettingsManager.class.isAssignableFrom(field.getType())) {
+                try {
+                    field.setAccessible(true);
+                    Object val = field.get(null);
+                    if (val instanceof SettingsManager sm && !found.contains(sm)) {
+                        found.add(sm);
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+        for (Method method : clazz.getDeclaredMethods()) {
+            if (!Modifier.isStatic(method.getModifiers())) continue;
+            if (method.getParameterCount() == 0 && SettingsManager.class.isAssignableFrom(method.getReturnType())) {
+                try {
+                    method.setAccessible(true);
+                    Object val = method.invoke(null);
+                    if (val instanceof SettingsManager sm && !found.contains(sm)) {
+                        found.add(sm);
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+    }
+
     private String classifyByCategoryOrName(CarpetRule<?> rule, boolean fromCcaManager) {
         if (fromCcaManager) {
-            return "Crystal Addition";
+            return TAB_CCA;
         }
         Collection<String> categories = rule.categories();
         if (categories != null) {
@@ -265,7 +296,7 @@ public class CarpetGuiScreen extends Screen {
                 if (cat == null) continue;
                 String lower = cat.toLowerCase(Locale.ROOT);
                 if (lower.contains("cca") || lower.contains("crystal")) {
-                    return "Crystal Addition";
+                    return TAB_CCA;
                 }
                 if (lower.contains("extras")) return "Carpet Extra";
                 if (lower.contains("tis")) return "TIS Addition";
@@ -275,7 +306,7 @@ public class CarpetGuiScreen extends Screen {
         }
         String ruleLower = rule.name().toLowerCase(Locale.ROOT);
         if (ruleLower.startsWith("cca") || ruleLower.contains("crystal")) {
-            return "Crystal Addition";
+            return TAB_CCA;
         }
         return "Carpet";
     }

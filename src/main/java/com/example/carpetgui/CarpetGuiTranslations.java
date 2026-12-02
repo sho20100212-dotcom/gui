@@ -32,6 +32,7 @@ public class CarpetGuiTranslations {
         loadDescs9(DESCRIPTIONS);
         loadDescs10(DESCRIPTIONS);
         loadDescs11(DESCRIPTIONS);
+        loadCarpetFixes(NAMES, DESCRIPTIONS);
     }
 
     public static String getRuleName(String ruleName) {
@@ -1216,5 +1217,40 @@ public class CarpetGuiTranslations {
     private static void loadDescs11(Map<String, String> map) {
         map.put("yeetUpdateSuppressionCrash", "yeet・更新・抑制・クラッシュに関する挙動を制御・調整します。");
         map.put("zombifiedPiglinDropLootIfAngryReintroduced", "ゾンビ化・ピグリン・ドロップ・戦利品・場合・敵対に関する挙動を制御・調整します（関連数値: 100）。");
+    }
+
+    private static void loadCarpetFixes(Map<String, String> names, Map<String, String> descs) {
+        names.put("allowSpawningOfflinePlayers", "オフラインプレイヤー召喚許可 (allowSpawningOfflinePlayers)");
+        descs.put("allowSpawningOfflinePlayers", "オフラインモード環境でも /player コマンドでプレイヤーボットを召喚できるようにします。");
+
+        names.put("carpetCommandPermissionLevel", "Carpetコマンド権限レベル (carpetCommandPermissionLevel)");
+        descs.put("carpetCommandPermissionLevel", "/carpet コマンドを実行するために必要な権限レベルを設定します（.confファイルでも指定可能）。");
+
+        names.put("scriptsAppStore", "ScarpetアプリストアURL (scriptsAppStore)");
+        descs.put("scriptsAppStore", "Scarpetスクリプトのオンラインリポジトリ取得先を指定します。");
+
+        names.put("scriptsAutoload", "Scarpetスクリプト自動読込 (scriptsAutoload)");
+        descs.put("scriptsAutoload", "ワールド読み込み時に保存済みのScarpetスクリプトを自動で読み込みます。");
+
+        names.put("scriptsDebugging", "Scarpetデバッグログ (scriptsDebugging)");
+        descs.put("scriptsDebugging", "Scarpetスクリプト実行時のデバッグメッセージをシステムログに出力します。");
+
+        names.put("scriptsOptimization", "Scarpetスクリプト最適化 (scriptsOptimization)");
+        descs.put("scriptsOptimization", "Scarpetスクリプトのコンパイル・実行最適化を有効にします。");
+
+        names.put("sculkSensorRange", "スカルクセンサー検知範囲 (sculkSensorRange)");
+        descs.put("sculkSensorRange", "スカルクセンサーが振動を検知する最大半径距離を設定します（デフォルト: 8）。");
+
+        names.put("tickSyncedWorldBorders", "ゲーム内時間同期ワールドボーダー (tickSyncedWorldBorders)");
+        descs.put("tickSyncedWorldBorders", "ワールドボーダーの移動を現実時間ではなくゲーム内ティック時間に合わせて進行させます。");
+
+        names.put("updateSuppressionBlock", "更新抑制ブロック (updateSuppressionBlock)");
+        descs.put("updateSuppressionBlock", "バリアブロック上のアクティベーターレールをオフにした際、周囲へ更新抑制を発生させる挙動を有効にします。");
+
+        names.put("xpFromExplosions", "爆発経験値ドロップ (xpFromExplosions)");
+        descs.put("xpFromExplosions", "クリーパーやTNTなどの爆発で破壊されたブロックからも経験値オーブがドロップするようにします。");
+
+        names.put("xpPerSculkCatalyst", "スカルクカタリスト経験値量 (xpPerSculkCatalyst)");
+        descs.put("xpPerSculkCatalyst", "スカルクカタリストを破壊したときにドロップする経験値量を設定します。");
     }
 }

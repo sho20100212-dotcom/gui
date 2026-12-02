@@ -37,7 +37,6 @@ public class CarpetGuiScreen extends Screen {
     private static final int SEARCH_INPUT_W = 56;
     private static final int SEARCH_GAP_FROM_ICON = 6;
 
-    // AsutanTweaks glass / widgets 系のカラーパレット
     private static final int PANEL_BG = 0x99161A24;
     private static final int PANEL_HOVER = 0xB8222836;
     private static final int PANEL_SELECTED = 0xC428364E;
@@ -656,9 +655,7 @@ public class CarpetGuiScreen extends Screen {
 
     private void drawGlassPanel(DrawContext context, int x, int y, int w, int h, int bg, int border) {
         context.fill(x, y, x + w, y + h, bg);
-        // 上辺のガラス光沢ライン
         context.fill(x + 1, y + 1, x + w - 1, y + 2, 0x2EFFFFFF);
-        // 4辺の枠線（Glass 調の明るいエッジ）
         context.fill(x, y, x + w, y + 1, border);
         context.fill(x, y + h - 1, x + w, y + h, border);
         context.fill(x, y, x + 1, y + h, border);
@@ -728,9 +725,6 @@ public class CarpetGuiScreen extends Screen {
         }
     }
 
-    /**
-     * 写真のスイッチに合わせた「丸い輪郭ピル＋暗めのトラック＋丸い白いノブ」
-     */
     private void drawPhotoStylePillSwitch(DrawContext context, String ruleKey, int rightX, int centerY, boolean isOn, boolean hovered) {
         float knobT = approach(ruleKey, isOn ? 1.0f : 0.0f, 18.0f);
 
@@ -743,23 +737,19 @@ public class CarpetGuiScreen extends Screen {
         int ringColor = isOn ? ACCENT_GREEN : (hovered ? TEXT_PRIMARY : 0xE6E8EEF5);
         int fillColor = isOn ? 0xB82EA043 : 0x883A404A;
 
-        // 左半円・右半円・中央帯でピル型を形成
         int leftCx = x + rOuter;
         int rightCx = x + trackW - rOuter;
         int cy = y + rOuter;
 
-        // 外枠ピル（明るい縁取り）
         drawSmoothDisc(context, leftCx, cy, rOuter, ringColor);
         drawSmoothDisc(context, rightCx, cy, rOuter, ringColor);
         context.fill(leftCx, y, rightCx + 1, y + trackH, ringColor);
 
-        // 内側トラック（暗めの半透明）
         int rInner = Math.max(1, rOuter - 1);
         drawSmoothDisc(context, leftCx, cy, rInner, fillColor);
         drawSmoothDisc(context, rightCx, cy, rInner, fillColor);
         context.fill(leftCx, y + 1, rightCx + 1, y + trackH - 1, fillColor);
 
-        // 丸い白ノブ（オフは左端寄り、オンは右端寄り）
         int knobR = 4;
         int minKnobCx = leftCx + 1;
         int maxKnobCx = rightCx - 1;

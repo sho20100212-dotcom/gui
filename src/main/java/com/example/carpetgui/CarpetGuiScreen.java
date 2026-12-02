@@ -188,15 +188,22 @@ public class CarpetGuiScreen extends Screen {
 
     private String detectModSource(CarpetRule<?> rule) {
         Collection<String> categories = rule.categories();
-        for (String cat : categories) {
-            String lower = cat.toLowerCase(Locale.ROOT);
-            if (lower.equals("cca") || lower.equals("crystal") || lower.equals("crystal_addition") || lower.equals("crystaladdition")) {
-                return "Crystal Addition";
+        if (categories != null) {
+            for (String cat : categories) {
+                if (cat == null) continue;
+                String lower = cat.toLowerCase(Locale.ROOT);
+                if (lower.contains("cca") || lower.contains("crystal")) {
+                    return "Crystal Addition";
+                }
+                if (lower.contains("extras")) return "Carpet Extra";
+                if (lower.contains("tis")) return "TIS Addition";
+                if (lower.contains("igny")) return "IGNY Addition";
+                if (lower.contains("gca") || lower.equals("gugle")) return "Gugle Addition";
             }
-            if (lower.equals("extras")) return "Carpet Extra";
-            if (lower.equals("tis")) return "TIS Addition";
-            if (lower.equals("igny")) return "IGNY Addition";
-            if (lower.equals("gca") || lower.equals("gugle")) return "Gugle Addition";
+        }
+        String ruleLower = rule.name().toLowerCase(Locale.ROOT);
+        if (ruleLower.startsWith("cca") || ruleLower.contains("crystal")) {
+            return "Crystal Addition";
         }
         return "Carpet";
     }

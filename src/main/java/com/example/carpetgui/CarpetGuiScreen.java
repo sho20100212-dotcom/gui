@@ -42,18 +42,24 @@ public class CarpetGuiScreen extends Screen {
     private static final int SEARCH_INPUT_W = 56;
     private static final int SEARCH_GAP_FROM_ICON = 6;
 
-    // 高解像度トグルスイッチ用テクスチャ（4倍解像度で自動生成）
+    // 高解像度トグルスイッチ＆角丸パネル用テクスチャ（4倍解像度で自動生成）
     private static final int TOGGLE_DRAW_W = 28;
     private static final int TOGGLE_DRAW_H = 14;
-    private static final int TOGGLE_SCALE = 4;
-    private static final int TOGGLE_TEX_W = TOGGLE_DRAW_W * TOGGLE_SCALE;
-    private static final int TOGGLE_TEX_H = TOGGLE_DRAW_H * TOGGLE_SCALE;
-    private static final int KNOB_TEX_SIZE = TOGGLE_DRAW_H * TOGGLE_SCALE;
+    private static final int TEX_SCALE = 4;
+    private static final int TOGGLE_TEX_W = TOGGLE_DRAW_W * TEX_SCALE;
+    private static final int TOGGLE_TEX_H = TOGGLE_DRAW_H * TEX_SCALE;
+    private static final int KNOB_TEX_SIZE = TOGGLE_DRAW_H * TEX_SCALE;
+
+    // 角丸9スライス用テクスチャ（64x64、角24px＝論理6px相当）
+    private static final int ROUND_TEX_SIZE = 64;
+    private static final int ROUND_TEX_CORNER = 24;
 
     private static final Identifier TEX_TRACK_OFF = Identifier.of("carpetgui", "dynamic/toggle_track_off");
     private static final Identifier TEX_TRACK_ON = Identifier.of("carpetgui", "dynamic/toggle_track_on");
     private static final Identifier TEX_KNOB = Identifier.of("carpetgui", "dynamic/toggle_knob");
-    private static boolean toggleTexturesReady = false;
+    private static final Identifier TEX_ROUND_FILL = Identifier.of("carpetgui", "dynamic/round_fill");
+    private static final Identifier TEX_ROUND_BORDER = Identifier.of("carpetgui", "dynamic/round_border");
+    private static boolean uiTexturesReady = false;
 
     private static final int BG_BACKDROP = 0x8A060911;
     private static final int SURFACE_CARD = 0xB8141A24;
@@ -62,11 +68,10 @@ public class CarpetGuiScreen extends Screen {
     private static final int SURFACE_PANEL = 0xB8111620;
     private static final int SURFACE_CTRL = 0xC418202E;
 
-    private static final int BORDER_CARD = 0x48DCE4F0;
-    private static final int BORDER_HOVER = 0x88F4F7FC;
+    private static final int BORDER_CARD = 0x60DCE4F0;
+    private static final int BORDER_HOVER = 0xAAFFFFFF;
     private static final int BORDER_ACTIVE = 0xFF68B5FF;
     private static final int BORDER_MODIFIED = 0xFFFFD479;
-    private static final int SHEEN_LINE = 0x2AFFFFFF;
 
     private static final int TXT_MAIN = 0xFFF4F6FA;
     private static final int TXT_SUB = 0xFFB5C0D0;
@@ -148,9 +153,9 @@ public class CarpetGuiScreen extends Screen {
         ensureFavoritesLoaded();
     }
 
-    private static void ensureToggleTextures() {
-        if (toggleTexturesReady) return;
-        toggleTexturesReady = true;
+    private static void ensureUiTextures() {
+        if (uiTexturesReady) return;
+        uiTexturesReady = true;
 
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc == null || mc.getTextureManager() == null) return;
@@ -158,12 +163,43 @@ public class CarpetGuiScreen extends Screen {
         registerSmoothTexture(mc, TEX_TRACK_OFF, buildPillImage(TOGGLE_TEX_W, TOGGLE_TEX_H, 0xA8C8CDD4));
         registerSmoothTexture(mc, TEX_TRACK_ON, buildPillImage(TOGGLE_TEX_W, TOGGLE_TEX_H, 0xE634C759));
         registerSmoothTexture(mc, TEX_KNOB, buildKnobImage(KNOB_TEX_SIZE));
+        registerSmoothTexture(mc, TEX_ROUND_FILL, buildRoundRectImage(ROUND_TEX_SIZE, ROUND_TEX_CORNER, false));
+        registerSmoothTexture(mc, TEX_ROUND_BORDER, buildRoundRectImage(ROUND_TEX_SIZE, ROUND_TEX_CORNER, true));
     }
 
     private static void registerSmoothTexture(MinecraftClient mc, Identifier id, NativeImage img) {
         NativeImageBackedTexture tex = new NativeImageBackedTexture(img);
         tex.setFilter(true, false);
         mc.getTextureManager().registerTexture(id, tex);
+    }
+
+    private static NativeImage buildRoundRectImage(int size, int cornerR, boolean borderOnly) {
+        NativeImage img = new NativeImage(size, size, true);
+        double half = (size - 1.0) / 2.0;
+        double r = cornerR - 1.5;
+        double bx = half - r - 1.0;
+        double by = half - r - 1.0;
+        double strokeW = 3.2;
+
+        for (int y = 0; y < size; y++) {
+            for (int x = 0; x < size; x++) {
+                double dx = Math.max(0.0, Math.abs(x - half) - bx);
+                double dy = Math.max(0.0, Math.abs(y - half) - by);
+                double dist = Math.sqrt(dx * dx + dy * dy) - r;
+
+                double outerCov = clamp01(0.5 - dist / 1.5);
+                double cov;
+                if (borderOnly) {
+                    double innerCov = clamp01(0.5 - (dist + strokeW) / 1.5);
+                    cov = clamp01(outerCov - innerCov);
+                } else {
+                    cov = outerCov;
+                }
+                int a = (int) Math.round(255.0 * cov);
+                img.setColorArgb(x, y, (a << 24) | 0x00FFFFFF);
+            }
+        }
+        return img;
     }
 
     private static NativeImage buildPillImage(int w, int h, int argb) {
@@ -302,7 +338,7 @@ public class CarpetGuiScreen extends Screen {
     @Override
     protected void init() {
         super.init();
-        ensureToggleTextures();
+        ensureUiTextures();
         lastTimeNs = System.nanoTime();
         ensureFavoritesLoaded();
         loadRulesFromCarpet();
@@ -357,9 +393,9 @@ public class CarpetGuiScreen extends Screen {
 
         this.valueEditField = new TextFieldWidget(
                 this.textRenderer,
-                this.editFieldX + 5,
+                this.editFieldX + 6,
                 this.editFieldY + 3,
-                this.editFieldW - 10,
+                this.editFieldW - 12,
                 10,
                 Text.literal("値を編集")
         );
@@ -762,15 +798,41 @@ public class CarpetGuiScreen extends Screen {
         return Math.max(100, getSearchIconX() - SEARCH_INPUT_W - SEARCH_GAP_FROM_ICON - 4 - getTabAreaStartX());
     }
 
-    private void drawBox(DrawContext context, int x, int y, int w, int h, int fill, int border) {
-        context.fill(x, y, x + w, y + h, fill);
-        if (w > 2 && h > 2) {
-            context.fill(x + 1, y + 1, x + w - 1, y + 2, SHEEN_LINE);
+    private void drawNineSlice(DrawContext context, Identifier tex, int x, int y, int w, int h, int radius, int color) {
+        if (w <= 0 || h <= 0) return;
+        int c = Math.min(radius, Math.min(w / 2, h / 2));
+        int tc = ROUND_TEX_CORNER;
+        int ts = ROUND_TEX_SIZE;
+        int tm = ts - tc * 2;
+        int mw = w - c * 2;
+        int mh = h - c * 2;
+
+        // 四隅
+        context.drawTexture(RenderLayer::getGuiTextured, tex, x, y, 0, 0, c, c, tc, tc, ts, ts, color);
+        context.drawTexture(RenderLayer::getGuiTextured, tex, x + w - c, y, ts - tc, 0, c, c, tc, tc, ts, ts, color);
+        context.drawTexture(RenderLayer::getGuiTextured, tex, x, y + h - c, 0, ts - tc, c, c, tc, tc, ts, ts, color);
+        context.drawTexture(RenderLayer::getGuiTextured, tex, x + w - c, y + h - c, ts - tc, ts - tc, c, c, tc, tc, ts, ts, color);
+
+        // 上下辺
+        if (mw > 0) {
+            context.drawTexture(RenderLayer::getGuiTextured, tex, x + c, y, tc, 0, mw, c, tm, tc, ts, ts, color);
+            context.drawTexture(RenderLayer::getGuiTextured, tex, x + c, y + h - c, tc, ts - tc, mw, c, tm, tc, ts, ts, color);
         }
-        context.fill(x, y, x + w, y + 1, border);
-        context.fill(x, y + h - 1, x + w, y + h, border);
-        context.fill(x, y, x + 1, y + h, border);
-        context.fill(x + w - 1, y, x + w, y + h, border);
+        // 左右辺
+        if (mh > 0) {
+            context.drawTexture(RenderLayer::getGuiTextured, tex, x, y + c, 0, tc, c, mh, tc, tm, ts, ts, color);
+            context.drawTexture(RenderLayer::getGuiTextured, tex, x + w - c, y + c, ts - tc, tc, c, mh, tc, tm, ts, ts, color);
+        }
+        // 中央
+        if (mw > 0 && mh > 0) {
+            context.drawTexture(RenderLayer::getGuiTextured, tex, x + c, y + c, tc, tc, mw, mh, tm, tm, ts, ts, color);
+        }
+    }
+
+    private void drawRoundedBox(DrawContext context, int x, int y, int w, int h, int radius, int fill, int border) {
+        ensureUiTextures();
+        drawNineSlice(context, TEX_ROUND_FILL, x, y, w, h, radius, fill);
+        drawNineSlice(context, TEX_ROUND_BORDER, x, y, w, h, radius, border);
     }
 
     private void renderTabsAndIcons(DrawContext context) {
@@ -794,23 +856,20 @@ public class CarpetGuiScreen extends Screen {
         for (int i = 0; i < normalTabs.size(); i++) {
             String tabName = normalTabs.get(i);
             int x = startX + i * tabWidth;
-            int w = (i == normalTabs.size() - 1) ? (startX + areaWidth - x) : (tabWidth - 1);
+            int w = (i == normalTabs.size() - 1) ? (startX + areaWidth - x) : (tabWidth - 2);
             boolean isSelected = tabName.equals(selectedTab);
 
             int bg = isSelected ? SURFACE_CARD_ACTIVE : SURFACE_PANEL;
             int border = isSelected ? BORDER_ACTIVE : BORDER_CARD;
-            drawBox(context, x, 0, w, TOP_BAR_HEIGHT, bg, border);
-            if (isSelected && w > 4) {
-                context.fill(x + 2, TOP_BAR_HEIGHT - 2, x + w - 2, TOP_BAR_HEIGHT, BORDER_ACTIVE);
-            }
+            drawRoundedBox(context, x, 2, w, TOP_BAR_HEIGHT - 4, 6, bg, border);
 
             int textColor = isSelected ? TXT_MAIN : TXT_SUB;
             int rawTextWidth = this.textRenderer.getWidth(tabName);
-            int maxTextWidth = Math.max(16, w - 4);
+            int maxTextWidth = Math.max(16, w - 6);
             context.getMatrices().push();
             if (rawTextWidth > maxTextWidth) {
                 float scale = (float) maxTextWidth / (float) rawTextWidth;
-                context.getMatrices().translate(x + w / 2.0f, TOP_BAR_HEIGHT / 2.0f + 1.0f, 0.0f);
+                context.getMatrices().translate(x + w / 2.0f, TOP_BAR_HEIGHT / 2.0f, 0.0f);
                 context.getMatrices().scale(scale, scale, 1.0f);
                 context.drawCenteredTextWithShadow(this.textRenderer, tabName, 0, -4, textColor);
             } else {
@@ -826,7 +885,7 @@ public class CarpetGuiScreen extends Screen {
     }
 
     private void drawToggleSwitch(DrawContext context, String ruleKey, int rightX, int centerY, boolean isOn) {
-        ensureToggleTextures();
+        ensureUiTextures();
         float t = stepKnob(ruleKey, isOn ? 1.0f : 0.0f);
 
         int x = rightX - TOGGLE_DRAW_W;
@@ -884,7 +943,7 @@ public class CarpetGuiScreen extends Screen {
 
             int rowRight = listWidth - 22;
             int boxH = ROW_HEIGHT - 2;
-            drawBox(context, 4, y, rowRight - 4, boxH, bg, border);
+            drawRoundedBox(context, 4, y, rowRight - 4, boxH, 7, bg, border);
 
             boolean fav = isRuleFavorite(rule.name());
             context.drawTextWithShadow(
@@ -938,7 +997,7 @@ public class CarpetGuiScreen extends Screen {
 
             int resetX = rowRight + 2;
             boolean isDefault = currentVal.equals(RuleHelper.toRuleString(rule.defaultValue()));
-            drawBox(context, resetX, y, 16, boxH, SURFACE_CTRL, BORDER_CARD);
+            drawRoundedBox(context, resetX, y, 16, boxH, 6, SURFACE_CTRL, BORDER_CARD);
             context.drawCenteredTextWithShadow(
                     this.textRenderer,
                     "↻",
@@ -978,7 +1037,7 @@ public class CarpetGuiScreen extends Screen {
         }
         int panelHeight = Math.max(48, topOfBottomControls - panelY - 4);
 
-        drawBox(context, panelX, panelY, panelWidth, panelHeight, SURFACE_PANEL, BORDER_CARD);
+        drawRoundedBox(context, panelX, panelY, panelWidth, panelHeight, 8, SURFACE_PANEL, BORDER_CARD);
 
         if (selectedRule != null) {
             int curY = panelY + 8;
@@ -1018,7 +1077,7 @@ public class CarpetGuiScreen extends Screen {
             }
             if (!currentRuleIsBoolean && selectedRule != null) {
                 boolean focused = valueEditField != null && valueEditField.isFocused();
-                drawBox(context, editFieldX, editFieldY, editFieldW, editFieldH, SURFACE_CTRL, focused ? BORDER_ACTIVE : BORDER_CARD);
+                drawRoundedBox(context, editFieldX, editFieldY, editFieldW, editFieldH, 6, SURFACE_CTRL, focused ? BORDER_ACTIVE : BORDER_CARD);
             }
         }
 
@@ -1034,7 +1093,7 @@ public class CarpetGuiScreen extends Screen {
         boolean hovered = mouseX >= x && mouseX <= x + w && mouseY >= y && mouseY <= y + h;
         int bg = accent ? (hovered ? 0xCC2EA043 : 0xAA238636) : (hovered ? SURFACE_CARD_HOVER : SURFACE_CTRL);
         int border = accent ? ACCENT_OK : (hovered ? BORDER_HOVER : BORDER_CARD);
-        drawBox(context, x, y, w, h, bg, border);
+        drawRoundedBox(context, x, y, w, h, 7, bg, border);
         int textY = y + (h - 8) / 2;
         context.drawCenteredTextWithShadow(this.textRenderer, label, x + w / 2, textY, textColor);
     }
@@ -1064,7 +1123,7 @@ public class CarpetGuiScreen extends Screen {
             boolean isCurrent = opt.equalsIgnoreCase(activeVal);
             int bg = isCurrent ? 0xBB3B7A57 : SURFACE_CTRL;
             int border = isCurrent ? ACCENT_OK : BORDER_CARD;
-            drawBox(context, curX, btnY, bw, btnH, bg, border);
+            drawRoundedBox(context, curX, btnY, bw, btnH, 6, bg, border);
 
             String label = this.textRenderer.trimToWidth(opt, Math.max(8, bw - 4));
             context.drawCenteredTextWithShadow(this.textRenderer, label, curX + bw / 2, btnY + 3, TXT_MAIN);

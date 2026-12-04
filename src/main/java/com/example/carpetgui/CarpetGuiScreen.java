@@ -37,26 +37,25 @@ public class CarpetGuiScreen extends Screen {
     private static final int SEARCH_INPUT_W = 56;
     private static final int SEARCH_GAP_FROM_ICON = 6;
 
-    private static final int BG_OVERLAY = 0x9A050811;
-    private static final int SURFACE_CARD = 0xC4111827;
-    private static final int SURFACE_CARD_HOVER = 0xD81B263B;
-    private static final int SURFACE_CARD_SELECTED = 0xE21E3A5F;
-    private static final int SURFACE_PANEL = 0xCC0D1320;
-    private static final int SURFACE_CONTROL = 0xCC162033;
+    private static final int BG_BACKDROP = 0x8A060911;
+    private static final int SURFACE_CARD = 0xB8141A24;
+    private static final int SURFACE_CARD_HOVER = 0xCC1E2736;
+    private static final int SURFACE_CARD_ACTIVE = 0xD6243650;
+    private static final int SURFACE_PANEL = 0xB8111620;
+    private static final int SURFACE_CTRL = 0xC418202E;
 
-    private static final int EDGE_IDLE = 0x557DD3FC;
-    private static final int EDGE_HOVER = 0xAABAE6FD;
-    private static final int EDGE_SELECTED = 0xFF38BDF8;
-    private static final int EDGE_MODIFIED = 0xFFFBBF24;
-    private static final int TOP_GLOSS = 0x33FFFFFF;
-    private static final int BOTTOM_SHADE = 0x55000000;
+    private static final int BORDER_CARD = 0x48DCE4F0;
+    private static final int BORDER_HOVER = 0x88F4F7FC;
+    private static final int BORDER_ACTIVE = 0xFF68B5FF;
+    private static final int BORDER_MODIFIED = 0xFFFFD479;
+    private static final int SHEEN_LINE = 0x2AFFFFFF;
 
-    private static final int INK_PRIMARY = 0xFFF8FAFC;
-    private static final int INK_SECONDARY = 0xFF94A3B8;
-    private static final int INK_MUTED = 0xFF64748B;
-    private static final int TONE_SKY = 0xFF7DD3FC;
-    private static final int TONE_AMBER = 0xFFFCD34D;
-    private static final int TONE_MINT = 0xFF4ADE80;
+    private static final int TXT_MAIN = 0xFFF4F6FA;
+    private static final int TXT_SUB = 0xFFB5C0D0;
+    private static final int TXT_DIM = 0xFF7B8698;
+    private static final int ACCENT_SKY = 0xFF9FD0FF;
+    private static final int ACCENT_GOLD = 0xFFFFE08A;
+    private static final int ACCENT_OK = 0xFF6EE7A0;
 
     private static final Set<String> GLOBAL_FAVORITES = new LinkedHashSet<>();
     private static boolean favoritesLoaded = false;
@@ -73,9 +72,9 @@ public class CarpetGuiScreen extends Screen {
     private final Map<String, String> pendingChanges = new LinkedHashMap<>();
     private boolean permanentMode = true;
 
-    private final Map<String, Float> knobProgress = new HashMap<>();
-    private long lastNs = 0L;
-    private float frameDt = 0.016f;
+    private final Map<String, Float> knobAnim = new HashMap<>();
+    private long lastTimeNs = 0L;
+    private float dt = 0.016f;
 
     private int scrollOffset = 0;
     private static final int ROW_HEIGHT = 28;
@@ -131,12 +130,12 @@ public class CarpetGuiScreen extends Screen {
         ensureFavoritesLoaded();
     }
 
-    private float smoothKnob(String key, float target) {
-        float cur = knobProgress.getOrDefault(key, target);
-        float factor = 1.0f - (float) Math.exp(-20.0f * frameDt);
-        float next = cur + (target - cur) * factor;
+    private float stepKnob(String key, float target) {
+        float cur = knobAnim.getOrDefault(key, target);
+        float k = 1.0f - (float) Math.exp(-18.0f * dt);
+        float next = cur + (target - cur) * k;
         if (Math.abs(target - next) < 0.01f) next = target;
-        knobProgress.put(key, next);
+        knobAnim.put(key, next);
         return next;
     }
 
@@ -205,7 +204,7 @@ public class CarpetGuiScreen extends Screen {
     @Override
     protected void init() {
         super.init();
-        lastNs = System.nanoTime();
+        lastTimeNs = System.nanoTime();
         ensureFavoritesLoaded();
         loadRulesFromCarpet();
 
@@ -634,10 +633,10 @@ public class CarpetGuiScreen extends Screen {
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         long now = System.nanoTime();
-        frameDt = lastNs == 0 ? 0.016f : Math.min(0.1f, (now - lastNs) / 1e9f);
-        lastNs = now;
+        dt = lastTimeNs == 0 ? 0.016f : Math.min(0.1f, (now - lastTimeNs) / 1e9f);
+        lastTimeNs = now;
 
-        context.fill(0, 0, this.width, this.height, BG_OVERLAY);
+        context.fill(0, 0, this.width, this.height, BG_BACKDROP);
 
         renderTabsAndIcons(context);
         renderRuleList(context, mouseX, mouseY);
@@ -662,25 +661,21 @@ public class CarpetGuiScreen extends Screen {
         return Math.max(100, getSearchIconX() - SEARCH_INPUT_W - SEARCH_GAP_FROM_ICON - 4 - getTabAreaStartX());
     }
 
-    private void paintBox(DrawContext context, int x, int y, int w, int h, int fill, int border, int accentBottom) {
+    private void drawBox(DrawContext context, int x, int y, int w, int h, int fill, int border) {
         context.fill(x, y, x + w, y + h, fill);
         if (w > 2 && h > 2) {
-            context.fill(x + 1, y + 1, x + w - 1, y + 2, TOP_GLOSS);
-            context.fill(x + 1, y + h - 2, x + w - 1, y + h - 1, BOTTOM_SHADE);
+            context.fill(x + 1, y + 1, x + w - 1, y + 2, SHEEN_LINE);
         }
         context.fill(x, y, x + w, y + 1, border);
         context.fill(x, y + h - 1, x + w, y + h, border);
         context.fill(x, y, x + 1, y + h, border);
         context.fill(x + w - 1, y, x + w, y + h, border);
-        if (accentBottom != 0 && w > 4) {
-            context.fill(x + 2, y + h - 2, x + w - 2, y + h, accentBottom);
-        }
     }
 
     private void renderTabsAndIcons(DrawContext context) {
         boolean favSelected = TAB_FAVORITES.equals(selectedTab);
         String favIcon = favSelected ? "★" : "☆";
-        int favColor = favSelected ? TONE_AMBER : INK_PRIMARY;
+        int favColor = favSelected ? ACCENT_GOLD : TXT_MAIN;
         context.drawCenteredTextWithShadow(this.textRenderer, favIcon, 10, 7, favColor);
 
         List<String> normalTabs = new ArrayList<>();
@@ -701,11 +696,14 @@ public class CarpetGuiScreen extends Screen {
             int w = (i == normalTabs.size() - 1) ? (startX + areaWidth - x) : (tabWidth - 1);
             boolean isSelected = tabName.equals(selectedTab);
 
-            int bg = isSelected ? SURFACE_CARD_SELECTED : SURFACE_PANEL;
-            int border = isSelected ? EDGE_SELECTED : EDGE_IDLE;
-            paintBox(context, x, 0, w, TOP_BAR_HEIGHT, bg, border, isSelected ? EDGE_SELECTED : 0);
+            int bg = isSelected ? SURFACE_CARD_ACTIVE : SURFACE_PANEL;
+            int border = isSelected ? BORDER_ACTIVE : BORDER_CARD;
+            drawBox(context, x, 0, w, TOP_BAR_HEIGHT, bg, border);
+            if (isSelected && w > 4) {
+                context.fill(x + 2, TOP_BAR_HEIGHT - 2, x + w - 2, TOP_BAR_HEIGHT, BORDER_ACTIVE);
+            }
 
-            int textColor = isSelected ? INK_PRIMARY : INK_SECONDARY;
+            int textColor = isSelected ? TXT_MAIN : TXT_SUB;
             int rawTextWidth = this.textRenderer.getWidth(tabName);
             int maxTextWidth = Math.max(16, w - 4);
             context.getMatrices().push();
@@ -722,11 +720,11 @@ public class CarpetGuiScreen extends Screen {
 
         boolean searchFocused = searchField != null && searchField.isFocused();
         String qText = searchField != null ? searchField.getText() : "";
-        int lensColor = (searchFocused || !qText.isEmpty()) ? TONE_SKY : INK_PRIMARY;
+        int lensColor = (searchFocused || !qText.isEmpty()) ? ACCENT_SKY : TXT_MAIN;
         context.drawCenteredTextWithShadow(this.textRenderer, "🔍", getSearchIconX() + 8, 7, lensColor);
     }
 
-    private void drawDisc(DrawContext context, int cx, int cy, int radius, int color) {
+    private void drawCircle(DrawContext context, int cx, int cy, int radius, int color) {
         int r2 = radius * radius;
         for (int dy = -radius; dy <= radius; dy++) {
             double span = Math.sqrt(Math.max(0.0, r2 - dy * dy));
@@ -736,8 +734,8 @@ public class CarpetGuiScreen extends Screen {
         }
     }
 
-    private void drawSwitchControl(DrawContext context, String ruleKey, int rightX, int centerY, boolean isOn, boolean hovered) {
-        float t = smoothKnob(ruleKey, isOn ? 1.0f : 0.0f);
+    private void drawToggleSwitch(DrawContext context, String ruleKey, int rightX, int centerY, boolean isOn, boolean hovered) {
+        float t = stepKnob(ruleKey, isOn ? 1.0f : 0.0f);
 
         int w = 30;
         int h = 13;
@@ -748,25 +746,25 @@ public class CarpetGuiScreen extends Screen {
         int lx = x + r;
         int rx = x + w - r;
 
-        int border = isOn ? TONE_MINT : (hovered ? EDGE_HOVER : EDGE_IDLE);
-        int track = isOn ? 0xCC16A34A : 0xAA1E293B;
+        int ring = isOn ? ACCENT_OK : (hovered ? BORDER_HOVER : BORDER_CARD);
+        int fill = isOn ? 0xB82EA043 : 0x803C4452;
 
-        drawDisc(context, lx, cy, r, border);
-        drawDisc(context, rx, cy, r, border);
-        context.fill(lx, y, rx + 1, y + h, border);
+        drawCircle(context, lx, cy, r, ring);
+        drawCircle(context, rx, cy, r, ring);
+        context.fill(lx, y, rx + 1, y + h, ring);
 
         int ir = Math.max(1, r - 1);
-        drawDisc(context, lx, cy, ir, track);
-        drawDisc(context, rx, cy, ir, track);
-        context.fill(lx, y + 1, rx + 1, y + h - 1, track);
+        drawCircle(context, lx, cy, ir, fill);
+        drawCircle(context, rx, cy, ir, fill);
+        context.fill(lx, y + 1, rx + 1, y + h - 1, fill);
 
         int knobR = 4;
         int minX = lx + 1;
         int maxX = rx - 1;
         int knobX = Math.round(minX + (maxX - minX) * t);
 
-        drawDisc(context, knobX, cy + 1, knobR, 0x88000000);
-        drawDisc(context, knobX, cy, knobR, INK_PRIMARY);
+        drawCircle(context, knobX, cy + 1, knobR, 0x66000000);
+        drawCircle(context, knobX, cy, knobR, TXT_MAIN);
     }
 
     private void renderRuleList(DrawContext context, int mouseX, int mouseY) {
@@ -780,7 +778,7 @@ public class CarpetGuiScreen extends Screen {
             String emptyMsg = TAB_FAVORITES.equals(selectedTab)
                     ? "お気に入り登録されたルールはありません（左端の ☆ で追加）"
                     : "該当するルールが見つかりません";
-            context.drawCenteredTextWithShadow(this.textRenderer, emptyMsg, listWidth / 2, listTop + 30, INK_MUTED);
+            context.drawCenteredTextWithShadow(this.textRenderer, emptyMsg, listWidth / 2, listTop + 30, TXT_DIM);
         }
 
         for (int i = 0; i < filteredRules.size(); i++) {
@@ -792,12 +790,12 @@ public class CarpetGuiScreen extends Screen {
             boolean isModified = pendingChanges.containsKey(rule.name());
             boolean isHovered = mouseX >= 4 && mouseX <= listWidth - 4 && mouseY >= y && mouseY < y + ROW_HEIGHT;
 
-            int bg = isSelected ? SURFACE_CARD_SELECTED : (isHovered ? SURFACE_CARD_HOVER : SURFACE_CARD);
-            int border = isSelected ? EDGE_SELECTED : (isModified ? EDGE_MODIFIED : (isHovered ? EDGE_HOVER : EDGE_IDLE));
+            int bg = isSelected ? SURFACE_CARD_ACTIVE : (isHovered ? SURFACE_CARD_HOVER : SURFACE_CARD);
+            int border = isSelected ? BORDER_ACTIVE : (isModified ? BORDER_MODIFIED : (isHovered ? BORDER_HOVER : BORDER_CARD));
 
             int rowRight = listWidth - 22;
             int boxH = ROW_HEIGHT - 2;
-            paintBox(context, 4, y, rowRight - 4, boxH, bg, border, isSelected ? EDGE_SELECTED : 0);
+            drawBox(context, 4, y, rowRight - 4, boxH, bg, border);
 
             boolean fav = isRuleFavorite(rule.name());
             context.drawTextWithShadow(
@@ -805,7 +803,7 @@ public class CarpetGuiScreen extends Screen {
                     fav ? "★" : "☆",
                     9,
                     y + (boxH - 8) / 2,
-                    fav ? TONE_AMBER : INK_MUTED
+                    fav ? ACCENT_GOLD : TXT_DIM
             );
 
             String currentVal = pendingChanges.getOrDefault(rule.name(), RuleHelper.toRuleString(rule.value()));
@@ -835,29 +833,29 @@ public class CarpetGuiScreen extends Screen {
             if (!clippedJp.equals(jpName) && clippedJp.length() > 2) {
                 clippedJp = clippedJp.substring(0, clippedJp.length() - 1) + "…";
             }
-            context.drawTextWithShadow(this.textRenderer, clippedJp, nameStartX, y + 4, INK_PRIMARY);
+            context.drawTextWithShadow(this.textRenderer, clippedJp, nameStartX, y + 4, TXT_MAIN);
 
             String clippedEn = this.textRenderer.trimToWidth(enName, availW);
             if (!clippedEn.equals(enName) && clippedEn.length() > 2) {
                 clippedEn = clippedEn.substring(0, clippedEn.length() - 1) + "…";
             }
-            context.drawTextWithShadow(this.textRenderer, clippedEn, nameStartX, y + 15, INK_SECONDARY);
+            context.drawTextWithShadow(this.textRenderer, clippedEn, nameStartX, y + 15, TXT_SUB);
 
             if (isOn || isOff) {
-                drawSwitchControl(context, rule.name(), rowRight - 6, y + boxH / 2, isOn, isHovered);
+                drawToggleSwitch(context, rule.name(), rowRight - 6, y + boxH / 2, isOn, isHovered);
             } else if (formattedValue != null) {
-                context.drawTextWithShadow(this.textRenderer, formattedValue, valueDrawX, y + (boxH - 8) / 2, INK_PRIMARY);
+                context.drawTextWithShadow(this.textRenderer, formattedValue, valueDrawX, y + (boxH - 8) / 2, TXT_MAIN);
             }
 
             int resetX = rowRight + 2;
             boolean isDefault = currentVal.equals(RuleHelper.toRuleString(rule.defaultValue()));
-            paintBox(context, resetX, y, 16, boxH, SURFACE_CONTROL, EDGE_IDLE, 0);
+            drawBox(context, resetX, y, 16, boxH, SURFACE_CTRL, BORDER_CARD);
             context.drawCenteredTextWithShadow(
                     this.textRenderer,
                     "↻",
                     resetX + 8,
                     y + (boxH - 8) / 2,
-                    isDefault ? INK_MUTED : INK_PRIMARY
+                    isDefault ? TXT_DIM : TXT_MAIN
             );
         }
 
@@ -891,7 +889,7 @@ public class CarpetGuiScreen extends Screen {
         }
         int panelHeight = Math.max(48, topOfBottomControls - panelY - 4);
 
-        paintBox(context, panelX, panelY, panelWidth, panelHeight, SURFACE_PANEL, EDGE_IDLE, 0);
+        drawBox(context, panelX, panelY, panelWidth, panelHeight, SURFACE_PANEL, BORDER_CARD);
 
         if (selectedRule != null) {
             int curY = panelY + 8;
@@ -902,7 +900,7 @@ public class CarpetGuiScreen extends Screen {
             );
             for (OrderedText tLine : titleLines) {
                 if (curY + 11 > panelY + panelHeight - 6) break;
-                context.drawTextWithShadow(this.textRenderer, tLine, panelX + 8, curY, INK_PRIMARY);
+                context.drawTextWithShadow(this.textRenderer, tLine, panelX + 8, curY, TXT_MAIN);
                 curY += 11;
             }
 
@@ -910,7 +908,7 @@ public class CarpetGuiScreen extends Screen {
             if (curY + 11 <= panelY + panelHeight - 6) {
                 String modTag = "[" + detectModSource(selectedRule) + "]  デフォルト: " + RuleHelper.toRuleString(selectedRule.defaultValue());
                 String clippedTag = this.textRenderer.trimToWidth(modTag, panelWidth - 16);
-                context.drawTextWithShadow(this.textRenderer, clippedTag, panelX + 8, curY, TONE_SKY);
+                context.drawTextWithShadow(this.textRenderer, clippedTag, panelX + 8, curY, ACCENT_SKY);
                 curY += 14;
             }
 
@@ -918,7 +916,7 @@ public class CarpetGuiScreen extends Screen {
             List<OrderedText> lines = this.textRenderer.wrapLines(Text.literal(desc), panelWidth - 16);
             for (OrderedText line : lines) {
                 if (curY + 11 > panelY + panelHeight - 6) break;
-                context.drawTextWithShadow(this.textRenderer, line, panelX + 8, curY, INK_SECONDARY);
+                context.drawTextWithShadow(this.textRenderer, line, panelX + 8, curY, TXT_SUB);
                 curY += 11;
             }
         }
@@ -931,23 +929,23 @@ public class CarpetGuiScreen extends Screen {
             }
             if (!currentRuleIsBoolean && selectedRule != null) {
                 boolean focused = valueEditField != null && valueEditField.isFocused();
-                paintBox(context, editFieldX, editFieldY, editFieldW, editFieldH, SURFACE_CONTROL, focused ? EDGE_SELECTED : EDGE_IDLE, 0);
+                drawBox(context, editFieldX, editFieldY, editFieldW, editFieldH, SURFACE_CTRL, focused ? BORDER_ACTIVE : BORDER_CARD);
             }
         }
 
         String modeLabel = permanentMode ? "永続的" : "一時";
-        int modeTextColor = permanentMode ? TONE_AMBER : TONE_SKY;
-        drawPanelButton(context, modeBtnX, modeBtnY, modeBtnW, modeBtnH, modeLabel, modeTextColor, mouseX, mouseY, false);
-        drawPanelButton(context, cancelBtnX, cancelBtnY, cancelBtnW, cancelBtnH, "キャンセル", INK_PRIMARY, mouseX, mouseY, false);
-        drawPanelButton(context, resetBtnX, resetBtnY, resetBtnW, resetBtnH, "元に戻す", INK_PRIMARY, mouseX, mouseY, false);
-        drawPanelButton(context, saveBtnX, saveBtnY, saveBtnW, saveBtnH, "変更を保存", TONE_MINT, mouseX, mouseY, true);
+        int modeTextColor = permanentMode ? ACCENT_GOLD : ACCENT_SKY;
+        drawBtn(context, modeBtnX, modeBtnY, modeBtnW, modeBtnH, modeLabel, modeTextColor, mouseX, mouseY, false);
+        drawBtn(context, cancelBtnX, cancelBtnY, cancelBtnW, cancelBtnH, "キャンセル", TXT_MAIN, mouseX, mouseY, false);
+        drawBtn(context, resetBtnX, resetBtnY, resetBtnW, resetBtnH, "元に戻す", TXT_MAIN, mouseX, mouseY, false);
+        drawBtn(context, saveBtnX, saveBtnY, saveBtnW, saveBtnH, "変更を保存", ACCENT_OK, mouseX, mouseY, true);
     }
 
-    private void drawPanelButton(DrawContext context, int x, int y, int w, int h, String label, int textColor, int mouseX, int mouseY, boolean primary) {
+    private void drawBtn(DrawContext context, int x, int y, int w, int h, String label, int textColor, int mouseX, int mouseY, boolean accent) {
         boolean hovered = mouseX >= x && mouseX <= x + w && mouseY >= y && mouseY <= y + h;
-        int bg = primary ? (hovered ? 0xDD15803D : 0xBB166534) : (hovered ? SURFACE_CARD_HOVER : SURFACE_CONTROL);
-        int border = primary ? TONE_MINT : (hovered ? EDGE_HOVER : EDGE_IDLE);
-        paintBox(context, x, y, w, h, bg, border, primary ? TONE_MINT : 0);
+        int bg = accent ? (hovered ? 0xCC2EA043 : 0xAA238636) : (hovered ? SURFACE_CARD_HOVER : SURFACE_CTRL);
+        int border = accent ? ACCENT_OK : (hovered ? BORDER_HOVER : BORDER_CARD);
+        drawBox(context, x, y, w, h, bg, border);
         int textY = y + (h - 8) / 2;
         context.drawCenteredTextWithShadow(this.textRenderer, label, x + w / 2, textY, textColor);
     }
@@ -959,7 +957,7 @@ public class CarpetGuiScreen extends Screen {
     private void renderOptionButtons(DrawContext context, int panelX) {
         String activeVal = pendingChanges.getOrDefault(selectedRule.name(), RuleHelper.toRuleString(selectedRule.value()));
         int labelY = this.height - 122;
-        context.drawTextWithShadow(this.textRenderer, "選択肢:", panelX + 4, labelY, INK_SECONDARY);
+        context.drawTextWithShadow(this.textRenderer, "選択肢:", panelX + 4, labelY, TXT_SUB);
 
         int btnY = labelY + 11;
         int btnH = 16;
@@ -975,12 +973,12 @@ public class CarpetGuiScreen extends Screen {
                 btnY += btnH + 3;
             }
             boolean isCurrent = opt.equalsIgnoreCase(activeVal);
-            int bg = isCurrent ? 0xCC166534 : SURFACE_CONTROL;
-            int border = isCurrent ? TONE_MINT : EDGE_IDLE;
-            paintBox(context, curX, btnY, bw, btnH, bg, border, isCurrent ? TONE_MINT : 0);
+            int bg = isCurrent ? 0xBB3B7A57 : SURFACE_CTRL;
+            int border = isCurrent ? ACCENT_OK : BORDER_CARD;
+            drawBox(context, curX, btnY, bw, btnH, bg, border);
 
             String label = this.textRenderer.trimToWidth(opt, Math.max(8, bw - 4));
-            context.drawCenteredTextWithShadow(this.textRenderer, label, curX + bw / 2, btnY + 4, INK_PRIMARY);
+            context.drawCenteredTextWithShadow(this.textRenderer, label, curX + bw / 2, btnY + 4, TXT_MAIN);
 
             optionRects.add(new OptionRect(opt, curX, btnY, bw, btnH));
             curX += bw + gap;
@@ -1001,16 +999,16 @@ public class CarpetGuiScreen extends Screen {
         boolean hovered = mouseX >= sliderX && mouseX <= sliderX + sliderWidth
                 && mouseY >= sliderY - 4 && mouseY <= sliderY + SLIDER_HEIGHT + 4;
 
-        context.fill(sliderX, sliderY, sliderX + sliderWidth, sliderY + SLIDER_HEIGHT, 0xAA1E293B);
-        context.drawBorder(sliderX, sliderY, sliderWidth, SLIDER_HEIGHT, hovered ? TONE_SKY : EDGE_IDLE);
+        context.fill(sliderX, sliderY, sliderX + sliderWidth, sliderY + SLIDER_HEIGHT, 0x88242933);
+        context.drawBorder(sliderX, sliderY, sliderWidth, SLIDER_HEIGHT, hovered ? ACCENT_SKY : BORDER_CARD);
 
         int fillW = (int) Math.round(ratio * sliderWidth);
         if (fillW > 0) {
-            context.fill(sliderX + 1, sliderY + 1, sliderX + Math.min(sliderWidth - 1, fillW), sliderY + SLIDER_HEIGHT - 1, 0xDD38BDF8);
+            context.fill(sliderX + 1, sliderY + 1, sliderX + Math.min(sliderWidth - 1, fillW), sliderY + SLIDER_HEIGHT - 1, 0xCC5E81AC);
         }
 
         int markerX = sliderX + (int) Math.round(ratio * Math.max(0, sliderWidth - 3));
-        context.fill(markerX, sliderY - 2, markerX + 3, sliderY + SLIDER_HEIGHT + 2, INK_PRIMARY);
+        context.fill(markerX, sliderY - 2, markerX + 3, sliderY + SLIDER_HEIGHT + 2, TXT_MAIN);
     }
 
     private void updateValueFromMouseSlider(double mouseX) {

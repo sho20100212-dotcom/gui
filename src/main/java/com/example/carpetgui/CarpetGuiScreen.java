@@ -61,7 +61,7 @@ public class CarpetGuiScreen extends Screen {
     private static final Identifier TEX_GLASS_BORDER = Identifier.of("carpetgui", "dynamic/glass_border");
     private static boolean uiTexturesReady = false;
 
-    // ガラス風カラーパレット（背景のボケが透けるスモークガラス調）
+    // ガラス風カラーパレット
     private static final int BACKDROP_TOP = 0x5206080E;
     private static final int BACKDROP_BOTTOM = 0x8204060A;
     private static final int SURFACE_CARD = 0x6E2A313D;
@@ -84,6 +84,10 @@ public class CarpetGuiScreen extends Screen {
 
     private static final Set<String> GLOBAL_FAVORITES = new LinkedHashSet<>();
     private static boolean favoritesLoaded = false;
+
+    // グローバルプリセット（スロット1〜3）
+    private static final Map<Integer, Map<String, String>> GLOBAL_PRESETS = new LinkedHashMap<>();
+    private static boolean presetsLoaded = false;
 
     private final List<String> tabs = new ArrayList<>();
     private String selectedTab = TAB_ALL;
@@ -133,6 +137,16 @@ public class CarpetGuiScreen extends Screen {
     private int cancelBtnX, cancelBtnY, cancelBtnW, cancelBtnH;
     private int saveBtnX, saveBtnY, saveBtnW, saveBtnH;
 
+    // プリセットUI状態＆座標
+    private boolean presetMenuOpen = false;
+    private int selectedPresetSlot = 1;
+    private int presetAreaX, presetAreaW;
+    private int presetToggleY, presetToggleH;
+    private int presetSlotsY, presetSlotsH;
+    private int presetActionsY, presetActionsH;
+    private String presetStatusMsg = "";
+    private long presetStatusExpireMs = 0L;
+
     private static class OptionRect {
         final String option;
         final int x;
@@ -152,6 +166,7 @@ public class CarpetGuiScreen extends Screen {
     public CarpetGuiScreen() {
         super(Text.literal("Carpet Mod GUI"));
         ensureFavoritesLoaded();
+        ensurePresetsLoaded();
     }
 
     private static void ensureUiTextures() {
@@ -174,7 +189,6 @@ public class CarpetGuiScreen extends Screen {
         mc.getTextureManager().registerTexture(id, tex);
     }
 
-    /** 上部がふわっと光り、下部に向かって落ち着くガラス面テクスチャ */
     private static NativeImage buildGlassFillImage(int size, int cornerR) {
         NativeImage img = new NativeImage(size, size, true);
         double half = (size - 1.0) / 2.0;
@@ -184,7 +198,6 @@ public class CarpetGuiScreen extends Screen {
 
         for (int y = 0; y < size; y++) {
             double ny = y / (double) (size - 1);
-            // 上部のガラス光沢＋下部へのなだらかなスモークグラデーション
             double topGloss = Math.exp(-ny * 5.0) * 0.28;
             double grad = 0.92 - ny * 0.30 + topGloss;
             int lum = (int) Math.round(clamp01(grad) * 255.0);
@@ -202,7 +215,6 @@ public class CarpetGuiScreen extends Screen {
         return img;
     }
 
-    /** 上辺のリムライトが強く光るガラス縁取りテクスチャ */
     private static NativeImage buildGlassBorderImage(int size, int cornerR) {
         NativeImage img = new NativeImage(size, size, true);
         double half = (size - 1.0) / 2.0;
@@ -213,7 +225,6 @@ public class CarpetGuiScreen extends Screen {
 
         for (int y = 0; y < size; y++) {
             double ny = y / (double) (size - 1);
-            // 上辺ほど明るく光り、下辺に向かって少し柔らかい反射になる
             double rimStrength = 1.0 - ny * 0.45 + Math.exp(-ny * 7.0) * 0.15;
 
             for (int x = 0; x < size; x++) {
@@ -303,6 +314,8 @@ public class CarpetGuiScreen extends Screen {
         return next;
     }
 
+    // --- お気に入り永続化 ---
+
     private static Path getGlobalFavoritesFile() {
         return FabricLoader.getInstance().getConfigDir().resolve("carpetgui-favorites.json");
     }
@@ -361,6 +374,119 @@ public class CarpetGuiScreen extends Screen {
         saveFavoritesToDisk();
     }
 
+    // --- プリセット永続化（スロット1〜3） ---
+
+    private static Path getGlobalPresetsFile() {
+        return FabricLoader.getInstance().getConfigDir().resolve("carpetgui-presets.json");
+    }
+
+    private static synchronized void ensurePresetsLoaded() {
+        if (presetsLoaded) return;
+        presetsLoaded = true;
+        for (int s = 1; s <= 3; s++) {
+            GLOBAL_PRESETS.put(s, new LinkedHashMap<>());
+        }
+        Path file = getGlobalPresetsFile();
+        if (!Files.exists(file)) return;
+        try {
+            String content = Files.readString(file, StandardCharsets.UTF_8);
+            int currentSlot = -1;
+            for (String rawLine : content.split("\n")) {
+                String line = rawLine.trim();
+                if (line.startsWith("\"1\"")) currentSlot = 1;
+                else if (line.startsWith("\"2\"")) currentSlot = 2;
+                else if (line.startsWith("\"3\"")) currentSlot = 3;
+                else if (line.startsWith("}")) currentSlot = -1;
+                else if (currentSlot >= 1 && currentSlot <= 3) {
+                    Matcher m = Pattern.compile("\"([^\"]+)\"\\s*:\\s*\"([^\"]*)\"").matcher(line);
+                    if (m.find()) {
+                        GLOBAL_PRESETS.get(currentSlot).put(m.group(1), m.group(2));
+                    }
+                }
+            }
+        } catch (IOException ignored) {
+        }
+    }
+
+    private static synchronized void savePresetsToDisk() {
+        Path file = getGlobalPresetsFile();
+        try {
+            if (file.getParent() != null) {
+                Files.createDirectories(file.getParent());
+            }
+            StringBuilder sb = new StringBuilder("{\n");
+            for (int s = 1; s <= 3; s++) {
+                sb.append("  \"").append(s).append("\": {\n");
+                Map<String, String> map = GLOBAL_PRESETS.getOrDefault(s, Collections.emptyMap());
+                List> entries = new ArrayList<>(map.entrySet());
+                for (int i = 0; i < entries.size(); i++) {
+                    String k = entries.get(i).getKey().replace("\\", "\\\\").replace("\"", "\\\"");
+                    String v = entries.get(i).getValue().replace("\\", "\\\\").replace("\"", "\\\"");
+                    sb.append("    \"").append(k).append("\": \"").append(v).append("\"");
+                    if (i < entries.size() - 1) sb.append(",");
+                    sb.append("\n");
+                }
+                sb.append("  }");
+                if (s < 3) sb.append(",");
+                sb.append("\n");
+            }
+            sb.append("}\n");
+            Files.writeString(file, sb.toString(), StandardCharsets.UTF_8);
+        } catch (IOException ignored) {
+        }
+    }
+
+    private void saveCurrentToPreset(int slot) {
+        ensurePresetsLoaded();
+        Map<String, String> snapshot = new LinkedHashMap<>();
+        for (CarpetRule<?> rule : allRules) {
+            String effective = pendingChanges.getOrDefault(rule.name(), RuleHelper.toRuleString(rule.value()));
+            String defVal = RuleHelper.toRuleString(rule.defaultValue());
+            if (!effective.equals(defVal)) {
+                snapshot.put(rule.name(), effective);
+            }
+        }
+        GLOBAL_PRESETS.put(slot, snapshot);
+        savePresetsToDisk();
+        showPresetStatus("プリセット" + slot + "に保存 (" + snapshot.size() + "件)");
+    }
+
+    private void applyPresetSlot(int slot) {
+        ensurePresetsLoaded();
+        Map<String, String> saved = GLOBAL_PRESETS.getOrDefault(slot, Collections.emptyMap());
+        if (saved.isEmpty()) {
+            showPresetStatus("プリセット" + slot + "は空です");
+            return;
+        }
+        Map<String, CarpetRule<?>> byName = new HashMap<>();
+        for (CarpetRule<?> r : allRules) {
+            byName.put(r.name(), r);
+        }
+        int applied = 0;
+        for (Map.Entry<String, String> entry : saved.entrySet()) {
+            CarpetRule<?> rule = byName.get(entry.getKey());
+            if (rule != null) {
+                String currentSaved = RuleHelper.toRuleString(rule.value());
+                if (entry.getValue().equals(currentSaved)) {
+                    pendingChanges.remove(rule.name());
+                } else {
+                    pendingChanges.put(rule.name(), entry.getValue());
+                }
+                applied++;
+            }
+        }
+        if (selectedRule != null) {
+            configureControlsForRule(selectedRule);
+            syncValueEditField();
+        }
+        showPresetStatus("プリセット" + slot + "を適用 (" + applied + "件)");
+    }
+
+    private void showPresetStatus(String msg) {
+        this.presetStatusMsg = msg;
+        this.presetStatusExpireMs = System.currentTimeMillis() + 2500L;
+    }
+
     private int getSearchInputX() {
         return Math.max(getFavIconWidth() + 40, getSearchIconX() - SEARCH_INPUT_W - SEARCH_GAP_FROM_ICON);
     }
@@ -371,6 +497,7 @@ public class CarpetGuiScreen extends Screen {
         ensureUiTextures();
         lastTimeNs = System.nanoTime();
         ensureFavoritesLoaded();
+        ensurePresetsLoaded();
         loadRulesFromCarpet();
 
         this.rightPanelX = (int) (this.width * 0.62) + 8;
@@ -413,6 +540,16 @@ public class CarpetGuiScreen extends Screen {
         this.modeBtnY = this.cancelBtnY - btnGap - btnH;
         this.modeBtnW = btnW;
         this.modeBtnH = btnH;
+
+        // 左側の空きスペースにプリセットエリアを配置
+        this.presetAreaX = this.rightPanelX;
+        this.presetAreaW = Math.max(48, Math.min(82, btnX - this.rightPanelX - 6));
+        this.presetToggleY = this.modeBtnY;
+        this.presetToggleH = btnH;
+        this.presetSlotsY = this.cancelBtnY;
+        this.presetSlotsH = btnH;
+        this.presetActionsY = this.saveBtnY;
+        this.presetActionsH = btnH;
 
         this.editFieldX = this.rightPanelX;
         this.editFieldY = this.modeBtnY - 4 - this.editFieldH;
@@ -797,7 +934,6 @@ public class CarpetGuiScreen extends Screen {
 
     @Override
     public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
-        // super.render() で後から背景が上書きされないよう、render() 側でブラー＋ガラス暗幕を描画する
     }
 
     @Override
@@ -806,7 +942,6 @@ public class CarpetGuiScreen extends Screen {
         dt = lastTimeNs == 0 ? 0.016f : Math.min(0.1f, (now - lastTimeNs) / 1e9f);
         lastTimeNs = now;
 
-        // 背後のワールドをすりガラス風にぼかし、薄いグラデーション暗幕を重ねる
         this.applyBlur();
         context.fillGradient(0, 0, this.width, this.height, BACKDROP_TOP, BACKDROP_BOTTOM);
 
@@ -974,7 +1109,6 @@ public class CarpetGuiScreen extends Screen {
             int bg = isSelected ? SURFACE_CARD_ACTIVE : (isHovered ? SURFACE_CARD_HOVER : SURFACE_CARD);
             int border = isSelected ? BORDER_ACTIVE : (isModified ? BORDER_MODIFIED : (isHovered ? BORDER_HOVER : BORDER_CARD));
 
-            // ルール本体と ↻ リセットボタンを1枚の角丸ガラスカードに統合
             drawGlassBox(context, 4, y, cardRight - 4, boxH, 8, bg, border);
 
             boolean fav = isRuleFavorite(rule.name());
@@ -1028,7 +1162,6 @@ public class CarpetGuiScreen extends Screen {
                 context.drawTextWithShadow(this.textRenderer, formattedValue, valueDrawX, y + (boxH - 8) / 2, TXT_MAIN);
             }
 
-            // カード内の薄いガラス区切り線＋リセットアイコン
             context.fill(resetSepX, y + 5, resetSepX + 1, y + boxH - 5, 0x38FFFFFF);
             boolean isDefault = currentVal.equals(RuleHelper.toRuleString(rule.defaultValue()));
             boolean resetHover = isHovered && mouseX >= resetSepX;
@@ -1116,11 +1249,47 @@ public class CarpetGuiScreen extends Screen {
             }
         }
 
+        // 左側の空きスペースにプリセットUIを描画
+        renderPresetControls(context, mouseX, mouseY);
+
+        // 右下の3ボタン
         String modeLabel = permanentMode ? "永続的" : "一時";
         int modeTextColor = permanentMode ? ACCENT_GOLD : ACCENT_SKY;
         drawBtn(context, modeBtnX, modeBtnY, modeBtnW, modeBtnH, modeLabel, modeTextColor, mouseX, mouseY, false);
         drawBtn(context, cancelBtnX, cancelBtnY, cancelBtnW, cancelBtnH, "キャンセル", TXT_MAIN, mouseX, mouseY, false);
         drawBtn(context, saveBtnX, saveBtnY, saveBtnW, saveBtnH, "変更を保存", ACCENT_OK, mouseX, mouseY, true);
+    }
+
+    private void renderPresetControls(DrawContext context, int mouseX, int mouseY) {
+        String toggleLabel = presetMenuOpen ? "プリセット ▴" : "プリセット ▾";
+        drawBtn(context, presetAreaX, presetToggleY, presetAreaW, presetToggleH, toggleLabel, TXT_MAIN, mouseX, mouseY, false);
+
+        if (presetMenuOpen) {
+            int gap = 2;
+            int slotW = (presetAreaW - gap * 2) / 3;
+            for (int s = 1; s <= 3; s++) {
+                int sx = presetAreaX + (s - 1) * (slotW + gap);
+                int sw = (s == 3) ? (presetAreaX + presetAreaW - sx) : slotW;
+                boolean isSel = (selectedPresetSlot == s);
+                boolean hasData = !GLOBAL_PRESETS.getOrDefault(s, Collections.emptyMap()).isEmpty();
+                boolean hov = isInside(mouseX, mouseY, sx, presetSlotsY, sw, presetSlotsH);
+
+                int bg = isSel ? SURFACE_CARD_ACTIVE : (hov ? SURFACE_CARD_HOVER : SURFACE_CTRL);
+                int border = isSel ? BORDER_ACTIVE : (hov ? BORDER_HOVER : BORDER_CARD);
+                int txtCol = isSel ? TXT_MAIN : (hasData ? ACCENT_SKY : TXT_DIM);
+                drawGlassBox(context, sx, presetSlotsY, sw, presetSlotsH, 6, bg, border);
+                context.drawCenteredTextWithShadow(this.textRenderer, String.valueOf(s), sx + sw / 2, presetSlotsY + 3, txtCol);
+            }
+
+            int actW = (presetAreaW - gap) / 2;
+            int applyX = presetAreaX + actW + gap;
+            int applyW = presetAreaX + presetAreaW - applyX;
+            drawBtn(context, presetAreaX, presetActionsY, actW, presetActionsH, "保存", ACCENT_GOLD, mouseX, mouseY, false);
+            drawBtn(context, applyX, presetActionsY, applyW, presetActionsH, "適用", ACCENT_SKY, mouseX, mouseY, false);
+        } else if (System.currentTimeMillis() < presetStatusExpireMs && !presetStatusMsg.isEmpty()) {
+            String clipped = this.textRenderer.trimToWidth(presetStatusMsg, presetAreaW + 8);
+            context.drawTextWithShadow(this.textRenderer, clipped, presetAreaX + 2, presetSlotsY + 3, ACCENT_OK);
+        }
     }
 
     private void drawBtn(DrawContext context, int x, int y, int w, int h, String label, int textColor, int mouseX, int mouseY, boolean accent) {
@@ -1282,6 +1451,37 @@ public class CarpetGuiScreen extends Screen {
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (button == 0) {
+            // プリセット開閉ボタン
+            if (isInside(mouseX, mouseY, presetAreaX, presetToggleY, presetAreaW, presetToggleH)) {
+                this.presetMenuOpen = !this.presetMenuOpen;
+                return true;
+            }
+            if (presetMenuOpen) {
+                int gap = 2;
+                int slotW = (presetAreaW - gap * 2) / 3;
+                for (int s = 1; s <= 3; s++) {
+                    int sx = presetAreaX + (s - 1) * (slotW + gap);
+                    int sw = (s == 3) ? (presetAreaX + presetAreaW - sx) : slotW;
+                    if (isInside(mouseX, mouseY, sx, presetSlotsY, sw, presetSlotsH)) {
+                        this.selectedPresetSlot = s;
+                        return true;
+                    }
+                }
+                int actW = (presetAreaW - gap) / 2;
+                int applyX = presetAreaX + actW + gap;
+                int applyW = presetAreaX + presetAreaW - applyX;
+                if (isInside(mouseX, mouseY, presetAreaX, presetActionsY, actW, presetActionsH)) {
+                    saveCurrentToPreset(selectedPresetSlot);
+                    this.presetMenuOpen = false;
+                    return true;
+                }
+                if (isInside(mouseX, mouseY, applyX, presetActionsY, applyW, presetActionsH)) {
+                    applyPresetSlot(selectedPresetSlot);
+                    this.presetMenuOpen = false;
+                    return true;
+                }
+            }
+
             if (isInside(mouseX, mouseY, modeBtnX, modeBtnY, modeBtnW, modeBtnH)) {
                 this.permanentMode = !this.permanentMode;
                 return true;
@@ -1370,7 +1570,6 @@ public class CarpetGuiScreen extends Screen {
                     return true;
                 }
 
-                // 統合されたカード内の右端（↻ エリア）
                 if (mouseX >= resetSepX && mouseX <= cardRight) {
                     String defVal = RuleHelper.toRuleString(rule.defaultValue());
                     if (defVal.equals(RuleHelper.toRuleString(rule.value()))) {

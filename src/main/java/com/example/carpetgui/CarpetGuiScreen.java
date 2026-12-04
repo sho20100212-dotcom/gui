@@ -493,6 +493,16 @@ public class CarpetGuiScreen extends Screen {
         this.presetStatusExpireMs = System.currentTimeMillis() + 2500L;
     }
 
+    private void clearTextFieldFocus() {
+        if (this.searchField != null) {
+            this.searchField.setFocused(false);
+        }
+        if (this.valueEditField != null) {
+            this.valueEditField.setFocused(false);
+        }
+        this.setFocused(null);
+    }
+
     private int getSearchClearX() {
         return getSearchIconX() - 10;
     }
@@ -1517,6 +1527,11 @@ public class CarpetGuiScreen extends Screen {
         boolean typingInField = (searchField != null && searchField.isFocused())
                 || (valueEditField != null && valueEditField.isFocused());
 
+        if (typingInField && (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER)) {
+            clearTextFieldFocus();
+            return true;
+        }
+
         if (!typingInField && isOpenKey(keyCode, scanCode)) {
             this.close();
             return true;
@@ -1544,12 +1559,24 @@ public class CarpetGuiScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        boolean clickedSearchBox = searchField != null
+                && mouseX >= searchField.getX() - 2 && mouseX <= searchField.getX() + searchField.getWidth() + 2
+                && mouseY >= 0 && mouseY <= TOP_BAR_HEIGHT;
+        boolean clickedSearchIcon = mouseY >= 0 && mouseY <= TOP_BAR_HEIGHT && mouseX >= getSearchIconX() - 2;
+        boolean clickedValueBox = valueEditField != null && valueEditField.visible
+                && isInside(mouseX, mouseY, editFieldX, editFieldY, editFieldW, editFieldH);
+
+        if (!clickedSearchBox && !clickedSearchIcon && !clickedValueBox) {
+            clearTextFieldFocus();
+        }
+
         if (button == 0) {
             // 検索クリアボタン（×）
             if (searchField != null && !searchField.getText().isEmpty()
                     && mouseY >= 0 && mouseY <= TOP_BAR_HEIGHT
                     && mouseX >= getSearchClearX() - 2 && mouseX < getSearchIconX() - 1) {
                 searchField.setText("");
+                clearTextFieldFocus();
                 this.scrollOffset = 0;
                 updateFilteredRules();
                 return true;
@@ -1608,8 +1635,9 @@ public class CarpetGuiScreen extends Screen {
             return true;
         }
 
-        if (mouseY >= 0 && mouseY <= TOP_BAR_HEIGHT && mouseX >= getSearchIconX() - 2) {
+        if (clickedSearchIcon) {
             if (searchField != null) {
+                if (valueEditField != null) valueEditField.setFocused(false);
                 this.setFocused(searchField);
                 searchField.setFocused(true);
                 return true;

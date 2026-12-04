@@ -448,14 +448,14 @@ public class CarpetGuiScreen extends Screen {
         }
         GLOBAL_PRESETS.put(slot, snapshot);
         savePresetsToDisk();
-        showPresetStatus("プリセット" + slot + "に保存 (" + snapshot.size() + "件)");
+        showPresetStatus("P" + slot + " 保存 (" + snapshot.size() + "件)");
     }
 
     private void applyPresetSlot(int slot) {
         ensurePresetsLoaded();
         Map<String, String> saved = GLOBAL_PRESETS.getOrDefault(slot, Collections.emptyMap());
         if (saved.isEmpty()) {
-            showPresetStatus("プリセット" + slot + "は空です");
+            showPresetStatus("P" + slot + " は空です");
             return;
         }
         Map<String, CarpetRule<?>> byName = new HashMap<>();
@@ -463,23 +463,22 @@ public class CarpetGuiScreen extends Screen {
             byName.put(r.name(), r);
         }
         int applied = 0;
-        for (Map.Entry<String, String> entry : saved.entrySet()) {
+        for (var entry : saved.entrySet()) {
             CarpetRule<?> rule = byName.get(entry.getKey());
             if (rule != null) {
                 String currentSaved = RuleHelper.toRuleString(rule.value());
-                if (entry.getValue().equals(currentSaved)) {
-                    pendingChanges.remove(rule.name());
-                } else {
+                if (!entry.getValue().equals(currentSaved)) {
                     pendingChanges.put(rule.name(), entry.getValue());
                 }
                 applied++;
             }
         }
+        applyChanges();
         if (selectedRule != null) {
             configureControlsForRule(selectedRule);
             syncValueEditField();
         }
-        showPresetStatus("プリセット" + slot + "を適用 (" + applied + "件)");
+        showPresetStatus("P" + slot + " 適用 (" + applied + "件)");
     }
 
     private void showPresetStatus(String msg) {
@@ -1287,7 +1286,8 @@ public class CarpetGuiScreen extends Screen {
             drawBtn(context, presetAreaX, presetActionsY, actW, presetActionsH, "保存", ACCENT_GOLD, mouseX, mouseY, false);
             drawBtn(context, applyX, presetActionsY, applyW, presetActionsH, "適用", ACCENT_SKY, mouseX, mouseY, false);
         } else if (System.currentTimeMillis() < presetStatusExpireMs && !presetStatusMsg.isEmpty()) {
-            String clipped = this.textRenderer.trimToWidth(presetStatusMsg, presetAreaW + 8);
+            int maxW = Math.max(20, this.cancelBtnX - this.presetAreaX - 4);
+            String clipped = this.textRenderer.trimToWidth(presetStatusMsg, maxW);
             context.drawTextWithShadow(this.textRenderer, clipped, presetAreaX + 2, presetSlotsY + 3, ACCENT_OK);
         }
     }

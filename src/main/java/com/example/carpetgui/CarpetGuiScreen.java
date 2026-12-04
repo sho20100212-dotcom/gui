@@ -129,7 +129,6 @@ public class CarpetGuiScreen extends Screen {
 
     private int modeBtnX, modeBtnY, modeBtnW, modeBtnH;
     private int cancelBtnX, cancelBtnY, cancelBtnW, cancelBtnH;
-    private int resetBtnX, resetBtnY, resetBtnW, resetBtnH;
     private int saveBtnX, saveBtnY, saveBtnW, saveBtnH;
 
     private static class OptionRect {
@@ -363,31 +362,29 @@ public class CarpetGuiScreen extends Screen {
         });
         this.addDrawableChild(this.searchField);
 
-        int halfWidth = (this.rightPanelWidth - 3) / 2;
+        // 右下に同じ大きさで縦3つ配置（永続的 / キャンセル / 変更を保存）
+        int btnW = Math.min(76, this.rightPanelWidth);
+        int btnH = 14;
+        int btnGap = 3;
+        int btnX = this.rightPanelX + this.rightPanelWidth - btnW;
 
-        // 下部ボタン群をコンパクトに配置
-        this.saveBtnX = this.rightPanelX;
-        this.saveBtnY = this.height - 21;
-        this.saveBtnW = this.rightPanelWidth;
-        this.saveBtnH = 15;
+        this.saveBtnX = btnX;
+        this.saveBtnY = this.height - 6 - btnH;
+        this.saveBtnW = btnW;
+        this.saveBtnH = btnH;
 
-        this.cancelBtnX = this.rightPanelX;
-        this.cancelBtnY = this.height - 39;
-        this.cancelBtnW = halfWidth;
-        this.cancelBtnH = 15;
+        this.cancelBtnX = btnX;
+        this.cancelBtnY = this.saveBtnY - btnGap - btnH;
+        this.cancelBtnW = btnW;
+        this.cancelBtnH = btnH;
 
-        this.resetBtnX = this.rightPanelX + halfWidth + 3;
-        this.resetBtnY = this.height - 39;
-        this.resetBtnW = this.rightPanelWidth - halfWidth - 3;
-        this.resetBtnH = 15;
-
-        this.modeBtnX = this.rightPanelX;
-        this.modeBtnY = this.height - 56;
-        this.modeBtnW = this.rightPanelWidth;
-        this.modeBtnH = 14;
+        this.modeBtnX = btnX;
+        this.modeBtnY = this.cancelBtnY - btnGap - btnH;
+        this.modeBtnW = btnW;
+        this.modeBtnH = btnH;
 
         this.editFieldX = this.rightPanelX;
-        this.editFieldY = this.height - 73;
+        this.editFieldY = this.modeBtnY - 4 - this.editFieldH;
         this.editFieldW = this.rightPanelWidth;
         this.editFieldH = 14;
 
@@ -807,23 +804,19 @@ public class CarpetGuiScreen extends Screen {
         int mw = w - c * 2;
         int mh = h - c * 2;
 
-        // 四隅
         context.drawTexture(RenderLayer::getGuiTextured, tex, x, y, 0, 0, c, c, tc, tc, ts, ts, color);
         context.drawTexture(RenderLayer::getGuiTextured, tex, x + w - c, y, ts - tc, 0, c, c, tc, tc, ts, ts, color);
         context.drawTexture(RenderLayer::getGuiTextured, tex, x, y + h - c, 0, ts - tc, c, c, tc, tc, ts, ts, color);
         context.drawTexture(RenderLayer::getGuiTextured, tex, x + w - c, y + h - c, ts - tc, ts - tc, c, c, tc, tc, ts, ts, color);
 
-        // 上下辺
         if (mw > 0) {
             context.drawTexture(RenderLayer::getGuiTextured, tex, x + c, y, tc, 0, mw, c, tm, tc, ts, ts, color);
             context.drawTexture(RenderLayer::getGuiTextured, tex, x + c, y + h - c, tc, ts - tc, mw, c, tm, tc, ts, ts, color);
         }
-        // 左右辺
         if (mh > 0) {
             context.drawTexture(RenderLayer::getGuiTextured, tex, x, y + c, 0, tc, c, mh, tc, tm, ts, ts, color);
             context.drawTexture(RenderLayer::getGuiTextured, tex, x + w - c, y + c, ts - tc, tc, c, mh, tc, tm, ts, ts, color);
         }
-        // 中央
         if (mw > 0 && mh > 0) {
             context.drawTexture(RenderLayer::getGuiTextured, tex, x + c, y + c, tc, tc, mw, mh, tm, tm, ts, ts, color);
         }
@@ -1029,7 +1022,7 @@ public class CarpetGuiScreen extends Screen {
 
         int topOfBottomControls;
         if (!currentRuleOptions.isEmpty() && selectedRule != null) {
-            topOfBottomControls = this.height - 102;
+            topOfBottomControls = this.modeBtnY - 46;
         } else if (!currentRuleIsBoolean && selectedRule != null) {
             topOfBottomControls = (sliderActive ? (sliderY - 5) : this.editFieldY) - 4;
         } else {
@@ -1085,7 +1078,6 @@ public class CarpetGuiScreen extends Screen {
         int modeTextColor = permanentMode ? ACCENT_GOLD : ACCENT_SKY;
         drawBtn(context, modeBtnX, modeBtnY, modeBtnW, modeBtnH, modeLabel, modeTextColor, mouseX, mouseY, false);
         drawBtn(context, cancelBtnX, cancelBtnY, cancelBtnW, cancelBtnH, "キャンセル", TXT_MAIN, mouseX, mouseY, false);
-        drawBtn(context, resetBtnX, resetBtnY, resetBtnW, resetBtnH, "元に戻す", TXT_MAIN, mouseX, mouseY, false);
         drawBtn(context, saveBtnX, saveBtnY, saveBtnW, saveBtnH, "変更を保存", ACCENT_OK, mouseX, mouseY, true);
     }
 
@@ -1104,7 +1096,7 @@ public class CarpetGuiScreen extends Screen {
 
     private void renderOptionButtons(DrawContext context, int panelX) {
         String activeVal = pendingChanges.getOrDefault(selectedRule.name(), RuleHelper.toRuleString(selectedRule.value()));
-        int labelY = this.height - 98;
+        int labelY = this.modeBtnY - 42;
         context.drawTextWithShadow(this.textRenderer, "選択肢:", panelX + 4, labelY, TXT_SUB);
 
         int btnY = labelY + 10;
@@ -1254,14 +1246,6 @@ public class CarpetGuiScreen extends Screen {
             }
             if (isInside(mouseX, mouseY, cancelBtnX, cancelBtnY, cancelBtnW, cancelBtnH)) {
                 this.close();
-                return true;
-            }
-            if (isInside(mouseX, mouseY, resetBtnX, resetBtnY, resetBtnW, resetBtnH)) {
-                this.pendingChanges.clear();
-                if (selectedRule != null) {
-                    configureControlsForRule(selectedRule);
-                }
-                syncValueEditField();
                 return true;
             }
             if (isInside(mouseX, mouseY, saveBtnX, saveBtnY, saveBtnW, saveBtnH)) {

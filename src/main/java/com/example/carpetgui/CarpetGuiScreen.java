@@ -418,7 +418,7 @@ public class CarpetGuiScreen extends Screen {
             for (int s = 1; s <= 3; s++) {
                 sb.append("  \"").append(s).append("\": {\n");
                 Map<String, String> map = GLOBAL_PRESETS.getOrDefault(s, Collections.emptyMap());
-                List> entries = new ArrayList<>(map.entrySet());
+                var entries = new ArrayList<>(map.entrySet());
                 for (int i = 0; i < entries.size(); i++) {
                     String k = entries.get(i).getKey().replace("\\", "\\\\").replace("\"", "\\\"");
                     String v = entries.get(i).getValue().replace("\\", "\\\\").replace("\"", "\\\"");

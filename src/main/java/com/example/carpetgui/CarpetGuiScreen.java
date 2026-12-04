@@ -120,7 +120,7 @@ public class CarpetGuiScreen extends Screen {
     private int editFieldX = 0;
     private int editFieldY = 0;
     private int editFieldW = 100;
-    private int editFieldH = 18;
+    private int editFieldH = 14;
 
     private int modeBtnX, modeBtnY, modeBtnW, modeBtnH;
     private int cancelBtnX, cancelBtnY, cancelBtnW, cancelBtnH;
@@ -327,38 +327,40 @@ public class CarpetGuiScreen extends Screen {
         });
         this.addDrawableChild(this.searchField);
 
-        int halfWidth = (this.rightPanelWidth - 4) / 2;
-        this.modeBtnX = this.rightPanelX;
-        this.modeBtnY = this.height - 76;
-        this.modeBtnW = this.rightPanelWidth;
-        this.modeBtnH = 18;
+        int halfWidth = (this.rightPanelWidth - 3) / 2;
+
+        // 下部ボタン群をコンパクトに配置
+        this.saveBtnX = this.rightPanelX;
+        this.saveBtnY = this.height - 21;
+        this.saveBtnW = this.rightPanelWidth;
+        this.saveBtnH = 15;
 
         this.cancelBtnX = this.rightPanelX;
-        this.cancelBtnY = this.height - 54;
+        this.cancelBtnY = this.height - 39;
         this.cancelBtnW = halfWidth;
-        this.cancelBtnH = 20;
+        this.cancelBtnH = 15;
 
-        this.resetBtnX = this.rightPanelX + halfWidth + 4;
-        this.resetBtnY = this.height - 54;
-        this.resetBtnW = halfWidth;
-        this.resetBtnH = 20;
+        this.resetBtnX = this.rightPanelX + halfWidth + 3;
+        this.resetBtnY = this.height - 39;
+        this.resetBtnW = this.rightPanelWidth - halfWidth - 3;
+        this.resetBtnH = 15;
 
-        this.saveBtnX = this.rightPanelX;
-        this.saveBtnY = this.height - 30;
-        this.saveBtnW = this.rightPanelWidth;
-        this.saveBtnH = 20;
+        this.modeBtnX = this.rightPanelX;
+        this.modeBtnY = this.height - 56;
+        this.modeBtnW = this.rightPanelWidth;
+        this.modeBtnH = 14;
 
         this.editFieldX = this.rightPanelX;
-        this.editFieldY = this.height - 99;
+        this.editFieldY = this.height - 73;
         this.editFieldW = this.rightPanelWidth;
-        this.editFieldH = 18;
+        this.editFieldH = 14;
 
         this.valueEditField = new TextFieldWidget(
                 this.textRenderer,
-                this.editFieldX + 6,
-                this.editFieldY + 5,
-                this.editFieldW - 12,
-                12,
+                this.editFieldX + 5,
+                this.editFieldY + 3,
+                this.editFieldW - 10,
+                10,
                 Text.literal("値を編集")
         );
         this.valueEditField.setDrawsBackground(false);
@@ -376,7 +378,7 @@ public class CarpetGuiScreen extends Screen {
 
         this.sliderX = this.rightPanelX;
         this.sliderWidth = this.rightPanelWidth;
-        this.sliderY = this.editFieldY - 14;
+        this.sliderY = this.editFieldY - 11;
 
         updateFilteredRules();
     }
@@ -968,11 +970,11 @@ public class CarpetGuiScreen extends Screen {
 
         int topOfBottomControls;
         if (!currentRuleOptions.isEmpty() && selectedRule != null) {
-            topOfBottomControls = this.height - 126;
+            topOfBottomControls = this.height - 102;
         } else if (!currentRuleIsBoolean && selectedRule != null) {
-            topOfBottomControls = (sliderActive ? (sliderY - 6) : this.editFieldY) - 4;
+            topOfBottomControls = (sliderActive ? (sliderY - 5) : this.editFieldY) - 4;
         } else {
-            topOfBottomControls = this.height - 82;
+            topOfBottomControls = this.modeBtnY - 4;
         }
         int panelHeight = Math.max(48, topOfBottomControls - panelY - 4);
 
@@ -1043,18 +1045,18 @@ public class CarpetGuiScreen extends Screen {
 
     private void renderOptionButtons(DrawContext context, int panelX) {
         String activeVal = pendingChanges.getOrDefault(selectedRule.name(), RuleHelper.toRuleString(selectedRule.value()));
-        int labelY = this.height - 122;
+        int labelY = this.height - 98;
         context.drawTextWithShadow(this.textRenderer, "選択肢:", panelX + 4, labelY, TXT_SUB);
 
-        int btnY = labelY + 11;
-        int btnH = 16;
-        int gap = 4;
+        int btnY = labelY + 10;
+        int btnH = 14;
+        int gap = 3;
         int curX = this.rightPanelX;
         int maxRight = this.rightPanelX + this.rightPanelWidth;
 
         for (String opt : currentRuleOptions) {
             int tw = this.textRenderer.getWidth(opt);
-            int bw = Math.min(this.rightPanelWidth, Math.max(36, tw + 10));
+            int bw = Math.min(this.rightPanelWidth, Math.max(34, tw + 10));
             if (curX + bw > maxRight && curX > this.rightPanelX) {
                 curX = this.rightPanelX;
                 btnY += btnH + 3;
@@ -1065,7 +1067,7 @@ public class CarpetGuiScreen extends Screen {
             drawBox(context, curX, btnY, bw, btnH, bg, border);
 
             String label = this.textRenderer.trimToWidth(opt, Math.max(8, bw - 4));
-            context.drawCenteredTextWithShadow(this.textRenderer, label, curX + bw / 2, btnY + 4, TXT_MAIN);
+            context.drawCenteredTextWithShadow(this.textRenderer, label, curX + bw / 2, btnY + 3, TXT_MAIN);
 
             optionRects.add(new OptionRect(opt, curX, btnY, bw, btnH));
             curX += bw + gap;

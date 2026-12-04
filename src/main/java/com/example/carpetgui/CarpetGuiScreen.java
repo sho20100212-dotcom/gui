@@ -44,7 +44,6 @@ public class CarpetGuiScreen extends Screen {
     private static final int SEARCH_INPUT_W = 54;
     private static final int SEARCH_GAP_FROM_ICON = 14;
 
-    // 高解像度トグルスイッチ＆ガラス風角丸パネル用テクスチャ（4倍解像度で自動生成）
     private static final int TOGGLE_DRAW_W = 28;
     private static final int TOGGLE_DRAW_H = 14;
     private static final int TEX_SCALE = 4;
@@ -52,7 +51,6 @@ public class CarpetGuiScreen extends Screen {
     private static final int TOGGLE_TEX_H = TOGGLE_DRAW_H * TEX_SCALE;
     private static final int KNOB_TEX_SIZE = TOGGLE_DRAW_H * TEX_SCALE;
 
-    // 角丸9スライス用テクスチャ（64x64、角24px）
     private static final int ROUND_TEX_SIZE = 64;
     private static final int ROUND_TEX_CORNER = 24;
 
@@ -63,7 +61,6 @@ public class CarpetGuiScreen extends Screen {
     private static final Identifier TEX_GLASS_BORDER = Identifier.of("carpetgui", "dynamic/glass_border");
     private static boolean uiTexturesReady = false;
 
-    // ガラス風カラーパレット
     private static final int BACKDROP_TOP = 0x5206080E;
     private static final int BACKDROP_BOTTOM = 0x8204060A;
     private static final int SURFACE_CARD = 0x6E2A313D;
@@ -87,7 +84,6 @@ public class CarpetGuiScreen extends Screen {
     private static final Set<String> GLOBAL_FAVORITES = new LinkedHashSet<>();
     private static boolean favoritesLoaded = false;
 
-    // グローバルプリセット（スロット1〜3）
     private static final Map<Integer, Map<String, String>> GLOBAL_PRESETS = new LinkedHashMap<>();
     private static boolean presetsLoaded = false;
 
@@ -141,7 +137,6 @@ public class CarpetGuiScreen extends Screen {
     private int cancelBtnX, cancelBtnY, cancelBtnW, cancelBtnH;
     private int saveBtnX, saveBtnY, saveBtnW, saveBtnH;
 
-    // プリセットUI状態＆座標
     private boolean presetMenuOpen = false;
     private int selectedPresetSlot = 1;
     private int presetAreaX, presetAreaW;
@@ -153,10 +148,7 @@ public class CarpetGuiScreen extends Screen {
 
     private static class OptionRect {
         final String option;
-        final int x;
-        final int y;
-        final int w;
-        final int h;
+        final int x, y, w, h;
 
         OptionRect(String option, int x, int y, int w, int h) {
             this.option = option;
@@ -176,7 +168,6 @@ public class CarpetGuiScreen extends Screen {
     private static void ensureUiTextures() {
         if (uiTexturesReady) return;
         uiTexturesReady = true;
-
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc == null || mc.getTextureManager() == null) return;
 
@@ -205,12 +196,10 @@ public class CarpetGuiScreen extends Screen {
             double topGloss = Math.exp(-ny * 5.0) * 0.28;
             double grad = 0.92 - ny * 0.30 + topGloss;
             int lum = (int) Math.round(clamp01(grad) * 255.0);
-
             for (int x = 0; x < size; x++) {
                 double dx = Math.max(0.0, Math.abs(x - half) - bx);
                 double dy = Math.max(0.0, Math.abs(y - half) - by);
                 double dist = Math.sqrt(dx * dx + dy * dy) - r;
-
                 double cov = clamp01(0.5 - dist / 1.5);
                 int a = (int) Math.round(255.0 * cov);
                 img.setColorArgb(x, y, (a << 24) | (lum << 16) | (lum << 8) | lum);
@@ -230,16 +219,13 @@ public class CarpetGuiScreen extends Screen {
         for (int y = 0; y < size; y++) {
             double ny = y / (double) (size - 1);
             double rimStrength = 1.0 - ny * 0.45 + Math.exp(-ny * 7.0) * 0.15;
-
             for (int x = 0; x < size; x++) {
                 double dx = Math.max(0.0, Math.abs(x - half) - bx);
                 double dy = Math.max(0.0, Math.abs(y - half) - by);
                 double dist = Math.sqrt(dx * dx + dy * dy) - r;
-
                 double outerCov = clamp01(0.5 - dist / 1.5);
                 double innerCov = clamp01(0.5 - (dist + strokeW) / 1.5);
                 double cov = clamp01(outerCov - innerCov);
-
                 int a = (int) Math.round(255.0 * cov * clamp01(rimStrength));
                 img.setColorArgb(x, y, (a << 24) | 0x00FFFFFF);
             }
@@ -251,7 +237,6 @@ public class CarpetGuiScreen extends Screen {
         NativeImage img = new NativeImage(w, h, true);
         int baseA = (argb >>> 24) & 0xFF;
         int rgb = argb & 0x00FFFFFF;
-
         double radius = (h - 2.0) / 2.0;
         double cy = (h - 1.0) / 2.0;
         double leftCx = radius + 1.0;
@@ -264,7 +249,6 @@ public class CarpetGuiScreen extends Screen {
                 else if (x > rightCx) dx = x - rightCx;
                 double dy = y - cy;
                 double dist = Math.sqrt(dx * dx + dy * dy) - radius;
-
                 double cov = clamp01(0.5 - dist / 1.5);
                 int a = (int) Math.round(baseA * cov);
                 img.setColorArgb(x, y, (a << 24) | rgb);
@@ -318,8 +302,6 @@ public class CarpetGuiScreen extends Screen {
         return next;
     }
 
-    // --- お気に入り永続化 ---
-
     private static Path getGlobalFavoritesFile() {
         return FabricLoader.getInstance().getConfigDir().resolve("carpetgui-favorites.json");
     }
@@ -334,9 +316,7 @@ public class CarpetGuiScreen extends Screen {
             Matcher m = Pattern.compile("\"([^\"]+)\"").matcher(content);
             while (m.find()) {
                 String ruleName = m.group(1);
-                if (!ruleName.isBlank()) {
-                    GLOBAL_FAVORITES.add(ruleName);
-                }
+                if (!ruleName.isBlank()) GLOBAL_FAVORITES.add(ruleName);
             }
         } catch (IOException ignored) {
         }
@@ -345,9 +325,7 @@ public class CarpetGuiScreen extends Screen {
     private static synchronized void saveFavoritesToDisk() {
         Path file = getGlobalFavoritesFile();
         try {
-            if (file.getParent() != null) {
-                Files.createDirectories(file.getParent());
-            }
+            if (file.getParent() != null) Files.createDirectories(file.getParent());
             List<String> sorted = new ArrayList<>(GLOBAL_FAVORITES);
             Collections.sort(sorted);
             StringBuilder sb = new StringBuilder("[\n");
@@ -370,15 +348,10 @@ public class CarpetGuiScreen extends Screen {
 
     private void toggleRuleFavorite(String ruleName) {
         ensureFavoritesLoaded();
-        if (GLOBAL_FAVORITES.contains(ruleName)) {
-            GLOBAL_FAVORITES.remove(ruleName);
-        } else {
-            GLOBAL_FAVORITES.add(ruleName);
-        }
+        if (GLOBAL_FAVORITES.contains(ruleName)) GLOBAL_FAVORITES.remove(ruleName);
+        else GLOBAL_FAVORITES.add(ruleName);
         saveFavoritesToDisk();
     }
-
-    // --- プリセット永続化（スロット1〜3） ---
 
     private static Path getGlobalPresetsFile() {
         return FabricLoader.getInstance().getConfigDir().resolve("carpetgui-presets.json");
@@ -387,9 +360,7 @@ public class CarpetGuiScreen extends Screen {
     private static synchronized void ensurePresetsLoaded() {
         if (presetsLoaded) return;
         presetsLoaded = true;
-        for (int s = 1; s <= 3; s++) {
-            GLOBAL_PRESETS.put(s, new LinkedHashMap<>());
-        }
+        for (int s = 1; s <= 3; s++) GLOBAL_PRESETS.put(s, new LinkedHashMap<>());
         Path file = getGlobalPresetsFile();
         if (!Files.exists(file)) return;
         try {
@@ -403,9 +374,7 @@ public class CarpetGuiScreen extends Screen {
                 else if (line.startsWith("}")) currentSlot = -1;
                 else if (currentSlot >= 1 && currentSlot <= 3) {
                     Matcher m = Pattern.compile("\"([^\"]+)\"\\s*:\\s*\"([^\"]*)\"").matcher(line);
-                    if (m.find()) {
-                        GLOBAL_PRESETS.get(currentSlot).put(m.group(1), m.group(2));
-                    }
+                    if (m.find()) GLOBAL_PRESETS.get(currentSlot).put(m.group(1), m.group(2));
                 }
             }
         } catch (IOException ignored) {
@@ -415,9 +384,7 @@ public class CarpetGuiScreen extends Screen {
     private static synchronized void savePresetsToDisk() {
         Path file = getGlobalPresetsFile();
         try {
-            if (file.getParent() != null) {
-                Files.createDirectories(file.getParent());
-            }
+            if (file.getParent() != null) Files.createDirectories(file.getParent());
             StringBuilder sb = new StringBuilder("{\n");
             for (int s = 1; s <= 3; s++) {
                 sb.append("  \"").append(s).append("\": {\n");
@@ -446,9 +413,7 @@ public class CarpetGuiScreen extends Screen {
         for (CarpetRule<?> rule : allRules) {
             String effective = pendingChanges.getOrDefault(rule.name(), RuleHelper.toRuleString(rule.value()));
             String defVal = RuleHelper.toRuleString(rule.defaultValue());
-            if (!effective.equals(defVal)) {
-                snapshot.put(rule.name(), effective);
-            }
+            if (!effective.equals(defVal)) snapshot.put(rule.name(), effective);
         }
         GLOBAL_PRESETS.put(slot, snapshot);
         savePresetsToDisk();
@@ -463,9 +428,7 @@ public class CarpetGuiScreen extends Screen {
             return;
         }
         Map<String, CarpetRule<?>> byName = new HashMap<>();
-        for (CarpetRule<?> r : allRules) {
-            byName.put(r.name(), r);
-        }
+        for (CarpetRule<?> r : allRules) byName.put(r.name(), r);
         int applied = 0;
         for (var entry : saved.entrySet()) {
             CarpetRule<?> rule = byName.get(entry.getKey());
@@ -482,9 +445,7 @@ public class CarpetGuiScreen extends Screen {
             configureControlsForRule(selectedRule);
             syncValueEditField();
         }
-        if (TAB_MODIFIED.equals(selectedTab)) {
-            updateFilteredRules();
-        }
+        if (TAB_MODIFIED.equals(selectedTab)) updateFilteredRules();
         showPresetStatus("P" + slot + " 適用 (" + applied + "件)");
     }
 
@@ -494,12 +455,8 @@ public class CarpetGuiScreen extends Screen {
     }
 
     private void clearTextFieldFocus() {
-        if (this.searchField != null) {
-            this.searchField.setFocused(false);
-        }
-        if (this.valueEditField != null) {
-            this.valueEditField.setFocused(false);
-        }
+        if (this.searchField != null) this.searchField.setFocused(false);
+        if (this.valueEditField != null) this.valueEditField.setFocused(false);
         this.setFocused(null);
     }
 
@@ -524,14 +481,7 @@ public class CarpetGuiScreen extends Screen {
         this.rightPanelWidth = Math.max(80, this.width - this.rightPanelX - 10);
 
         int searchInputX = getSearchInputX();
-        this.searchField = new TextFieldWidget(
-                this.textRenderer,
-                searchInputX,
-                7,
-                SEARCH_INPUT_W,
-                12,
-                Text.literal("")
-        );
+        this.searchField = new TextFieldWidget(this.textRenderer, searchInputX, 7, SEARCH_INPUT_W, 12, Text.literal(""));
         this.searchField.setDrawsBackground(false);
         this.searchField.setMaxLength(16);
         this.searchField.setChangedListener(text -> {
@@ -540,7 +490,6 @@ public class CarpetGuiScreen extends Screen {
         });
         this.addDrawableChild(this.searchField);
 
-        // 右下に同じ大きさで縦3つ配置（永続的 / キャンセル / 変更を保存）
         int btnW = Math.min(76, this.rightPanelWidth);
         int btnH = 14;
         int btnGap = 3;
@@ -561,7 +510,6 @@ public class CarpetGuiScreen extends Screen {
         this.modeBtnW = btnW;
         this.modeBtnH = btnH;
 
-        // 左側の空きスペースにプリセットエリアを配置
         this.presetAreaX = this.rightPanelX;
         this.presetAreaW = Math.max(48, Math.min(82, btnX - this.rightPanelX - 6));
         this.presetToggleY = this.modeBtnY;
@@ -588,11 +536,8 @@ public class CarpetGuiScreen extends Screen {
         this.valueEditField.setChangedListener(newText -> {
             if (!updatingValueField && selectedRule != null && !currentRuleIsBoolean) {
                 String currentSaved = RuleHelper.toRuleString(selectedRule.value());
-                if (newText.equals(currentSaved)) {
-                    pendingChanges.remove(selectedRule.name());
-                } else {
-                    pendingChanges.put(selectedRule.name(), newText);
-                }
+                if (newText.equals(currentSaved)) pendingChanges.remove(selectedRule.name());
+                else pendingChanges.put(selectedRule.name(), newText);
             }
         });
         this.addDrawableChild(this.valueEditField);
@@ -616,20 +561,16 @@ public class CarpetGuiScreen extends Screen {
         tabs.add(TAB_CCA);
 
         Set<String> seenRuleNames = new HashSet<>();
-
         if (CarpetServer.settingsManager != null) {
             for (CarpetRule<?> rule : CarpetServer.settingsManager.getCarpetRules()) {
                 if (seenRuleNames.add(rule.name())) {
                     allRules.add(rule);
                     String source = classifyByCategoryOrName(rule, false);
-                    if (TAB_CCA.equals(source)) {
-                        ccaRules.add(rule);
-                    }
+                    if (TAB_CCA.equals(source)) ccaRules.add(rule);
                     ruleSources.put(rule, source);
                 }
             }
         }
-
         for (SettingsManager ccaMgr : findCrystalSettingsManagers()) {
             for (CarpetRule<?> rule : ccaMgr.getCarpetRules()) {
                 if (seenRuleNames.add(rule.name())) {
@@ -639,27 +580,21 @@ public class CarpetGuiScreen extends Screen {
                 }
             }
         }
-
         for (CarpetRule<?> rule : allRules) {
             String source = ruleSources.getOrDefault(rule, "Carpet");
-            if (!tabs.contains(source)) {
-                tabs.add(source);
-            }
+            if (!tabs.contains(source)) tabs.add(source);
         }
     }
 
     private List<SettingsManager> findCrystalSettingsManagers() {
         List<SettingsManager> found = new ArrayList<>();
         Set<String> candidateClasses = new LinkedHashSet<>();
-
         try {
             for (ModContainer mod : FabricLoader.getInstance().getAllMods()) {
                 String id = mod.getMetadata().getId().toLowerCase(Locale.ROOT);
                 String name = mod.getMetadata().getName().toLowerCase(Locale.ROOT);
                 if (id.contains("cca") || id.contains("crystal") || name.contains("crystal")) {
-                    for (Path rootPath : mod.getRootPaths()) {
-                        collectClassNamesFromPath(rootPath, candidateClasses);
-                    }
+                    for (Path rootPath : mod.getRootPaths()) collectClassNamesFromPath(rootPath, candidateClasses);
                     Path modsDir = FabricLoader.getInstance().getGameDir().resolve("mods");
                     if (Files.isDirectory(modsDir)) {
                         try (var stream = Files.list(modsDir)) {
@@ -676,7 +611,6 @@ public class CarpetGuiScreen extends Screen {
             }
         } catch (Throwable ignored) {
         }
-
         for (String className : candidateClasses) {
             try {
                 Class<?> clazz = Class.forName(className, false, CarpetGuiScreen.class.getClassLoader());
@@ -721,9 +655,7 @@ public class CarpetGuiScreen extends Screen {
                 try {
                     field.setAccessible(true);
                     Object val = field.get(null);
-                    if (val instanceof SettingsManager sm && !found.contains(sm)) {
-                        found.add(sm);
-                    }
+                    if (val instanceof SettingsManager sm && !found.contains(sm)) found.add(sm);
                 } catch (Throwable ignored) {
                 }
             }
@@ -734,9 +666,7 @@ public class CarpetGuiScreen extends Screen {
                 try {
                     method.setAccessible(true);
                     Object val = method.invoke(null);
-                    if (val instanceof SettingsManager sm && !found.contains(sm)) {
-                        found.add(sm);
-                    }
+                    if (val instanceof SettingsManager sm && !found.contains(sm)) found.add(sm);
                 } catch (Throwable ignored) {
                 }
             }
@@ -744,17 +674,13 @@ public class CarpetGuiScreen extends Screen {
     }
 
     private String classifyByCategoryOrName(CarpetRule<?> rule, boolean fromCcaManager) {
-        if (fromCcaManager) {
-            return TAB_CCA;
-        }
+        if (fromCcaManager) return TAB_CCA;
         Collection<String> categories = rule.categories();
         if (categories != null) {
             for (String cat : categories) {
                 if (cat == null) continue;
                 String lower = cat.toLowerCase(Locale.ROOT);
-                if (lower.contains("cca") || lower.contains("crystal")) {
-                    return TAB_CCA;
-                }
+                if (lower.contains("cca") || lower.contains("crystal")) return TAB_CCA;
                 if (lower.contains("extras")) return "Carpet Extra";
                 if (lower.contains("tis")) return "TIS Addition";
                 if (lower.contains("igny")) return "IGNY Addition";
@@ -762,9 +688,7 @@ public class CarpetGuiScreen extends Screen {
             }
         }
         String ruleLower = rule.name().toLowerCase(Locale.ROOT);
-        if (ruleLower.startsWith("cca") || ruleLower.contains("crystal")) {
-            return TAB_CCA;
-        }
+        if (ruleLower.startsWith("cca") || ruleLower.contains("crystal")) return TAB_CCA;
         return "Carpet";
     }
 
@@ -775,9 +699,7 @@ public class CarpetGuiScreen extends Screen {
     private String getLocalizedDescription(CarpetRule<?> rule) {
         String name = rule.name();
         String translated = CarpetGuiTranslations.getDescription(name);
-        if (translated != null && !translated.isEmpty()) {
-            return translated;
-        }
+        if (translated != null && !translated.isEmpty()) return translated;
         String[] candidateKeys = new String[]{
                 "carpet.rule." + name + ".desc",
                 "carpettisaddition.rule." + name + ".desc",
@@ -786,9 +708,7 @@ public class CarpetGuiScreen extends Screen {
                 "igny.rule." + name + ".desc"
         };
         for (String key : candidateKeys) {
-            if (I18n.hasTranslation(key)) {
-                return I18n.translate(key);
-            }
+            if (I18n.hasTranslation(key)) return I18n.translate(key);
         }
         return CarpetGuiTranslations.getRuleName(name);
     }
@@ -796,9 +716,7 @@ public class CarpetGuiScreen extends Screen {
     private String extractJapaneseNameOnly(String rawRuleName) {
         String full = CarpetGuiTranslations.getRuleName(rawRuleName);
         int idx = full.lastIndexOf(" (");
-        if (idx > 0 && full.endsWith(")")) {
-            return full.substring(0, idx);
-        }
+        if (idx > 0 && full.endsWith(")")) return full.substring(0, idx);
         return full;
     }
 
@@ -807,17 +725,13 @@ public class CarpetGuiScreen extends Screen {
 
         this.filteredRules = allRules.stream()
                 .filter(rule -> {
-                    if (TAB_FAVORITES.equals(selectedTab)) {
-                        return isRuleFavorite(rule.name());
-                    }
+                    if (TAB_FAVORITES.equals(selectedTab)) return isRuleFavorite(rule.name());
                     if (TAB_MODIFIED.equals(selectedTab)) {
                         String effective = pendingChanges.getOrDefault(rule.name(), RuleHelper.toRuleString(rule.value()));
                         String defVal = RuleHelper.toRuleString(rule.defaultValue());
                         return !effective.equals(defVal);
                     }
-                    if (TAB_ALL.equals(selectedTab)) {
-                        return true;
-                    }
+                    if (TAB_ALL.equals(selectedTab)) return true;
                     return detectModSource(rule).equals(selectedTab);
                 })
                 .filter(rule -> {
@@ -832,9 +746,7 @@ public class CarpetGuiScreen extends Screen {
                 .collect(Collectors.toList());
 
         int maxScroll = getMaxScrollOffset();
-        if (this.scrollOffset > maxScroll) {
-            this.scrollOffset = maxScroll;
-        }
+        if (this.scrollOffset > maxScroll) this.scrollOffset = maxScroll;
 
         if (!filteredRules.isEmpty()) {
             if (selectedRule == null || !filteredRules.contains(selectedRule)) {
@@ -878,12 +790,8 @@ public class CarpetGuiScreen extends Screen {
         if (defStr != null && !defStr.isBlank()) opts.add(defStr.trim());
         if (rawVal != null && !rawVal.isBlank()) opts.add(rawVal.trim());
 
-        if (opts.size() <= 2 && opts.containsAll(Arrays.asList("true", "false"))) {
-            return Collections.emptyList();
-        }
-        if (opts.size() <= 1) {
-            return Collections.emptyList();
-        }
+        if (opts.size() <= 2 && opts.containsAll(Arrays.asList("true", "false"))) return Collections.emptyList();
+        if (opts.size() <= 1) return Collections.emptyList();
         return new ArrayList<>(opts);
     }
 
@@ -899,7 +807,6 @@ public class CarpetGuiScreen extends Screen {
             this.currentRuleIsBoolean = true;
             return;
         }
-
         List<String> opts = extractOptionsForRule(rule, rawVal);
         if (!opts.isEmpty()) {
             this.currentRuleOptions = opts;
@@ -909,7 +816,6 @@ public class CarpetGuiScreen extends Screen {
         try {
             double parsed = Double.parseDouble(rawVal.trim());
             if (!Double.isFinite(parsed)) return;
-
             this.sliderActive = true;
             this.sliderIsFloat = rawVal.contains(".") || rule.value() instanceof Float || rule.value() instanceof Double;
 
@@ -953,9 +859,7 @@ public class CarpetGuiScreen extends Screen {
     private void applyChanges() {
         if (this.client == null || this.client.player == null) return;
         Map<String, CarpetRule<?>> byName = new HashMap<>();
-        for (CarpetRule<?> r : allRules) {
-            byName.put(r.name(), r);
-        }
+        for (CarpetRule<?> r : allRules) byName.put(r.name(), r);
 
         for (var entry : pendingChanges.entrySet()) {
             String ruleName = entry.getKey();
@@ -1041,15 +945,11 @@ public class CarpetGuiScreen extends Screen {
 
     private void renderTabsAndIcons(DrawContext context, int mouseX, int mouseY) {
         boolean favSelected = TAB_FAVORITES.equals(selectedTab);
-        String favIcon = favSelected ? "★" : "☆";
-        int favColor = favSelected ? ACCENT_GOLD : TXT_MAIN;
-        context.drawCenteredTextWithShadow(this.textRenderer, favIcon, 10, 7, favColor);
+        context.drawCenteredTextWithShadow(this.textRenderer, favSelected ? "★" : "☆", 10, 7, favSelected ? ACCENT_GOLD : TXT_MAIN);
 
         List<String> normalTabs = new ArrayList<>();
         for (String t : tabs) {
-            if (!TAB_FAVORITES.equals(t)) {
-                normalTabs.add(t);
-            }
+            if (!TAB_FAVORITES.equals(t)) normalTabs.add(t);
         }
 
         int count = Math.max(1, normalTabs.size());
@@ -1063,9 +963,9 @@ public class CarpetGuiScreen extends Screen {
             int w = (i == normalTabs.size() - 1) ? (startX + areaWidth - x) : (tabWidth - 2);
             boolean isSelected = tabName.equals(selectedTab);
 
-            int bg = isSelected ? SURFACE_CARD_ACTIVE : SURFACE_PANEL;
-            int border = isSelected ? BORDER_ACTIVE : BORDER_CARD;
-            drawGlassBox(context, x, 2, w, TOP_BAR_HEIGHT - 4, 6, bg, border);
+            drawGlassBox(context, x, 2, w, TOP_BAR_HEIGHT - 4, 6,
+                    isSelected ? SURFACE_CARD_ACTIVE : SURFACE_PANEL,
+                    isSelected ? BORDER_ACTIVE : BORDER_CARD);
 
             int textColor = isSelected ? TXT_MAIN : TXT_SUB;
             int rawTextWidth = this.textRenderer.getWidth(tabName);
@@ -1096,32 +996,16 @@ public class CarpetGuiScreen extends Screen {
     private void drawToggleSwitch(DrawContext context, String ruleKey, int rightX, int centerY, boolean isOn) {
         ensureUiTextures();
         float t = stepKnob(ruleKey, isOn ? 1.0f : 0.0f);
-
         int x = rightX - TOGGLE_DRAW_W;
         int y = centerY - TOGGLE_DRAW_H / 2;
 
-        Identifier trackTex = isOn ? TEX_TRACK_ON : TEX_TRACK_OFF;
-        context.drawTexture(
-                RenderLayer::getGuiTextured,
-                trackTex,
-                x, y,
-                0.0f, 0.0f,
-                TOGGLE_DRAW_W, TOGGLE_DRAW_H,
-                TOGGLE_TEX_W, TOGGLE_TEX_H,
-                TOGGLE_TEX_W, TOGGLE_TEX_H
-        );
+        context.drawTexture(RenderLayer::getGuiTextured, isOn ? TEX_TRACK_ON : TEX_TRACK_OFF,
+                x, y, 0.0f, 0.0f, TOGGLE_DRAW_W, TOGGLE_DRAW_H, TOGGLE_TEX_W, TOGGLE_TEX_H, TOGGLE_TEX_W, TOGGLE_TEX_H);
 
         int travel = TOGGLE_DRAW_W - TOGGLE_DRAW_H;
         int knobX = Math.round(x + travel * t);
-        context.drawTexture(
-                RenderLayer::getGuiTextured,
-                TEX_KNOB,
-                knobX, y,
-                0.0f, 0.0f,
-                TOGGLE_DRAW_H, TOGGLE_DRAW_H,
-                KNOB_TEX_SIZE, KNOB_TEX_SIZE,
-                KNOB_TEX_SIZE, KNOB_TEX_SIZE
-        );
+        context.drawTexture(RenderLayer::getGuiTextured, TEX_KNOB,
+                knobX, y, 0.0f, 0.0f, TOGGLE_DRAW_H, TOGGLE_DRAW_H, KNOB_TEX_SIZE, KNOB_TEX_SIZE, KNOB_TEX_SIZE, KNOB_TEX_SIZE);
     }
 
     private void renderRuleList(DrawContext context, int mouseX, int mouseY) {
@@ -1133,14 +1017,9 @@ public class CarpetGuiScreen extends Screen {
         context.enableScissor(0, listTop, listWidth, listBottom);
 
         if (filteredRules.isEmpty()) {
-            String emptyMsg;
-            if (TAB_FAVORITES.equals(selectedTab)) {
-                emptyMsg = "お気に入り登録されたルールはありません（左端の ☆ で追加）";
-            } else if (TAB_MODIFIED.equals(selectedTab)) {
-                emptyMsg = "変更されたルールはありません";
-            } else {
-                emptyMsg = "該当するルールが見つかりません";
-            }
+            String emptyMsg = TAB_FAVORITES.equals(selectedTab)
+                    ? "お気に入り登録されたルールはありません（左端の ☆ で追加）"
+                    : (TAB_MODIFIED.equals(selectedTab) ? "変更されたルールはありません" : "該当するルールが見つかりません");
             context.drawCenteredTextWithShadow(this.textRenderer, emptyMsg, cardRight / 2, listTop + 30, TXT_DIM);
         }
 
@@ -1156,17 +1035,10 @@ public class CarpetGuiScreen extends Screen {
 
             int bg = isSelected ? SURFACE_CARD_ACTIVE : (isHovered ? SURFACE_CARD_HOVER : SURFACE_CARD);
             int border = isSelected ? BORDER_ACTIVE : (isModified ? BORDER_MODIFIED : (isHovered ? BORDER_HOVER : BORDER_CARD));
-
             drawGlassBox(context, 4, y, cardRight - 4, boxH, 8, bg, border);
 
             boolean fav = isRuleFavorite(rule.name());
-            context.drawTextWithShadow(
-                    this.textRenderer,
-                    fav ? "★" : "☆",
-                    9,
-                    y + (boxH - 8) / 2,
-                    fav ? ACCENT_GOLD : TXT_DIM
-            );
+            context.drawTextWithShadow(this.textRenderer, fav ? "★" : "☆", 9, y + (boxH - 8) / 2, fav ? ACCENT_GOLD : TXT_DIM);
 
             int resetSepX = cardRight - 19;
             String currentVal = pendingChanges.getOrDefault(rule.name(), RuleHelper.toRuleString(rule.value()));
@@ -1193,15 +1065,11 @@ public class CarpetGuiScreen extends Screen {
             String enName = rule.name();
 
             String clippedJp = this.textRenderer.trimToWidth(jpName, availW);
-            if (!clippedJp.equals(jpName) && clippedJp.length() > 2) {
-                clippedJp = clippedJp.substring(0, clippedJp.length() - 1) + "…";
-            }
+            if (!clippedJp.equals(jpName) && clippedJp.length() > 2) clippedJp = clippedJp.substring(0, clippedJp.length() - 1) + "…";
             context.drawTextWithShadow(this.textRenderer, clippedJp, nameStartX, y + 4, TXT_MAIN);
 
             String clippedEn = this.textRenderer.trimToWidth(enName, availW);
-            if (!clippedEn.equals(enName) && clippedEn.length() > 2) {
-                clippedEn = clippedEn.substring(0, clippedEn.length() - 1) + "…";
-            }
+            if (!clippedEn.equals(enName) && clippedEn.length() > 2) clippedEn = clippedEn.substring(0, clippedEn.length() - 1) + "…";
             context.drawTextWithShadow(this.textRenderer, clippedEn, nameStartX, y + 15, TXT_SUB);
 
             if (isOn || isOff) {
@@ -1214,18 +1082,11 @@ public class CarpetGuiScreen extends Screen {
             boolean isDefault = currentVal.equals(RuleHelper.toRuleString(rule.defaultValue()));
             boolean resetHover = isHovered && mouseX >= resetSepX;
             int resetColor = resetHover ? TXT_MAIN : (isDefault ? TXT_DIM : TXT_SUB);
-            context.drawCenteredTextWithShadow(
-                    this.textRenderer,
-                    "↻",
-                    resetSepX + 10,
-                    y + (boxH - 8) / 2,
-                    resetColor
-            );
+            context.drawCenteredTextWithShadow(this.textRenderer, "↻", resetSepX + 10, y + (boxH - 8) / 2, resetColor);
         }
 
         context.disableScissor();
 
-        // スリムなスクロールバー
         int contentH = filteredRules.size() * ROW_HEIGHT;
         int viewH = listBottom - listTop;
         if (contentH > viewH && viewH > 20) {
@@ -1245,11 +1106,8 @@ public class CarpetGuiScreen extends Screen {
     }
 
     private Text formatRuleValue(String rawValue) {
-        if ("true".equalsIgnoreCase(rawValue)) {
-            return Text.literal("オン").formatted(Formatting.GREEN);
-        } else if ("false".equalsIgnoreCase(rawValue)) {
-            return Text.literal("オフ").formatted(Formatting.RED);
-        }
+        if ("true".equalsIgnoreCase(rawValue)) return Text.literal("オン").formatted(Formatting.GREEN);
+        if ("false".equalsIgnoreCase(rawValue)) return Text.literal("オフ").formatted(Formatting.RED);
         String trimmed = rawValue.length() > 12 ? rawValue.substring(0, 11) + "…" : rawValue;
         return Text.literal(trimmed).formatted(Formatting.WHITE);
     }
@@ -1277,9 +1135,7 @@ public class CarpetGuiScreen extends Screen {
             int curY = panelY + 8;
             String titleStr = CarpetGuiTranslations.getRuleName(selectedRule.name());
             List<OrderedText> titleLines = this.textRenderer.wrapLines(
-                    Text.literal(titleStr).formatted(Formatting.BOLD),
-                    panelWidth - 16
-            );
+                    Text.literal(titleStr).formatted(Formatting.BOLD), panelWidth - 16);
             for (OrderedText tLine : titleLines) {
                 if (curY + 11 > panelY + panelHeight - 6) break;
                 context.drawTextWithShadow(this.textRenderer, tLine, panelX + 8, curY, TXT_MAIN);
@@ -1289,14 +1145,12 @@ public class CarpetGuiScreen extends Screen {
             curY += 2;
             if (curY + 11 <= panelY + panelHeight - 6) {
                 String modTag = "[" + detectModSource(selectedRule) + "]  デフォルト: " + RuleHelper.toRuleString(selectedRule.defaultValue());
-                String clippedTag = this.textRenderer.trimToWidth(modTag, panelWidth - 16);
-                context.drawTextWithShadow(this.textRenderer, clippedTag, panelX + 8, curY, ACCENT_SKY);
+                context.drawTextWithShadow(this.textRenderer, this.textRenderer.trimToWidth(modTag, panelWidth - 16), panelX + 8, curY, ACCENT_SKY);
                 curY += 14;
             }
 
             String desc = getLocalizedDescription(selectedRule);
-            List<OrderedText> lines = this.textRenderer.wrapLines(Text.literal(desc), panelWidth - 16);
-            for (OrderedText line : lines) {
+            for (OrderedText line : this.textRenderer.wrapLines(Text.literal(desc), panelWidth - 16)) {
                 if (curY + 11 > panelY + panelHeight - 6) break;
                 context.drawTextWithShadow(this.textRenderer, line, panelX + 8, curY, TXT_SUB);
                 curY += 11;
@@ -1306,29 +1160,23 @@ public class CarpetGuiScreen extends Screen {
         if (!currentRuleOptions.isEmpty() && selectedRule != null) {
             renderOptionButtons(context, panelX);
         } else {
-            if (sliderActive && selectedRule != null) {
-                renderSleekSlider(context, mouseX, mouseY);
-            }
+            if (sliderActive && selectedRule != null) renderSleekSlider(context, mouseX, mouseY);
             if (!currentRuleIsBoolean && selectedRule != null) {
                 boolean focused = valueEditField != null && valueEditField.isFocused();
                 drawGlassBox(context, editFieldX, editFieldY, editFieldW, editFieldH, 6, SURFACE_CTRL, focused ? BORDER_ACTIVE : BORDER_CARD);
             }
         }
 
-        // 左側の空きスペースにプリセットUIを描画
         renderPresetControls(context, mouseX, mouseY);
 
-        // 右下の3ボタン
         String modeLabel = permanentMode ? "永続的" : "一時";
-        int modeTextColor = permanentMode ? ACCENT_GOLD : ACCENT_SKY;
-        drawBtn(context, modeBtnX, modeBtnY, modeBtnW, modeBtnH, modeLabel, modeTextColor, mouseX, mouseY, false);
+        drawBtn(context, modeBtnX, modeBtnY, modeBtnW, modeBtnH, modeLabel, permanentMode ? ACCENT_GOLD : ACCENT_SKY, mouseX, mouseY, false);
         drawBtn(context, cancelBtnX, cancelBtnY, cancelBtnW, cancelBtnH, "キャンセル", TXT_MAIN, mouseX, mouseY, false);
         drawBtn(context, saveBtnX, saveBtnY, saveBtnW, saveBtnH, "変更を保存", ACCENT_OK, mouseX, mouseY, true);
     }
 
     private void renderPresetControls(DrawContext context, int mouseX, int mouseY) {
-        String toggleLabel = presetMenuOpen ? "プリセット ▴" : "プリセット ▾";
-        drawBtn(context, presetAreaX, presetToggleY, presetAreaW, presetToggleH, toggleLabel, TXT_MAIN, mouseX, mouseY, false);
+        drawBtn(context, presetAreaX, presetToggleY, presetAreaW, presetToggleH, presetMenuOpen ? "プリセット ▴" : "プリセット ▾", TXT_MAIN, mouseX, mouseY, false);
 
         if (presetMenuOpen) {
             int gap = 2;
@@ -1354,8 +1202,7 @@ public class CarpetGuiScreen extends Screen {
             drawBtn(context, applyX, presetActionsY, applyW, presetActionsH, "適用", ACCENT_SKY, mouseX, mouseY, false);
         } else if (System.currentTimeMillis() < presetStatusExpireMs && !presetStatusMsg.isEmpty()) {
             int maxW = Math.max(20, this.cancelBtnX - this.presetAreaX - 4);
-            String clipped = this.textRenderer.trimToWidth(presetStatusMsg, maxW);
-            context.drawTextWithShadow(this.textRenderer, clipped, presetAreaX + 2, presetSlotsY + 3, ACCENT_OK);
+            context.drawTextWithShadow(this.textRenderer, this.textRenderer.trimToWidth(presetStatusMsg, maxW), presetAreaX + 2, presetSlotsY + 3, ACCENT_OK);
         }
     }
 
@@ -1364,8 +1211,7 @@ public class CarpetGuiScreen extends Screen {
         int bg = accent ? (hovered ? 0xB82EA043 : 0x90238636) : (hovered ? SURFACE_CARD_HOVER : SURFACE_CTRL);
         int border = accent ? ACCENT_OK : (hovered ? BORDER_HOVER : BORDER_CARD);
         drawGlassBox(context, x, y, w, h, 7, bg, border);
-        int textY = y + (h - 8) / 2;
-        context.drawCenteredTextWithShadow(this.textRenderer, label, x + w / 2, textY, textColor);
+        context.drawCenteredTextWithShadow(this.textRenderer, label, x + w / 2, y + (h - 8) / 2, textColor);
     }
 
     private boolean isInside(double mx, double my, int x, int y, int w, int h) {
@@ -1391,13 +1237,8 @@ public class CarpetGuiScreen extends Screen {
                 btnY += btnH + 3;
             }
             boolean isCurrent = opt.equalsIgnoreCase(activeVal);
-            int bg = isCurrent ? 0x983B7A57 : SURFACE_CTRL;
-            int border = isCurrent ? ACCENT_OK : BORDER_CARD;
-            drawGlassBox(context, curX, btnY, bw, btnH, 6, bg, border);
-
-            String label = this.textRenderer.trimToWidth(opt, Math.max(8, bw - 4));
-            context.drawCenteredTextWithShadow(this.textRenderer, label, curX + bw / 2, btnY + 3, TXT_MAIN);
-
+            drawGlassBox(context, curX, btnY, bw, btnH, 6, isCurrent ? 0x983B7A57 : SURFACE_CTRL, isCurrent ? ACCENT_OK : BORDER_CARD);
+            context.drawCenteredTextWithShadow(this.textRenderer, this.textRenderer.trimToWidth(opt, Math.max(8, bw - 4)), curX + bw / 2, btnY + 3, TXT_MAIN);
             optionRects.add(new OptionRect(opt, curX, btnY, bw, btnH));
             curX += bw + gap;
         }
@@ -1410,7 +1251,6 @@ public class CarpetGuiScreen extends Screen {
             val = Double.parseDouble(currentStr.trim());
         } catch (NumberFormatException ignored) {
         }
-
         double ratio = (sliderMax > sliderMin) ? ((val - sliderMin) / (sliderMax - sliderMin)) : 0.0;
         ratio = Math.max(0.0, Math.min(1.0, ratio));
 
@@ -1424,25 +1264,17 @@ public class CarpetGuiScreen extends Screen {
         if (fillW > 0) {
             context.fill(sliderX + 1, sliderY + 1, sliderX + Math.min(sliderWidth - 1, fillW), sliderY + SLIDER_HEIGHT - 1, 0xCC5E81AC);
         }
-
         int markerX = sliderX + (int) Math.round(ratio * Math.max(0, sliderWidth - 3));
         context.fill(markerX, sliderY - 2, markerX + 3, sliderY + SLIDER_HEIGHT + 2, TXT_MAIN);
     }
 
     private void updateValueFromMouseSlider(double mouseX) {
         if (!sliderActive || selectedRule == null) return;
-        double ratio = (mouseX - sliderX) / Math.max(1.0, (double) sliderWidth);
-        ratio = Math.max(0.0, Math.min(1.0, ratio));
-
+        double ratio = Math.max(0.0, Math.min(1.0, (mouseX - sliderX) / Math.max(1.0, (double) sliderWidth)));
         double rawNew = sliderMin + ratio * (sliderMax - sliderMin);
-        String formatted;
-        if (sliderIsFloat) {
-            double rounded = Math.round(rawNew * 100.0) / 100.0;
-            formatted = Double.toString(rounded);
-        } else {
-            formatted = Long.toString(Math.round(rawNew));
-        }
-
+        String formatted = sliderIsFloat
+                ? Double.toString(Math.round(rawNew * 100.0) / 100.0)
+                : Long.toString(Math.round(rawNew));
         setPendingRuleValue(selectedRule, formatted);
     }
 
@@ -1452,16 +1284,10 @@ public class CarpetGuiScreen extends Screen {
         try {
             double currentNum = Double.parseDouble(currentStr.trim());
             if (!Double.isFinite(currentNum)) return;
-
             boolean isFloat = currentStr.contains(".") || selectedRule.value() instanceof Float || selectedRule.value() instanceof Double;
-            String nextStr;
-            if (isFloat) {
-                double nextNum = Math.round((currentNum + direction * 0.1) * 100.0) / 100.0;
-                nextStr = Double.toString(nextNum);
-            } else {
-                long nextNum = Math.round(currentNum) + direction;
-                nextStr = Long.toString(nextNum);
-            }
+            String nextStr = isFloat
+                    ? Double.toString(Math.round((currentNum + direction * 0.1) * 100.0) / 100.0)
+                    : Long.toString(Math.round(currentNum) + direction);
             setPendingRuleValue(selectedRule, nextStr);
         } catch (NumberFormatException ignored) {
         }
@@ -1469,11 +1295,8 @@ public class CarpetGuiScreen extends Screen {
 
     private void setPendingRuleValue(CarpetRule<?> rule, String newVal) {
         String savedVal = RuleHelper.toRuleString(rule.value());
-        if (newVal.equals(savedVal)) {
-            pendingChanges.remove(rule.name());
-        } else {
-            pendingChanges.put(rule.name(), newVal);
-        }
+        if (newVal.equals(savedVal)) pendingChanges.remove(rule.name());
+        else pendingChanges.put(rule.name(), newVal);
         syncValueEditField();
     }
 
@@ -1488,8 +1311,7 @@ public class CarpetGuiScreen extends Screen {
         int trackH = viewH - 4;
         int thumbH = Math.max(18, (int) Math.round((double) trackH * viewH / contentH));
         int scrollableTrack = Math.max(1, trackH - thumbH);
-        double ratio = (mouseY - scrollbarDragOffsetY - trackTop) / scrollableTrack;
-        ratio = Math.max(0.0, Math.min(1.0, ratio));
+        double ratio = Math.max(0.0, Math.min(1.0, (mouseY - scrollbarDragOffsetY - trackTop) / scrollableTrack));
         this.scrollOffset = (int) Math.round(ratio * (contentH - viewH));
     }
 
@@ -1499,9 +1321,7 @@ public class CarpetGuiScreen extends Screen {
             if (kb == null) continue;
             String tk = kb.getTranslationKey().toLowerCase(Locale.ROOT);
             String cat = kb.getCategory().toLowerCase(Locale.ROOT);
-            if ((tk.contains("carpet") || cat.contains("carpet")) && kb.matchesKey(keyCode, scanCode)) {
-                return true;
-            }
+            if ((tk.contains("carpet") || cat.contains("carpet")) && kb.matchesKey(keyCode, scanCode)) return true;
         }
         return false;
     }
@@ -1520,9 +1340,7 @@ public class CarpetGuiScreen extends Screen {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
-            return super.keyPressed(keyCode, scanCode, modifiers);
-        }
+        if (keyCode == GLFW.GLFW_KEY_ESCAPE) return super.keyPressed(keyCode, scanCode, modifiers);
 
         boolean typingInField = (searchField != null && searchField.isFocused())
                 || (valueEditField != null && valueEditField.isFocused());
@@ -1531,21 +1349,17 @@ public class CarpetGuiScreen extends Screen {
             clearTextFieldFocus();
             return true;
         }
-
         if (!typingInField && isOpenKey(keyCode, scanCode)) {
             this.close();
             return true;
         }
-
         if (keyCode == GLFW.GLFW_KEY_LEFT || keyCode == GLFW.GLFW_KEY_RIGHT) {
             if (selectedRule != null && !currentRuleIsBoolean && currentRuleOptions.isEmpty()
                     && (searchField == null || !searchField.isFocused())) {
-                int dir = (keyCode == GLFW.GLFW_KEY_RIGHT) ? 1 : -1;
-                stepNumericValue(dir);
+                stepNumericValue(keyCode == GLFW.GLFW_KEY_RIGHT ? 1 : -1);
                 return true;
             }
         }
-
         if (searchField != null && !searchField.isFocused()
                 && (valueEditField == null || !valueEditField.isFocused())
                 && keyCode != GLFW.GLFW_KEY_UP && keyCode != GLFW.GLFW_KEY_DOWN
@@ -1559,6 +1373,22 @@ public class CarpetGuiScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        // 画面のどこで右クリックしても全削除＆フォーカス解除
+        if (button == 1) {
+            boolean clickedValueBox = valueEditField != null && valueEditField.visible
+                    && isInside(mouseX, mouseY, editFieldX, editFieldY, editFieldW, editFieldH);
+            if (valueEditField != null && (valueEditField.isFocused() || clickedValueBox)) {
+                valueEditField.setText("");
+            }
+            if (searchField != null && !searchField.getText().isEmpty()) {
+                searchField.setText("");
+                this.scrollOffset = 0;
+                updateFilteredRules();
+            }
+            clearTextFieldFocus();
+            return true;
+        }
+
         boolean clickedSearchBox = searchField != null
                 && mouseX >= searchField.getX() - 2 && mouseX <= searchField.getX() + searchField.getWidth() + 2
                 && mouseY >= 0 && mouseY <= TOP_BAR_HEIGHT;
@@ -1571,7 +1401,6 @@ public class CarpetGuiScreen extends Screen {
         }
 
         if (button == 0) {
-            // 検索クリアボタン（×）
             if (searchField != null && !searchField.getText().isEmpty()
                     && mouseY >= 0 && mouseY <= TOP_BAR_HEIGHT
                     && mouseX >= getSearchClearX() - 2 && mouseX < getSearchIconX() - 1) {
@@ -1581,8 +1410,6 @@ public class CarpetGuiScreen extends Screen {
                 updateFilteredRules();
                 return true;
             }
-
-            // プリセット開閉ボタン
             if (isInside(mouseX, mouseY, presetAreaX, presetToggleY, presetAreaW, presetToggleH)) {
                 this.presetMenuOpen = !this.presetMenuOpen;
                 return true;
@@ -1612,7 +1439,6 @@ public class CarpetGuiScreen extends Screen {
                     return true;
                 }
             }
-
             if (isInside(mouseX, mouseY, modeBtnX, modeBtnY, modeBtnW, modeBtnH)) {
                 this.permanentMode = !this.permanentMode;
                 return true;
@@ -1634,26 +1460,20 @@ public class CarpetGuiScreen extends Screen {
             updateFilteredRules();
             return true;
         }
-
-        if (clickedSearchIcon) {
-            if (searchField != null) {
-                if (valueEditField != null) valueEditField.setFocused(false);
-                this.setFocused(searchField);
-                searchField.setFocused(true);
-                return true;
-            }
+        if (clickedSearchIcon && searchField != null) {
+            if (valueEditField != null) valueEditField.setFocused(false);
+            this.setFocused(searchField);
+            searchField.setFocused(true);
+            return true;
         }
-
         if (!currentRuleOptions.isEmpty() && selectedRule != null && button == 0) {
             for (OptionRect rect : optionRects) {
-                if (mouseX >= rect.x && mouseX <= rect.x + rect.w
-                        && mouseY >= rect.y && mouseY <= rect.y + rect.h) {
+                if (isInside(mouseX, mouseY, rect.x, rect.y, rect.w, rect.h)) {
                     setPendingRuleValue(selectedRule, rect.option);
                     return true;
                 }
             }
         }
-
         if (sliderActive && button == 0
                 && mouseX >= sliderX && mouseX <= sliderX + sliderWidth
                 && mouseY >= sliderY - 4 && mouseY <= sliderY + SLIDER_HEIGHT + 4) {
@@ -1667,9 +1487,7 @@ public class CarpetGuiScreen extends Screen {
         if (mouseY >= 0 && mouseY <= TOP_BAR_HEIGHT && mouseX >= startX && mouseX <= startX + areaWidth) {
             List<String> normalTabs = new ArrayList<>();
             for (String t : tabs) {
-                if (!TAB_FAVORITES.equals(t)) {
-                    normalTabs.add(t);
-                }
+                if (!TAB_FAVORITES.equals(t)) normalTabs.add(t);
             }
             int tabWidth = areaWidth / Math.max(1, normalTabs.size());
             int clickedIndex = (int) ((mouseX - startX) / Math.max(1, tabWidth));
@@ -1686,7 +1504,6 @@ public class CarpetGuiScreen extends Screen {
         int listWidth = (int) (this.width * 0.62);
         int cardRight = listWidth - 10;
 
-        // スクロールバーのクリック・ドラッグ開始
         int contentH = filteredRules.size() * ROW_HEIGHT;
         int viewH = listBottom - listTop;
         if (button == 0 && contentH > viewH && mouseX >= listWidth - 9 && mouseX <= listWidth
@@ -1717,26 +1534,18 @@ public class CarpetGuiScreen extends Screen {
 
                 if (mouseX >= 4 && mouseX <= 20) {
                     toggleRuleFavorite(rule.name());
-                    if (TAB_FAVORITES.equals(selectedTab)) {
-                        updateFilteredRules();
-                    }
+                    if (TAB_FAVORITES.equals(selectedTab)) updateFilteredRules();
                     return true;
                 }
-
                 if (mouseX >= resetSepX && mouseX <= cardRight) {
                     String defVal = RuleHelper.toRuleString(rule.defaultValue());
-                    if (defVal.equals(RuleHelper.toRuleString(rule.value()))) {
-                        pendingChanges.remove(rule.name());
-                    } else {
-                        pendingChanges.put(rule.name(), defVal);
-                    }
+                    if (defVal.equals(RuleHelper.toRuleString(rule.value()))) pendingChanges.remove(rule.name());
+                    else pendingChanges.put(rule.name(), defVal);
                     if (this.selectedRule == rule) {
                         configureControlsForRule(rule);
                         syncValueEditField();
                     }
-                    if (TAB_MODIFIED.equals(selectedTab)) {
-                        updateFilteredRules();
-                    }
+                    if (TAB_MODIFIED.equals(selectedTab)) updateFilteredRules();
                     return true;
                 }
 
@@ -1748,7 +1557,6 @@ public class CarpetGuiScreen extends Screen {
                     int toggleLeft = toggleRight - TOGGLE_DRAW_W;
                     int toggleTop = rowY + (boxH - TOGGLE_DRAW_H) / 2;
                     int toggleBottom = toggleTop + TOGGLE_DRAW_H;
-
                     if (mouseX >= toggleLeft - 2 && mouseX <= toggleRight + 2
                             && mouseY >= toggleTop - 2 && mouseY <= toggleBottom + 2) {
                         toggleRuleValue(rule);
@@ -1790,17 +1598,11 @@ public class CarpetGuiScreen extends Screen {
     private void toggleRuleValue(CarpetRule<?> rule) {
         String current = pendingChanges.getOrDefault(rule.name(), RuleHelper.toRuleString(rule.value()));
         String next = null;
-        if ("true".equalsIgnoreCase(current.trim())) {
-            next = "false";
-        } else if ("false".equalsIgnoreCase(current.trim())) {
-            next = "true";
-        }
+        if ("true".equalsIgnoreCase(current.trim())) next = "false";
+        else if ("false".equalsIgnoreCase(current.trim())) next = "true";
         if (next != null) {
-            if (next.equals(RuleHelper.toRuleString(rule.value()))) {
-                pendingChanges.remove(rule.name());
-            } else {
-                pendingChanges.put(rule.name(), next);
-            }
+            if (next.equals(RuleHelper.toRuleString(rule.value()))) pendingChanges.remove(rule.name());
+            else pendingChanges.put(rule.name(), next);
             configureControlsForRule(rule);
             syncValueEditField();
         }

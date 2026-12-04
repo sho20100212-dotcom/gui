@@ -42,7 +42,7 @@ public class CarpetGuiScreen extends Screen {
     private static final int SEARCH_INPUT_W = 56;
     private static final int SEARCH_GAP_FROM_ICON = 6;
 
-    // 高解像度トグルスイッチ＆角丸パネル用テクスチャ（4倍解像度で自動生成）
+    // 高解像度トグルスイッチ＆ガラス風角丸パネル用テクスチャ（4倍解像度で自動生成）
     private static final int TOGGLE_DRAW_W = 28;
     private static final int TOGGLE_DRAW_H = 14;
     private static final int TEX_SCALE = 4;
@@ -50,32 +50,34 @@ public class CarpetGuiScreen extends Screen {
     private static final int TOGGLE_TEX_H = TOGGLE_DRAW_H * TEX_SCALE;
     private static final int KNOB_TEX_SIZE = TOGGLE_DRAW_H * TEX_SCALE;
 
-    // 角丸9スライス用テクスチャ（64x64、角24px＝論理6px相当）
+    // 角丸9スライス用テクスチャ（64x64、角24px）
     private static final int ROUND_TEX_SIZE = 64;
     private static final int ROUND_TEX_CORNER = 24;
 
     private static final Identifier TEX_TRACK_OFF = Identifier.of("carpetgui", "dynamic/toggle_track_off");
     private static final Identifier TEX_TRACK_ON = Identifier.of("carpetgui", "dynamic/toggle_track_on");
     private static final Identifier TEX_KNOB = Identifier.of("carpetgui", "dynamic/toggle_knob");
-    private static final Identifier TEX_ROUND_FILL = Identifier.of("carpetgui", "dynamic/round_fill");
-    private static final Identifier TEX_ROUND_BORDER = Identifier.of("carpetgui", "dynamic/round_border");
+    private static final Identifier TEX_GLASS_FILL = Identifier.of("carpetgui", "dynamic/glass_fill");
+    private static final Identifier TEX_GLASS_BORDER = Identifier.of("carpetgui", "dynamic/glass_border");
     private static boolean uiTexturesReady = false;
 
-    private static final int BG_BACKDROP = 0x8A060911;
-    private static final int SURFACE_CARD = 0xB8141A24;
-    private static final int SURFACE_CARD_HOVER = 0xCC1E2736;
-    private static final int SURFACE_CARD_ACTIVE = 0xD6243650;
-    private static final int SURFACE_PANEL = 0xB8111620;
-    private static final int SURFACE_CTRL = 0xC418202E;
+    // ガラス風カラーパレット（背景のボケが透けるスモークガラス調）
+    private static final int BACKDROP_TOP = 0x5206080E;
+    private static final int BACKDROP_BOTTOM = 0x8204060A;
+    private static final int SURFACE_CARD = 0x6E2A313D;
+    private static final int SURFACE_CARD_HOVER = 0x8C3A4454;
+    private static final int SURFACE_CARD_ACTIVE = 0x9C2D4668;
+    private static final int SURFACE_PANEL = 0x68202630;
+    private static final int SURFACE_CTRL = 0x7A2A3240;
 
-    private static final int BORDER_CARD = 0x60DCE4F0;
-    private static final int BORDER_HOVER = 0xAAFFFFFF;
-    private static final int BORDER_ACTIVE = 0xFF68B5FF;
-    private static final int BORDER_MODIFIED = 0xFFFFD479;
+    private static final int BORDER_CARD = 0x9AE8EFF8;
+    private static final int BORDER_HOVER = 0xDDFFFFFF;
+    private static final int BORDER_ACTIVE = 0xFF7CC4FF;
+    private static final int BORDER_MODIFIED = 0xFFFFDF80;
 
-    private static final int TXT_MAIN = 0xFFF4F6FA;
-    private static final int TXT_SUB = 0xFFB5C0D0;
-    private static final int TXT_DIM = 0xFF7B8698;
+    private static final int TXT_MAIN = 0xFFF7F9FC;
+    private static final int TXT_SUB = 0xFFC0CAD8;
+    private static final int TXT_DIM = 0xFF8490A2;
     private static final int ACCENT_SKY = 0xFF9FD0FF;
     private static final int ACCENT_GOLD = 0xFFFFE08A;
     private static final int ACCENT_OK = 0xFF6EE7A0;
@@ -159,11 +161,11 @@ public class CarpetGuiScreen extends Screen {
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc == null || mc.getTextureManager() == null) return;
 
-        registerSmoothTexture(mc, TEX_TRACK_OFF, buildPillImage(TOGGLE_TEX_W, TOGGLE_TEX_H, 0xA8C8CDD4));
-        registerSmoothTexture(mc, TEX_TRACK_ON, buildPillImage(TOGGLE_TEX_W, TOGGLE_TEX_H, 0xE634C759));
+        registerSmoothTexture(mc, TEX_TRACK_OFF, buildPillImage(TOGGLE_TEX_W, TOGGLE_TEX_H, 0x98D2D8E0));
+        registerSmoothTexture(mc, TEX_TRACK_ON, buildPillImage(TOGGLE_TEX_W, TOGGLE_TEX_H, 0xE034C759));
         registerSmoothTexture(mc, TEX_KNOB, buildKnobImage(KNOB_TEX_SIZE));
-        registerSmoothTexture(mc, TEX_ROUND_FILL, buildRoundRectImage(ROUND_TEX_SIZE, ROUND_TEX_CORNER, false));
-        registerSmoothTexture(mc, TEX_ROUND_BORDER, buildRoundRectImage(ROUND_TEX_SIZE, ROUND_TEX_CORNER, true));
+        registerSmoothTexture(mc, TEX_GLASS_FILL, buildGlassFillImage(ROUND_TEX_SIZE, ROUND_TEX_CORNER));
+        registerSmoothTexture(mc, TEX_GLASS_BORDER, buildGlassBorderImage(ROUND_TEX_SIZE, ROUND_TEX_CORNER));
     }
 
     private static void registerSmoothTexture(MinecraftClient mc, Identifier id, NativeImage img) {
@@ -172,29 +174,58 @@ public class CarpetGuiScreen extends Screen {
         mc.getTextureManager().registerTexture(id, tex);
     }
 
-    private static NativeImage buildRoundRectImage(int size, int cornerR, boolean borderOnly) {
+    /** 上部がふわっと光り、下部に向かって落ち着くガラス面テクスチャ */
+    private static NativeImage buildGlassFillImage(int size, int cornerR) {
         NativeImage img = new NativeImage(size, size, true);
         double half = (size - 1.0) / 2.0;
         double r = cornerR - 1.5;
         double bx = half - r - 1.0;
         double by = half - r - 1.0;
-        double strokeW = 3.2;
 
         for (int y = 0; y < size; y++) {
+            double ny = y / (double) (size - 1);
+            // 上部のガラス光沢＋下部へのなだらかなスモークグラデーション
+            double topGloss = Math.exp(-ny * 5.0) * 0.28;
+            double grad = 0.92 - ny * 0.30 + topGloss;
+            int lum = (int) Math.round(clamp01(grad) * 255.0);
+
+            for (int x = 0; x < size; x++) {
+                double dx = Math.max(0.0, Math.abs(x - half) - bx);
+                double dy = Math.max(0.0, Math.abs(y - half) - by);
+                double dist = Math.sqrt(dx * dx + dy * dy) - r;
+
+                double cov = clamp01(0.5 - dist / 1.5);
+                int a = (int) Math.round(255.0 * cov);
+                img.setColorArgb(x, y, (a << 24) | (lum << 16) | (lum << 8) | lum);
+            }
+        }
+        return img;
+    }
+
+    /** 上辺のリムライトが強く光るガラス縁取りテクスチャ */
+    private static NativeImage buildGlassBorderImage(int size, int cornerR) {
+        NativeImage img = new NativeImage(size, size, true);
+        double half = (size - 1.0) / 2.0;
+        double r = cornerR - 1.5;
+        double bx = half - r - 1.0;
+        double by = half - r - 1.0;
+        double strokeW = 2.8;
+
+        for (int y = 0; y < size; y++) {
+            double ny = y / (double) (size - 1);
+            // 上辺ほど明るく光り、下辺に向かって少し柔らかい反射になる
+            double rimStrength = 1.0 - ny * 0.45 + Math.exp(-ny * 7.0) * 0.15;
+
             for (int x = 0; x < size; x++) {
                 double dx = Math.max(0.0, Math.abs(x - half) - bx);
                 double dy = Math.max(0.0, Math.abs(y - half) - by);
                 double dist = Math.sqrt(dx * dx + dy * dy) - r;
 
                 double outerCov = clamp01(0.5 - dist / 1.5);
-                double cov;
-                if (borderOnly) {
-                    double innerCov = clamp01(0.5 - (dist + strokeW) / 1.5);
-                    cov = clamp01(outerCov - innerCov);
-                } else {
-                    cov = outerCov;
-                }
-                int a = (int) Math.round(255.0 * cov);
+                double innerCov = clamp01(0.5 - (dist + strokeW) / 1.5);
+                double cov = clamp01(outerCov - innerCov);
+
+                int a = (int) Math.round(255.0 * cov * clamp01(rimStrength));
                 img.setColorArgb(x, y, (a << 24) | 0x00FFFFFF);
             }
         }
@@ -765,12 +796,19 @@ public class CarpetGuiScreen extends Screen {
     }
 
     @Override
+    public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
+        // super.render() で後から背景が上書きされないよう、render() 側でブラー＋ガラス暗幕を描画する
+    }
+
+    @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         long now = System.nanoTime();
         dt = lastTimeNs == 0 ? 0.016f : Math.min(0.1f, (now - lastTimeNs) / 1e9f);
         lastTimeNs = now;
 
-        context.fill(0, 0, this.width, this.height, BG_BACKDROP);
+        // 背後のワールドをすりガラス風にぼかし、薄いグラデーション暗幕を重ねる
+        this.applyBlur();
+        context.fillGradient(0, 0, this.width, this.height, BACKDROP_TOP, BACKDROP_BOTTOM);
 
         renderTabsAndIcons(context);
         renderRuleList(context, mouseX, mouseY);
@@ -822,10 +860,10 @@ public class CarpetGuiScreen extends Screen {
         }
     }
 
-    private void drawRoundedBox(DrawContext context, int x, int y, int w, int h, int radius, int fill, int border) {
+    private void drawGlassBox(DrawContext context, int x, int y, int w, int h, int radius, int fill, int border) {
         ensureUiTextures();
-        drawNineSlice(context, TEX_ROUND_FILL, x, y, w, h, radius, fill);
-        drawNineSlice(context, TEX_ROUND_BORDER, x, y, w, h, radius, border);
+        drawNineSlice(context, TEX_GLASS_FILL, x, y, w, h, radius, fill);
+        drawNineSlice(context, TEX_GLASS_BORDER, x, y, w, h, radius, border);
     }
 
     private void renderTabsAndIcons(DrawContext context) {
@@ -854,7 +892,7 @@ public class CarpetGuiScreen extends Screen {
 
             int bg = isSelected ? SURFACE_CARD_ACTIVE : SURFACE_PANEL;
             int border = isSelected ? BORDER_ACTIVE : BORDER_CARD;
-            drawRoundedBox(context, x, 2, w, TOP_BAR_HEIGHT - 4, 6, bg, border);
+            drawGlassBox(context, x, 2, w, TOP_BAR_HEIGHT - 4, 6, bg, border);
 
             int textColor = isSelected ? TXT_MAIN : TXT_SUB;
             int rawTextWidth = this.textRenderer.getWidth(tabName);
@@ -929,14 +967,15 @@ public class CarpetGuiScreen extends Screen {
             CarpetRule<?> rule = filteredRules.get(i);
             boolean isSelected = rule == selectedRule;
             boolean isModified = pendingChanges.containsKey(rule.name());
-            boolean isHovered = mouseX >= 4 && mouseX <= listWidth - 4 && mouseY >= y && mouseY < y + ROW_HEIGHT;
+            int cardRight = listWidth - 4;
+            int boxH = ROW_HEIGHT - 2;
+            boolean isHovered = mouseX >= 4 && mouseX <= cardRight && mouseY >= y && mouseY < y + boxH;
 
             int bg = isSelected ? SURFACE_CARD_ACTIVE : (isHovered ? SURFACE_CARD_HOVER : SURFACE_CARD);
             int border = isSelected ? BORDER_ACTIVE : (isModified ? BORDER_MODIFIED : (isHovered ? BORDER_HOVER : BORDER_CARD));
 
-            int rowRight = listWidth - 22;
-            int boxH = ROW_HEIGHT - 2;
-            drawRoundedBox(context, 4, y, rowRight - 4, boxH, 7, bg, border);
+            // ルール本体と ↻ リセットボタンを1枚の角丸ガラスカードに統合
+            drawGlassBox(context, 4, y, cardRight - 4, boxH, 8, bg, border);
 
             boolean fav = isRuleFavorite(rule.name());
             context.drawTextWithShadow(
@@ -947,6 +986,7 @@ public class CarpetGuiScreen extends Screen {
                     fav ? ACCENT_GOLD : TXT_DIM
             );
 
+            int resetSepX = cardRight - 19;
             String currentVal = pendingChanges.getOrDefault(rule.name(), RuleHelper.toRuleString(rule.value()));
             boolean isOn = "true".equalsIgnoreCase(currentVal.trim());
             boolean isOff = "false".equalsIgnoreCase(currentVal.trim());
@@ -960,11 +1000,11 @@ public class CarpetGuiScreen extends Screen {
             } else {
                 formattedValue = formatRuleValue(currentVal);
                 rightElemWidth = this.textRenderer.getWidth(formattedValue);
-                valueDrawX = rowRight - rightElemWidth - 6;
+                valueDrawX = resetSepX - rightElemWidth - 6;
             }
 
             int nameStartX = 22;
-            int nameMaxRight = Math.max(nameStartX + 10, rowRight - rightElemWidth - 12);
+            int nameMaxRight = Math.max(nameStartX + 10, resetSepX - rightElemWidth - 12);
             int availW = nameMaxRight - nameStartX;
 
             String jpName = extractJapaneseNameOnly(rule.name());
@@ -983,20 +1023,22 @@ public class CarpetGuiScreen extends Screen {
             context.drawTextWithShadow(this.textRenderer, clippedEn, nameStartX, y + 15, TXT_SUB);
 
             if (isOn || isOff) {
-                drawToggleSwitch(context, rule.name(), rowRight - 6, y + boxH / 2, isOn);
+                drawToggleSwitch(context, rule.name(), resetSepX - 6, y + boxH / 2, isOn);
             } else if (formattedValue != null) {
                 context.drawTextWithShadow(this.textRenderer, formattedValue, valueDrawX, y + (boxH - 8) / 2, TXT_MAIN);
             }
 
-            int resetX = rowRight + 2;
+            // カード内の薄いガラス区切り線＋リセットアイコン
+            context.fill(resetSepX, y + 5, resetSepX + 1, y + boxH - 5, 0x38FFFFFF);
             boolean isDefault = currentVal.equals(RuleHelper.toRuleString(rule.defaultValue()));
-            drawRoundedBox(context, resetX, y, 16, boxH, 6, SURFACE_CTRL, BORDER_CARD);
+            boolean resetHover = isHovered && mouseX >= resetSepX;
+            int resetColor = resetHover ? TXT_MAIN : (isDefault ? TXT_DIM : TXT_SUB);
             context.drawCenteredTextWithShadow(
                     this.textRenderer,
                     "↻",
-                    resetX + 8,
+                    resetSepX + 10,
                     y + (boxH - 8) / 2,
-                    isDefault ? TXT_DIM : TXT_MAIN
+                    resetColor
             );
         }
 
@@ -1030,7 +1072,7 @@ public class CarpetGuiScreen extends Screen {
         }
         int panelHeight = Math.max(48, topOfBottomControls - panelY - 4);
 
-        drawRoundedBox(context, panelX, panelY, panelWidth, panelHeight, 8, SURFACE_PANEL, BORDER_CARD);
+        drawGlassBox(context, panelX, panelY, panelWidth, panelHeight, 8, SURFACE_PANEL, BORDER_CARD);
 
         if (selectedRule != null) {
             int curY = panelY + 8;
@@ -1070,7 +1112,7 @@ public class CarpetGuiScreen extends Screen {
             }
             if (!currentRuleIsBoolean && selectedRule != null) {
                 boolean focused = valueEditField != null && valueEditField.isFocused();
-                drawRoundedBox(context, editFieldX, editFieldY, editFieldW, editFieldH, 6, SURFACE_CTRL, focused ? BORDER_ACTIVE : BORDER_CARD);
+                drawGlassBox(context, editFieldX, editFieldY, editFieldW, editFieldH, 6, SURFACE_CTRL, focused ? BORDER_ACTIVE : BORDER_CARD);
             }
         }
 
@@ -1083,9 +1125,9 @@ public class CarpetGuiScreen extends Screen {
 
     private void drawBtn(DrawContext context, int x, int y, int w, int h, String label, int textColor, int mouseX, int mouseY, boolean accent) {
         boolean hovered = mouseX >= x && mouseX <= x + w && mouseY >= y && mouseY <= y + h;
-        int bg = accent ? (hovered ? 0xCC2EA043 : 0xAA238636) : (hovered ? SURFACE_CARD_HOVER : SURFACE_CTRL);
+        int bg = accent ? (hovered ? 0xB82EA043 : 0x90238636) : (hovered ? SURFACE_CARD_HOVER : SURFACE_CTRL);
         int border = accent ? ACCENT_OK : (hovered ? BORDER_HOVER : BORDER_CARD);
-        drawRoundedBox(context, x, y, w, h, 7, bg, border);
+        drawGlassBox(context, x, y, w, h, 7, bg, border);
         int textY = y + (h - 8) / 2;
         context.drawCenteredTextWithShadow(this.textRenderer, label, x + w / 2, textY, textColor);
     }
@@ -1113,9 +1155,9 @@ public class CarpetGuiScreen extends Screen {
                 btnY += btnH + 3;
             }
             boolean isCurrent = opt.equalsIgnoreCase(activeVal);
-            int bg = isCurrent ? 0xBB3B7A57 : SURFACE_CTRL;
+            int bg = isCurrent ? 0x983B7A57 : SURFACE_CTRL;
             int border = isCurrent ? ACCENT_OK : BORDER_CARD;
-            drawRoundedBox(context, curX, btnY, bw, btnH, 6, bg, border);
+            drawGlassBox(context, curX, btnY, bw, btnH, 6, bg, border);
 
             String label = this.textRenderer.trimToWidth(opt, Math.max(8, bw - 4));
             context.drawCenteredTextWithShadow(this.textRenderer, label, curX + bw / 2, btnY + 3, TXT_MAIN);
@@ -1139,7 +1181,7 @@ public class CarpetGuiScreen extends Screen {
         boolean hovered = mouseX >= sliderX && mouseX <= sliderX + sliderWidth
                 && mouseY >= sliderY - 4 && mouseY <= sliderY + SLIDER_HEIGHT + 4;
 
-        context.fill(sliderX, sliderY, sliderX + sliderWidth, sliderY + SLIDER_HEIGHT, 0x88242933);
+        context.fill(sliderX, sliderY, sliderX + sliderWidth, sliderY + SLIDER_HEIGHT, 0x78242933);
         context.drawBorder(sliderX, sliderY, sliderWidth, SLIDER_HEIGHT, hovered ? ACCENT_SKY : BORDER_CARD);
 
         int fillW = (int) Math.round(ratio * sliderWidth);
@@ -1315,7 +1357,8 @@ public class CarpetGuiScreen extends Screen {
             int clickedRow = (int) ((mouseY - listTop + scrollOffset) / ROW_HEIGHT);
             if (clickedRow >= 0 && clickedRow < filteredRules.size()) {
                 CarpetRule<?> rule = filteredRules.get(clickedRow);
-                int rowRight = listWidth - 22;
+                int cardRight = listWidth - 4;
+                int resetSepX = cardRight - 19;
                 int boxH = ROW_HEIGHT - 2;
                 int rowY = listTop + (clickedRow * ROW_HEIGHT) - scrollOffset;
 
@@ -1327,7 +1370,8 @@ public class CarpetGuiScreen extends Screen {
                     return true;
                 }
 
-                if (mouseX >= rowRight + 2 && mouseX <= rowRight + 18) {
+                // 統合されたカード内の右端（↻ エリア）
+                if (mouseX >= resetSepX && mouseX <= cardRight) {
                     String defVal = RuleHelper.toRuleString(rule.defaultValue());
                     if (defVal.equals(RuleHelper.toRuleString(rule.value()))) {
                         pendingChanges.remove(rule.name());
@@ -1345,7 +1389,7 @@ public class CarpetGuiScreen extends Screen {
 
                 String currentVal = pendingChanges.getOrDefault(rule.name(), RuleHelper.toRuleString(rule.value()));
                 if (isBooleanValue(currentVal)) {
-                    int toggleRight = rowRight - 6;
+                    int toggleRight = resetSepX - 6;
                     int toggleLeft = toggleRight - TOGGLE_DRAW_W;
                     int toggleTop = rowY + (boxH - TOGGLE_DRAW_H) / 2;
                     int toggleBottom = toggleTop + TOGGLE_DRAW_H;

@@ -10,6 +10,7 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.TextFieldWidget;
+import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.render.RenderLayer;
 import net.minecraft.client.resource.language.I18n;
 import net.minecraft.client.texture.NativeImage;
@@ -1482,6 +1483,19 @@ public class CarpetGuiScreen extends Screen {
         this.scrollOffset = (int) Math.round(ratio * (contentH - viewH));
     }
 
+    private boolean isOpenKey(int keyCode, int scanCode) {
+        if (this.client == null || this.client.options == null) return false;
+        for (KeyBinding kb : this.client.options.allKeys) {
+            if (kb == null) continue;
+            String tk = kb.getTranslationKey().toLowerCase(Locale.ROOT);
+            String cat = kb.getCategory().toLowerCase(Locale.ROOT);
+            if ((tk.contains("carpet") || cat.contains("carpet")) && kb.matchesKey(keyCode, scanCode)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     @Override
     public boolean charTyped(char chr, int modifiers) {
         if (searchField != null && !searchField.isFocused()
@@ -1498,6 +1512,14 @@ public class CarpetGuiScreen extends Screen {
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
             return super.keyPressed(keyCode, scanCode, modifiers);
+        }
+
+        boolean typingInField = (searchField != null && searchField.isFocused())
+                || (valueEditField != null && valueEditField.isFocused());
+
+        if (!typingInField && isOpenKey(keyCode, scanCode)) {
+            this.close();
+            return true;
         }
 
         if (keyCode == GLFW.GLFW_KEY_LEFT || keyCode == GLFW.GLFW_KEY_RIGHT) {

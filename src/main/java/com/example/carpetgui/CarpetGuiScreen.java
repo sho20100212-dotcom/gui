@@ -6,13 +6,18 @@ import carpet.api.settings.RuleHelper;
 import carpet.api.settings.SettingsManager;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
+import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.TextFieldWidget;
+import net.minecraft.client.render.RenderLayer;
 import net.minecraft.client.resource.language.I18n;
+import net.minecraft.client.texture.NativeImage;
+import net.minecraft.client.texture.NativeImageBackedTexture;
 import net.minecraft.text.OrderedText;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
+import net.minecraft.util.Identifier;
 import org.lwjgl.glfw.GLFW;
 
 import java.io.IOException;
@@ -36,6 +41,19 @@ public class CarpetGuiScreen extends Screen {
     private static final int TOP_BAR_HEIGHT = 22;
     private static final int SEARCH_INPUT_W = 56;
     private static final int SEARCH_GAP_FROM_ICON = 6;
+
+    // 高解像度トグルスイッチ用テクスチャ（4倍解像度で自動生成）
+    private static final int TOGGLE_DRAW_W = 28;
+    private static final int TOGGLE_DRAW_H = 14;
+    private static final int TOGGLE_SCALE = 4;
+    private static final int TOGGLE_TEX_W = TOGGLE_DRAW_W * TOGGLE_SCALE;
+    private static final int TOGGLE_TEX_H = TOGGLE_DRAW_H * TOGGLE_SCALE;
+    private static final int KNOB_TEX_SIZE = TOGGLE_DRAW_H * TOGGLE_SCALE;
+
+    private static final Identifier TEX_TRACK_OFF = Identifier.of("carpetgui", "dynamic/toggle_track_off");
+    private static final Identifier TEX_TRACK_ON = Identifier.of("carpetgui", "dynamic/toggle_track_on");
+    private static final Identifier TEX_KNOB = Identifier.of("carpetgui", "dynamic/toggle_knob");
+    private static boolean toggleTexturesReady = false;
 
     private static final int BG_BACKDROP = 0x8A060911;
     private static final int SURFACE_CARD = 0xB8141A24;
@@ -130,6 +148,92 @@ public class CarpetGuiScreen extends Screen {
         ensureFavoritesLoaded();
     }
 
+    private static void ensureToggleTextures() {
+        if (toggleTexturesReady) return;
+        toggleTexturesReady = true;
+
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (mc == null || mc.getTextureManager() == null) return;
+
+        // オフ時：写真のような半透明ライトグレーの滑らかなピル型トラック
+        registerSmoothTexture(mc, TEX_TRACK_OFF, buildPillImage(TOGGLE_TEX_W, TOGGLE_TEX_H, 0xA8C8CDD4));
+        // オン時：滑らかなグリーンのピル型トラック
+        registerSmoothTexture(mc, TEX_TRACK_ON, buildPillImage(TOGGLE_TEX_W, TOGGLE_TEX_H, 0xE634C759));
+        // 丸い白ノブ（うっすら影付き）
+        registerSmoothTexture(mc, TEX_KNOB, buildKnobImage(KNOB_TEX_SIZE));
+    }
+
+    private static void registerSmoothTexture(MinecraftClient mc, Identifier id, NativeImage img) {
+        NativeImageBackedTexture tex = new NativeImageBackedTexture(img);
+        tex.setFilter(true, false);
+        mc.getTextureManager().registerTexture(id, tex);
+    }
+
+    private static NativeImage buildPillImage(int w, int h, int argb) {
+        NativeImage img = new NativeImage(w, h, true);
+        int baseA = (argb >>> 24) & 0xFF;
+        int rgb = argb & 0x00FFFFFF;
+
+        double radius = (h - 2.0) / 2.0;
+        double cy = (h - 1.0) / 2.0;
+        double leftCx = radius + 1.0;
+        double rightCx = w - 1.0 - radius - 1.0;
+
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                double dx = 0.0;
+                if (x < leftCx) dx = leftCx - x;
+                else if (x > rightCx) dx = x - rightCx;
+                double dy = y - cy;
+                double dist = Math.sqrt(dx * dx + dy * dy) - radius;
+
+                // 1.5px幅のスムーズなアンチエイリアス
+                double cov = clamp01(0.5 - dist / 1.5);
+                int a = (int) Math.round(baseA * cov);
+                img.setColorArgb(x, y, (a << 24) | rgb);
+            }
+        }
+        return img;
+    }
+
+    private static NativeImage buildKnobImage(int size) {
+        NativeImage img = new NativeImage(size, size, true);
+        double cx = (size - 1.0) / 2.0;
+        double cy = (size - 1.0) / 2.0;
+        double knobR = size * 0.38;
+        double shadowCy = cy + size * 0.03;
+
+        for (int y = 0; y < size; y++) {
+            for (int x = 0; x < size; x++) {
+                double dx = x - cx;
+                double dy = y - cy;
+                double dist = Math.sqrt(dx * dx + dy * dy) - knobR;
+                double knobCov = clamp01(0.5 - dist / 1.5);
+
+                // うっすらとしたドロップシャドウ
+                double sdy = y - shadowCy;
+                double sDist = Math.sqrt(dx * dx + sdy * sdy) - (knobR + 1.5);
+                double shadowAlpha = clamp01(0.5 - sDist / 4.5) * 0.28;
+
+                // 白ノブと影を合成
+                double outA = knobCov + shadowAlpha * (1.0 - knobCov);
+                if (outA <= 0.001) {
+                    img.setColorArgb(x, y, 0);
+                    continue;
+                }
+                double shade = (knobCov * 0.98) / outA;
+                int c = Math.max(0, Math.min(255, (int) Math.round(shade * 255.0)));
+                int a = Math.max(0, Math.min(255, (int) Math.round(outA * 255.0)));
+                img.setColorArgb(x, y, (a << 24) | (c << 16) | (c << 8) | c);
+            }
+        }
+        return img;
+    }
+
+    private static double clamp01(double v) {
+        return v < 0.0 ? 0.0 : (v > 1.0 ? 1.0 : v);
+    }
+
     private float stepKnob(String key, float target) {
         float cur = knobAnim.getOrDefault(key, target);
         float k = 1.0f - (float) Math.exp(-18.0f * dt);
@@ -204,6 +308,7 @@ public class CarpetGuiScreen extends Screen {
     @Override
     protected void init() {
         super.init();
+        ensureToggleTextures();
         lastTimeNs = System.nanoTime();
         ensureFavoritesLoaded();
         loadRulesFromCarpet();
@@ -724,47 +829,37 @@ public class CarpetGuiScreen extends Screen {
         context.drawCenteredTextWithShadow(this.textRenderer, "🔍", getSearchIconX() + 8, 7, lensColor);
     }
 
-    private void drawCircle(DrawContext context, int cx, int cy, int radius, int color) {
-        int r2 = radius * radius;
-        for (int dy = -radius; dy <= radius; dy++) {
-            double span = Math.sqrt(Math.max(0.0, r2 - dy * dy));
-            int left = (int) Math.floor(cx - span);
-            int right = (int) Math.ceil(cx + span + 1);
-            context.fill(left, cy + dy, right, cy + dy + 1, color);
-        }
-    }
-
-    private void drawToggleSwitch(DrawContext context, String ruleKey, int rightX, int centerY, boolean isOn, boolean hovered) {
+    private void drawToggleSwitch(DrawContext context, String ruleKey, int rightX, int centerY, boolean isOn) {
+        ensureToggleTextures();
         float t = stepKnob(ruleKey, isOn ? 1.0f : 0.0f);
 
-        int w = 30;
-        int h = 13;
-        int x = rightX - w;
-        int y = centerY - h / 2;
-        int r = h / 2;
-        int cy = y + r;
-        int lx = x + r;
-        int rx = x + w - r;
+        int x = rightX - TOGGLE_DRAW_W;
+        int y = centerY - TOGGLE_DRAW_H / 2;
 
-        int ring = isOn ? ACCENT_OK : (hovered ? BORDER_HOVER : BORDER_CARD);
-        int fill = isOn ? 0xB82EA043 : 0x803C4452;
+        // 4倍解像度の滑らかなピル型トラックを描画
+        Identifier trackTex = isOn ? TEX_TRACK_ON : TEX_TRACK_OFF;
+        context.drawTexture(
+                RenderLayer::getGuiTextured,
+                trackTex,
+                x, y,
+                0.0f, 0.0f,
+                TOGGLE_DRAW_W, TOGGLE_DRAW_H,
+                TOGGLE_TEX_W, TOGGLE_TEX_H,
+                TOGGLE_TEX_W, TOGGLE_TEX_H
+        );
 
-        drawCircle(context, lx, cy, r, ring);
-        drawCircle(context, rx, cy, r, ring);
-        context.fill(lx, y, rx + 1, y + h, ring);
-
-        int ir = Math.max(1, r - 1);
-        drawCircle(context, lx, cy, ir, fill);
-        drawCircle(context, rx, cy, ir, fill);
-        context.fill(lx, y + 1, rx + 1, y + h - 1, fill);
-
-        int knobR = 4;
-        int minX = lx + 1;
-        int maxX = rx - 1;
-        int knobX = Math.round(minX + (maxX - minX) * t);
-
-        drawCircle(context, knobX, cy + 1, knobR, 0x66000000);
-        drawCircle(context, knobX, cy, knobR, TXT_MAIN);
+        // 4倍解像度の丸い白ノブをスムーズにスライド描画
+        int travel = TOGGLE_DRAW_W - TOGGLE_DRAW_H;
+        int knobX = Math.round(x + travel * t);
+        context.drawTexture(
+                RenderLayer::getGuiTextured,
+                TEX_KNOB,
+                knobX, y,
+                0.0f, 0.0f,
+                TOGGLE_DRAW_H, TOGGLE_DRAW_H,
+                KNOB_TEX_SIZE, KNOB_TEX_SIZE,
+                KNOB_TEX_SIZE, KNOB_TEX_SIZE
+        );
     }
 
     private void renderRuleList(DrawContext context, int mouseX, int mouseY) {
@@ -815,7 +910,7 @@ public class CarpetGuiScreen extends Screen {
             Text formattedValue = null;
 
             if (isOn || isOff) {
-                rightElemWidth = 30;
+                rightElemWidth = TOGGLE_DRAW_W;
             } else {
                 formattedValue = formatRuleValue(currentVal);
                 rightElemWidth = this.textRenderer.getWidth(formattedValue);
@@ -842,7 +937,7 @@ public class CarpetGuiScreen extends Screen {
             context.drawTextWithShadow(this.textRenderer, clippedEn, nameStartX, y + 15, TXT_SUB);
 
             if (isOn || isOff) {
-                drawToggleSwitch(context, rule.name(), rowRight - 6, y + boxH / 2, isOn, isHovered);
+                drawToggleSwitch(context, rule.name(), rowRight - 6, y + boxH / 2, isOn);
             } else if (formattedValue != null) {
                 context.drawTextWithShadow(this.textRenderer, formattedValue, valueDrawX, y + (boxH - 8) / 2, TXT_MAIN);
             }

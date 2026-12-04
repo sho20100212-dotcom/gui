@@ -155,11 +155,8 @@ public class CarpetGuiScreen extends Screen {
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc == null || mc.getTextureManager() == null) return;
 
-        // オフ時：写真のような半透明ライトグレーの滑らかなピル型トラック
         registerSmoothTexture(mc, TEX_TRACK_OFF, buildPillImage(TOGGLE_TEX_W, TOGGLE_TEX_H, 0xA8C8CDD4));
-        // オン時：滑らかなグリーンのピル型トラック
         registerSmoothTexture(mc, TEX_TRACK_ON, buildPillImage(TOGGLE_TEX_W, TOGGLE_TEX_H, 0xE634C759));
-        // 丸い白ノブ（うっすら影付き）
         registerSmoothTexture(mc, TEX_KNOB, buildKnobImage(KNOB_TEX_SIZE));
     }
 
@@ -187,7 +184,6 @@ public class CarpetGuiScreen extends Screen {
                 double dy = y - cy;
                 double dist = Math.sqrt(dx * dx + dy * dy) - radius;
 
-                // 1.5px幅のスムーズなアンチエイリアス
                 double cov = clamp01(0.5 - dist / 1.5);
                 int a = (int) Math.round(baseA * cov);
                 img.setColorArgb(x, y, (a << 24) | rgb);
@@ -210,12 +206,10 @@ public class CarpetGuiScreen extends Screen {
                 double dist = Math.sqrt(dx * dx + dy * dy) - knobR;
                 double knobCov = clamp01(0.5 - dist / 1.5);
 
-                // うっすらとしたドロップシャドウ
                 double sdy = y - shadowCy;
                 double sDist = Math.sqrt(dx * dx + sdy * sdy) - (knobR + 1.5);
                 double shadowAlpha = clamp01(0.5 - sDist / 4.5) * 0.28;
 
-                // 白ノブと影を合成
                 double outA = knobCov + shadowAlpha * (1.0 - knobCov);
                 if (outA <= 0.001) {
                     img.setColorArgb(x, y, 0);
@@ -836,7 +830,6 @@ public class CarpetGuiScreen extends Screen {
         int x = rightX - TOGGLE_DRAW_W;
         int y = centerY - TOGGLE_DRAW_H / 2;
 
-        // 4倍解像度の滑らかなピル型トラックを描画
         Identifier trackTex = isOn ? TEX_TRACK_ON : TEX_TRACK_OFF;
         context.drawTexture(
                 RenderLayer::getGuiTextured,
@@ -848,7 +841,6 @@ public class CarpetGuiScreen extends Screen {
                 TOGGLE_TEX_W, TOGGLE_TEX_H
         );
 
-        // 4倍解像度の丸い白ノブをスムーズにスライド描画
         int travel = TOGGLE_DRAW_W - TOGGLE_DRAW_H;
         int knobX = Math.round(x + travel * t);
         context.drawTexture(
@@ -1279,6 +1271,8 @@ public class CarpetGuiScreen extends Screen {
             if (clickedRow >= 0 && clickedRow < filteredRules.size()) {
                 CarpetRule<?> rule = filteredRules.get(clickedRow);
                 int rowRight = listWidth - 22;
+                int boxH = ROW_HEIGHT - 2;
+                int rowY = listTop + (clickedRow * ROW_HEIGHT) - scrollOffset;
 
                 if (mouseX >= 4 && mouseX <= 20) {
                     toggleRuleFavorite(rule.name());
@@ -1303,7 +1297,19 @@ public class CarpetGuiScreen extends Screen {
                 }
 
                 selectRule(rule);
-                toggleRuleValue(rule);
+
+                String currentVal = pendingChanges.getOrDefault(rule.name(), RuleHelper.toRuleString(rule.value()));
+                if (isBooleanValue(currentVal)) {
+                    int toggleRight = rowRight - 6;
+                    int toggleLeft = toggleRight - TOGGLE_DRAW_W;
+                    int toggleTop = rowY + (boxH - TOGGLE_DRAW_H) / 2;
+                    int toggleBottom = toggleTop + TOGGLE_DRAW_H;
+
+                    if (mouseX >= toggleLeft - 2 && mouseX <= toggleRight + 2
+                            && mouseY >= toggleTop - 2 && mouseY <= toggleBottom + 2) {
+                        toggleRuleValue(rule);
+                    }
+                }
                 return true;
             }
         }

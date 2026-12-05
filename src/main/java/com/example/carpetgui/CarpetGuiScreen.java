@@ -743,7 +743,7 @@ public class CarpetGuiScreen extends Screen {
     }
 
     private int getSearchInputX() {
-        return Math.max(getFavIconWidth() + 40, getSearchIconX() - SEARCH_INPUT_W - SEARCH_GAP_FROM_ICON);
+        return Math.max(120, getSearchIconX() - SEARCH_INPUT_W - SEARCH_GAP_FROM_ICON);
     }
 
     @Override
@@ -1212,20 +1212,8 @@ public class CarpetGuiScreen extends Screen {
         super.render(context, mouseX, mouseY, delta);
     }
 
-    private int getFavIconWidth() {
-        return 20;
-    }
-
     private int getSearchIconX() {
         return this.width - 18;
-    }
-
-    private int getTabAreaStartX() {
-        return getFavIconWidth();
-    }
-
-    private int getTabAreaWidth() {
-        return Math.max(100, getSearchIconX() - SEARCH_INPUT_W - SEARCH_GAP_FROM_ICON - 4 - getTabAreaStartX());
     }
 
     private void drawNineSlice(DrawContext context, Identifier tex, int x, int y, int w, int h, int radius, int color) {
@@ -1261,90 +1249,135 @@ public class CarpetGuiScreen extends Screen {
         drawNineSlice(context, TEX_GLASS_BORDER, x, y, w, h, radius, border);
     }
 
+    private void renderTabGroup(DrawContext context, List<String> groupTabs, int groupX, int groupW,
+                                int barY, int barH, float baseScale, int mouseX, int mouseY) {
+        if (groupTabs.isEmpty() || groupW < 16) return;
+
+        drawGlassBox(context, groupX, barY, groupW, barH, 7, 0x48161C26, 0x52DCE8F8);
+
+        int count = groupTabs.size();
+        int innerX = groupX + 2;
+        int innerW = Math.max(12, groupW - 4);
+        int[] weights = new int[count];
+        int totalWeight = 0;
+
+        for (int i = 0; i < count; i++) {
+            String name = groupTabs.get(i);
+            if (TAB_FAVORITES.equals(name)) {
+                weights[i] = 15;
+            } else {
+                int scaledW = (int) Math.ceil(this.textRenderer.getWidth(name) * baseScale);
+                weights[i] = Math.max(18, scaledW + 8);
+            }
+            totalWeight += weights[i];
+        }
+
+        List<TabRect> localRects = new ArrayList<>();
+        int curX = innerX;
+        int selectedIdx = -1;
+        int hoveredIdx = -1;
+
+        for (int i = 0; i < count; i++) {
+            String name = groupTabs.get(i);
+            int w = (i == count - 1)
+                    ? (innerX + innerW - curX)
+                    : Math.max(14, (int) Math.round((double) innerW * weights[i] / Math.max(1, totalWeight)));
+            TabRect tr = new TabRect(name, curX, w);
+            localRects.add(tr);
+            tabRects.add(tr);
+
+            if (name.equals(selectedTab)) selectedIdx = i;
+            if (mouseX >= curX && mouseX < curX + w && mouseY >= barY && mouseY <= barY + barH) {
+                hoveredIdx = i;
+            }
+            curX += w;
+        }
+
+        float centerY = barY + barH / 2.0f;
+        for (int i = 0; i < localRects.size(); i++) {
+            TabRect tr = localRects.get(i);
+            boolean isSelected = (i == selectedIdx);
+            boolean isHovered = (i == hoveredIdx);
+            boolean isFav = TAB_FAVORITES.equals(tr.name);
+
+            if (i > 0 && !isSelected && !isHovered && (i - 1) != selectedIdx && (i - 1) != hoveredIdx) {
+                context.fill(tr.x, barY + 4, tr.x + 1, barY + barH - 4, 0x26FFFFFF);
+            }
+
+            if (isSelected) {
+                drawGlassBox(context, tr.x, barY + 1, tr.w, barH - 2, 6, SURFACE_CARD_ACTIVE, BORDER_ACTIVE);
+                int accentColor = isFav ? ACCENT_GOLD : ACCENT_SKY;
+                int barW = isFav ? 7 : Math.max(8, Math.min(tr.w - 8, (int) (this.textRenderer.getWidth(tr.name) * baseScale)));
+                int barX = tr.x + (tr.w - barW) / 2;
+                context.fill(barX, barY + barH - 2, barX + barW, barY + barH - 1, accentColor);
+            } else if (isHovered) {
+                drawNineSlice(context, TEX_GLASS_FILL, tr.x, barY + 1, tr.w, barH - 2, 6, 0x36FFFFFF);
+            }
+
+            String label = isFav ? (isSelected ? "★" : "☆") : tr.name;
+            int textColor = isFav
+                    ? (isSelected ? ACCENT_GOLD : (isHovered ? TXT_MAIN : TXT_SUB))
+                    : (isSelected ? TXT_MAIN : (isHovered ? 0xFFE6EDF7 : TXT_SUB));
+
+            int rawW = this.textRenderer.getWidth(label);
+            float scale = isFav ? 0.90f : baseScale;
+            int maxW = Math.max(10, tr.w - 4);
+            if (rawW * scale > maxW) {
+                scale = (float) maxW / (float) Math.max(1, rawW);
+            }
+
+            context.getMatrices().push();
+            context.getMatrices().translate(tr.x + tr.w / 2.0f, centerY, 0.0f);
+            context.getMatrices().scale(scale, scale, 1.0f);
+            context.drawCenteredTextWithShadow(this.textRenderer, label, 0, -4, textColor);
+            context.getMatrices().pop();
+        }
+    }
+
     private void renderTabsAndIcons(DrawContext context, int mouseX, int mouseY) {
         tabRects.clear();
 
-        boolean favSelected = TAB_FAVORITES.equals(selectedTab);
-        boolean favHover = mouseX >= 2 && mouseX < getFavIconWidth() - 1 && mouseY >= 2 && mouseY <= TOP_BAR_HEIGHT - 2;
-        if (favSelected) {
-            drawGlassBox(context, 2, 3, getFavIconWidth() - 4, TOP_BAR_HEIGHT - 6, 7, SURFACE_CARD_ACTIVE, BORDER_ACTIVE);
-        } else if (favHover) {
-            drawNineSlice(context, TEX_GLASS_FILL, 2, 3, getFavIconWidth() - 4, TOP_BAR_HEIGHT - 6, 7, 0x38FFFFFF);
-        }
-        context.drawCenteredTextWithShadow(this.textRenderer, favSelected ? "★" : "☆", 10, 7, favSelected ? ACCENT_GOLD : TXT_MAIN);
+        int barY = 3;
+        int barH = 16;
+        int maxRight = getSearchInputX() - 6;
 
-        List<String> normalTabs = new ArrayList<>();
+        // 左側コンパクトグループ（☆ / すべて / 変更済み）
+        List<String> utilTabs = Arrays.asList(TAB_FAVORITES, TAB_ALL, TAB_MODIFIED);
+        float utilScale = 0.72f;
+        int utilIdealW = 4 + 15
+                + Math.max(20, (int) Math.ceil(this.textRenderer.getWidth(TAB_ALL) * utilScale) + 8)
+                + Math.max(24, (int) Math.ceil(this.textRenderer.getWidth(TAB_MODIFIED) * utilScale) + 8);
+
+        // 右側Modタブグループ（Carpet / Crystal / IGNY / Gugle / TIS / Extra）
+        List<String> modTabs = new ArrayList<>();
         for (String t : tabs) {
-            if (!TAB_FAVORITES.equals(t)) normalTabs.add(t);
-        }
-
-        int startX = getTabAreaStartX();
-        int areaWidth = getTabAreaWidth();
-
-        // スタイリッシュな一体型ガラストラック
-        drawGlassBox(context, startX, 2, areaWidth, TOP_BAR_HEIGHT - 4, 8, 0x48161C26, 0x52DCE8F8);
-
-        int count = normalTabs.size();
-        if (count > 0) {
-            int innerX = startX + 2;
-            int innerW = Math.max(20, areaWidth - 4);
-            int[] weights = new int[count];
-            int totalWeight = 0;
-            for (int i = 0; i < count; i++) {
-                weights[i] = this.textRenderer.getWidth(normalTabs.get(i)) + 14;
-                totalWeight += weights[i];
-            }
-
-            int curX = innerX;
-            int hoveredIdx = -1;
-            int selectedIdx = -1;
-
-            for (int i = 0; i < count; i++) {
-                String tabName = normalTabs.get(i);
-                int w = (i == count - 1)
-                        ? (innerX + innerW - curX)
-                        : Math.max(18, (int) Math.round((double) innerW * weights[i] / Math.max(1, totalWeight)));
-                tabRects.add(new TabRect(tabName, curX, w));
-                if (tabName.equals(selectedTab)) selectedIdx = i;
-                if (mouseX >= curX && mouseX < curX + w && mouseY >= 2 && mouseY <= TOP_BAR_HEIGHT - 2) {
-                    hoveredIdx = i;
-                }
-                curX += w;
-            }
-
-            for (int i = 0; i < tabRects.size(); i++) {
-                TabRect tr = tabRects.get(i);
-                boolean isSelected = (i == selectedIdx);
-                boolean isHovered = (i == hoveredIdx);
-
-                if (i > 0 && !isSelected && !isHovered && (i - 1) != selectedIdx && (i - 1) != hoveredIdx) {
-                    context.fill(tr.x, 6, tr.x + 1, TOP_BAR_HEIGHT - 6, 0x26FFFFFF);
-                }
-
-                if (isSelected) {
-                    drawGlassBox(context, tr.x, 4, tr.w, TOP_BAR_HEIGHT - 8, 6, SURFACE_CARD_ACTIVE, BORDER_ACTIVE);
-                    int barW = Math.max(8, Math.min(tr.w - 10, this.textRenderer.getWidth(tr.name)));
-                    int barX = tr.x + (tr.w - barW) / 2;
-                    context.fill(barX, TOP_BAR_HEIGHT - 5, barX + barW, TOP_BAR_HEIGHT - 4, ACCENT_SKY);
-                } else if (isHovered) {
-                    drawNineSlice(context, TEX_GLASS_FILL, tr.x, 4, tr.w, TOP_BAR_HEIGHT - 8, 6, 0x36FFFFFF);
-                }
-
-                int textColor = isSelected ? TXT_MAIN : (isHovered ? 0xFFE6EDF7 : TXT_SUB);
-                int rawTextWidth = this.textRenderer.getWidth(tr.name);
-                int maxTextWidth = Math.max(14, tr.w - 6);
-                context.getMatrices().push();
-                if (rawTextWidth > maxTextWidth) {
-                    float scale = (float) maxTextWidth / (float) rawTextWidth;
-                    context.getMatrices().translate(tr.x + tr.w / 2.0f, TOP_BAR_HEIGHT / 2.0f, 0.0f);
-                    context.getMatrices().scale(scale, scale, 1.0f);
-                    context.drawCenteredTextWithShadow(this.textRenderer, tr.name, 0, -4, textColor);
-                } else {
-                    context.drawCenteredTextWithShadow(this.textRenderer, tr.name, tr.x + tr.w / 2, 7, textColor);
-                }
-                context.getMatrices().pop();
+            if (!TAB_FAVORITES.equals(t) && !TAB_ALL.equals(t) && !TAB_MODIFIED.equals(t)) {
+                modTabs.add(t);
             }
         }
+        float modScale = 0.82f;
+        int modIdealW = 4;
+        for (String m : modTabs) {
+            modIdealW += Math.max(22, (int) Math.ceil(this.textRenderer.getWidth(m) * modScale) + 10);
+        }
+
+        int startX = 4;
+        int gap = 4;
+        int availTotal = Math.max(80, maxRight - startX);
+        int utilW;
+        int modW;
+
+        if (utilIdealW + gap + modIdealW <= availTotal) {
+            utilW = utilIdealW;
+            modW = modIdealW;
+        } else {
+            int usable = Math.max(60, availTotal - gap);
+            utilW = Math.max(54, (int) Math.round((double) usable * utilIdealW / Math.max(1, utilIdealW + modIdealW)));
+            modW = Math.max(40, usable - utilW);
+        }
+
+        renderTabGroup(context, utilTabs, startX, utilW, barY, barH, utilScale, mouseX, mouseY);
+        renderTabGroup(context, modTabs, startX + utilW + gap, modW, barY, barH, modScale, mouseX, mouseY);
 
         boolean searchFocused = searchField != null && searchField.isFocused();
         String qText = searchField != null ? searchField.getText() : "";
@@ -1854,12 +1887,6 @@ public class CarpetGuiScreen extends Screen {
             }
         }
 
-        if (mouseY >= 0 && mouseY <= TOP_BAR_HEIGHT && mouseX >= 0 && mouseX < getFavIconWidth()) {
-            this.selectedTab = TAB_FAVORITES;
-            this.scrollOffset = 0;
-            updateFilteredRules();
-            return true;
-        }
         if (clickedSearchIcon && searchField != null) {
             if (valueEditField != null) valueEditField.setFocused(false);
             this.setFocused(searchField);

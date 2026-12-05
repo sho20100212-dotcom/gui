@@ -55,6 +55,9 @@ public class CarpetGuiScreen extends Screen {
     private static final int TOGGLE_TEX_H = TOGGLE_DRAW_H * TEX_SCALE;
     private static final int KNOB_TEX_SIZE = TOGGLE_DRAW_H * TEX_SCALE;
 
+    private static final int STAR_DRAW_SIZE = 10;
+    private static final int STAR_TEX_SIZE = STAR_DRAW_SIZE * TEX_SCALE;
+
     private static final int ROUND_TEX_SIZE = 64;
     private static final int ROUND_TEX_CORNER = 24;
 
@@ -63,6 +66,8 @@ public class CarpetGuiScreen extends Screen {
     private static final Identifier TEX_KNOB = Identifier.of("carpetgui", "dynamic/toggle_knob");
     private static final Identifier TEX_GLASS_FILL = Identifier.of("carpetgui", "dynamic/glass_fill");
     private static final Identifier TEX_GLASS_BORDER = Identifier.of("carpetgui", "dynamic/glass_border");
+    private static final Identifier TEX_STAR_OFF = Identifier.of("carpetgui", "dynamic/star_off");
+    private static final Identifier TEX_STAR_ON = Identifier.of("carpetgui", "dynamic/star_on");
     private static boolean uiTexturesReady = false;
 
     // ガラス風カラーパレット
@@ -453,6 +458,8 @@ public class CarpetGuiScreen extends Screen {
         registerSmoothTexture(mc, TEX_KNOB, buildKnobImage(KNOB_TEX_SIZE));
         registerSmoothTexture(mc, TEX_GLASS_FILL, buildGlassFillImage(ROUND_TEX_SIZE, ROUND_TEX_CORNER));
         registerSmoothTexture(mc, TEX_GLASS_BORDER, buildGlassBorderImage(ROUND_TEX_SIZE, ROUND_TEX_CORNER));
+        registerSmoothTexture(mc, TEX_STAR_OFF, buildStarImage(STAR_TEX_SIZE, false));
+        registerSmoothTexture(mc, TEX_STAR_ON, buildStarImage(STAR_TEX_SIZE, true));
     }
 
     private static void registerSmoothTexture(MinecraftClient mc, Identifier id, NativeImage img) {
@@ -564,6 +571,61 @@ public class CarpetGuiScreen extends Screen {
             }
         }
         return img;
+    }
+
+    private static NativeImage buildStarImage(int size, boolean filled) {
+        NativeImage img = new NativeImage(size, size, true);
+        double outerR = size * 0.44;
+        double innerR = outerR * 0.44;
+        double cx = (size - 1.0) / 2.0;
+        double cy = (size - 1.0) / 2.0 + outerR * 0.095;
+
+        double[] vx = new double[10];
+        double[] vy = new double[10];
+        for (int i = 0; i < 10; i++) {
+            double angle = -Math.PI / 2.0 + i * (Math.PI / 5.0);
+            double r = (i % 2 == 0) ? outerR : innerR;
+            vx[i] = cx + r * Math.cos(angle);
+            vy[i] = cy + r * Math.sin(angle);
+        }
+
+        double strokeW = 4.6;
+        for (int y = 0; y < size; y++) {
+            for (int x = 0; x < size; x++) {
+                double minDist = Double.MAX_VALUE;
+                boolean inside = false;
+                for (int i = 0, j = 9; i < 10; j = i++) {
+                    double d = distToSegment(x, y, vx[j], vy[j], vx[i], vy[i]);
+                    if (d < minDist) minDist = d;
+                    if (((vy[i] > y) != (vy[j] > y))
+                            && (x < (vx[j] - vx[i]) * (y - vy[i]) / (vy[j] - vy[i]) + vx[i])) {
+                        inside = !inside;
+                    }
+                }
+                double sd = inside ? -minDist : minDist;
+                double cov;
+                if (filled) {
+                    cov = clamp01(0.5 - sd / 1.5);
+                } else {
+                    double outerCov = clamp01(0.5 - sd / 1.5);
+                    double innerCov = clamp01(0.5 - (sd + strokeW) / 1.5);
+                    cov = clamp01(outerCov - innerCov);
+                }
+                int a = (int) Math.round(255.0 * cov);
+                img.setColorArgb(x, y, (a << 24) | 0x00FFFFFF);
+            }
+        }
+        return img;
+    }
+
+    private static double distToSegment(double px, double py, double ax, double ay, double bx, double by) {
+        double abx = bx - ax;
+        double aby = by - ay;
+        double lenSq = abx * abx + aby * aby;
+        double t = lenSq > 1e-9 ? clamp01(((px - ax) * abx + (py - ay) * aby) / lenSq) : 0.0;
+        double dx = px - (ax + t * abx);
+        double dy = py - (ay + t * aby);
+        return Math.sqrt(dx * dx + dy * dy);
     }
 
     private static double clamp01(double v) {
@@ -1249,89 +1311,13 @@ public class CarpetGuiScreen extends Screen {
         drawNineSlice(context, TEX_GLASS_BORDER, x, y, w, h, radius, border);
     }
 
-    private void renderTabGroup(DrawContext context, List<String> groupTabs, int groupX, int groupW,
-                                int barY, int barH, float baseScale, int mouseX, int mouseY) {
-        if (groupTabs.isEmpty() || groupW < 16) return;
-
-        drawGlassBox(context, groupX, barY, groupW, barH, 7, 0x48161C26, 0x52DCE8F8);
-
-        int count = groupTabs.size();
-        int innerX = groupX + 2;
-        int innerW = Math.max(12, groupW - 4);
-        int[] weights = new int[count];
-        int totalWeight = 0;
-
-        for (int i = 0; i < count; i++) {
-            String name = groupTabs.get(i);
-            if (TAB_FAVORITES.equals(name)) {
-                weights[i] = 15;
-            } else {
-                int scaledW = (int) Math.ceil(this.textRenderer.getWidth(name) * baseScale);
-                weights[i] = Math.max(18, scaledW + 8);
-            }
-            totalWeight += weights[i];
-        }
-
-        List<TabRect> localRects = new ArrayList<>();
-        int curX = innerX;
-        int selectedIdx = -1;
-        int hoveredIdx = -1;
-
-        for (int i = 0; i < count; i++) {
-            String name = groupTabs.get(i);
-            int w = (i == count - 1)
-                    ? (innerX + innerW - curX)
-                    : Math.max(14, (int) Math.round((double) innerW * weights[i] / Math.max(1, totalWeight)));
-            TabRect tr = new TabRect(name, curX, w);
-            localRects.add(tr);
-            tabRects.add(tr);
-
-            if (name.equals(selectedTab)) selectedIdx = i;
-            if (mouseX >= curX && mouseX < curX + w && mouseY >= barY && mouseY <= barY + barH) {
-                hoveredIdx = i;
-            }
-            curX += w;
-        }
-
-        float centerY = barY + barH / 2.0f;
-        for (int i = 0; i < localRects.size(); i++) {
-            TabRect tr = localRects.get(i);
-            boolean isSelected = (i == selectedIdx);
-            boolean isHovered = (i == hoveredIdx);
-            boolean isFav = TAB_FAVORITES.equals(tr.name);
-
-            if (i > 0 && !isSelected && !isHovered && (i - 1) != selectedIdx && (i - 1) != hoveredIdx) {
-                context.fill(tr.x, barY + 4, tr.x + 1, barY + barH - 4, 0x26FFFFFF);
-            }
-
-            if (isSelected) {
-                drawGlassBox(context, tr.x, barY + 1, tr.w, barH - 2, 6, SURFACE_CARD_ACTIVE, BORDER_ACTIVE);
-                int accentColor = isFav ? ACCENT_GOLD : ACCENT_SKY;
-                int barW = isFav ? 7 : Math.max(8, Math.min(tr.w - 8, (int) (this.textRenderer.getWidth(tr.name) * baseScale)));
-                int barX = tr.x + (tr.w - barW) / 2;
-                context.fill(barX, barY + barH - 2, barX + barW, barY + barH - 1, accentColor);
-            } else if (isHovered) {
-                drawNineSlice(context, TEX_GLASS_FILL, tr.x, barY + 1, tr.w, barH - 2, 6, 0x36FFFFFF);
-            }
-
-            String label = isFav ? (isSelected ? "★" : "☆") : tr.name;
-            int textColor = isFav
-                    ? (isSelected ? ACCENT_GOLD : (isHovered ? TXT_MAIN : TXT_SUB))
-                    : (isSelected ? TXT_MAIN : (isHovered ? 0xFFE6EDF7 : TXT_SUB));
-
-            int rawW = this.textRenderer.getWidth(label);
-            float scale = isFav ? 0.90f : baseScale;
-            int maxW = Math.max(10, tr.w - 4);
-            if (rawW * scale > maxW) {
-                scale = (float) maxW / (float) Math.max(1, rawW);
-            }
-
-            context.getMatrices().push();
-            context.getMatrices().translate(tr.x + tr.w / 2.0f, centerY, 0.0f);
-            context.getMatrices().scale(scale, scale, 1.0f);
-            context.drawCenteredTextWithShadow(this.textRenderer, label, 0, -4, textColor);
-            context.getMatrices().pop();
-        }
+    private void drawStarIcon(DrawContext context, int x, int y, int size, boolean filled, int color) {
+        ensureUiTextures();
+        Identifier tex = filled ? TEX_STAR_ON : TEX_STAR_OFF;
+        context.drawTexture(RenderLayer::getGuiTextured, tex, x + 1, y + 1, 0.0f, 0.0f,
+                size, size, STAR_TEX_SIZE, STAR_TEX_SIZE, STAR_TEX_SIZE, STAR_TEX_SIZE, 0x48000000);
+        context.drawTexture(RenderLayer::getGuiTextured, tex, x, y, 0.0f, 0.0f,
+                size, size, STAR_TEX_SIZE, STAR_TEX_SIZE, STAR_TEX_SIZE, STAR_TEX_SIZE, color);
     }
 
     private void renderTabsAndIcons(DrawContext context, int mouseX, int mouseY) {
@@ -1339,45 +1325,106 @@ public class CarpetGuiScreen extends Screen {
 
         int barY = 3;
         int barH = 16;
+        int startX = 4;
         int maxRight = getSearchInputX() - 6;
+        int availW = Math.max(80, maxRight - startX);
 
-        // 左側コンパクトグループ（☆ / すべて / 変更済み）
-        List<String> utilTabs = Arrays.asList(TAB_FAVORITES, TAB_ALL, TAB_MODIFIED);
         float utilScale = 0.72f;
-        int utilIdealW = 4 + 15
-                + Math.max(20, (int) Math.ceil(this.textRenderer.getWidth(TAB_ALL) * utilScale) + 8)
-                + Math.max(24, (int) Math.ceil(this.textRenderer.getWidth(TAB_MODIFIED) * utilScale) + 8);
+        float modScale = 0.82f;
 
-        // 右側Modタブグループ（Carpet / Crystal / IGNY / Gugle / TIS / Extra）
-        List<String> modTabs = new ArrayList<>();
-        for (String t : tabs) {
-            if (!TAB_FAVORITES.equals(t) && !TAB_ALL.equals(t) && !TAB_MODIFIED.equals(t)) {
-                modTabs.add(t);
+        int count = tabs.size();
+        if (count > 0) {
+            int[] idealWidths = new int[count];
+            int totalIdeal = 0;
+            for (int i = 0; i < count; i++) {
+                String name = tabs.get(i);
+                if (TAB_FAVORITES.equals(name)) {
+                    idealWidths[i] = 18;
+                } else if (TAB_ALL.equals(name) || TAB_MODIFIED.equals(name)) {
+                    int scaledW = (int) Math.ceil(this.textRenderer.getWidth(name) * utilScale);
+                    idealWidths[i] = Math.max(20, scaledW + 8);
+                } else {
+                    int scaledW = (int) Math.ceil(this.textRenderer.getWidth(name) * modScale);
+                    idealWidths[i] = Math.max(22, scaledW + 10);
+                }
+                totalIdeal += idealWidths[i];
+            }
+
+            int barW = Math.min(availW, totalIdeal + 4);
+            drawGlassBox(context, startX, barY, barW, barH, 7, 0x48161C26, 0x52DCE8F8);
+
+            int innerX = startX + 2;
+            int innerW = Math.max(20, barW - 4);
+            boolean fitsFull = (totalIdeal <= innerW);
+
+            int curX = innerX;
+            int selectedIdx = -1;
+            int hoveredIdx = -1;
+
+            for (int i = 0; i < count; i++) {
+                String name = tabs.get(i);
+                int w;
+                if (i == count - 1) {
+                    w = innerX + innerW - curX;
+                } else if (fitsFull) {
+                    w = idealWidths[i];
+                } else {
+                    w = Math.max(14, (int) Math.round((double) innerW * idealWidths[i] / Math.max(1, totalIdeal)));
+                }
+                tabRects.add(new TabRect(name, curX, w));
+                if (name.equals(selectedTab)) selectedIdx = i;
+                if (mouseX >= curX && mouseX < curX + w && mouseY >= barY && mouseY <= barY + barH) {
+                    hoveredIdx = i;
+                }
+                curX += w;
+            }
+
+            float centerY = barY + barH / 2.0f;
+            for (int i = 0; i < tabRects.size(); i++) {
+                TabRect tr = tabRects.get(i);
+                boolean isSelected = (i == selectedIdx);
+                boolean isHovered = (i == hoveredIdx);
+                boolean isFav = TAB_FAVORITES.equals(tr.name);
+                boolean isUtil = TAB_ALL.equals(tr.name) || TAB_MODIFIED.equals(tr.name);
+                float baseScale = isUtil ? utilScale : modScale;
+
+                if (i > 0 && !isSelected && !isHovered && (i - 1) != selectedIdx && (i - 1) != hoveredIdx) {
+                    int sepColor = TAB_MODIFIED.equals(tabRects.get(i - 1).name) ? 0x44FFFFFF : 0x26FFFFFF;
+                    context.fill(tr.x, barY + 4, tr.x + 1, barY + barH - 4, sepColor);
+                }
+
+                if (isSelected) {
+                    drawGlassBox(context, tr.x, barY + 1, tr.w, barH - 2, 6, SURFACE_CARD_ACTIVE, BORDER_ACTIVE);
+                    int accentColor = isFav ? ACCENT_GOLD : ACCENT_SKY;
+                    int barLineW = isFav ? 8 : Math.max(8, Math.min(tr.w - 8, (int) (this.textRenderer.getWidth(tr.name) * baseScale)));
+                    int barLineX = tr.x + (tr.w - barLineW) / 2;
+                    context.fill(barLineX, barY + barH - 2, barLineX + barLineW, barY + barH - 1, accentColor);
+                } else if (isHovered) {
+                    drawNineSlice(context, TEX_GLASS_FILL, tr.x, barY + 1, tr.w, barH - 2, 6, 0x36FFFFFF);
+                }
+
+                if (isFav) {
+                    int starSize = Math.min(STAR_DRAW_SIZE, Math.max(8, tr.w - 4));
+                    int starX = tr.x + (tr.w - starSize) / 2;
+                    int starY = barY + (barH - starSize) / 2;
+                    int starColor = isSelected ? ACCENT_GOLD : (isHovered ? TXT_MAIN : TXT_SUB);
+                    drawStarIcon(context, starX, starY, starSize, isSelected, starColor);
+                } else {
+                    int textColor = isSelected ? TXT_MAIN : (isHovered ? 0xFFE6EDF7 : TXT_SUB);
+                    int rawW = this.textRenderer.getWidth(tr.name);
+                    float scale = baseScale;
+                    int maxW = Math.max(10, tr.w - 4);
+                    if (rawW * scale > maxW) {
+                        scale = (float) maxW / (float) Math.max(1, rawW);
+                    }
+                    context.getMatrices().push();
+                    context.getMatrices().translate(tr.x + tr.w / 2.0f, centerY, 0.0f);
+                    context.getMatrices().scale(scale, scale, 1.0f);
+                    context.drawCenteredTextWithShadow(this.textRenderer, tr.name, 0, -4, textColor);
+                    context.getMatrices().pop();
+                }
             }
         }
-        float modScale = 0.82f;
-        int modIdealW = 4;
-        for (String m : modTabs) {
-            modIdealW += Math.max(22, (int) Math.ceil(this.textRenderer.getWidth(m) * modScale) + 10);
-        }
-
-        int startX = 4;
-        int gap = 4;
-        int availTotal = Math.max(80, maxRight - startX);
-        int utilW;
-        int modW;
-
-        if (utilIdealW + gap + modIdealW <= availTotal) {
-            utilW = utilIdealW;
-            modW = modIdealW;
-        } else {
-            int usable = Math.max(60, availTotal - gap);
-            utilW = Math.max(54, (int) Math.round((double) usable * utilIdealW / Math.max(1, utilIdealW + modIdealW)));
-            modW = Math.max(40, usable - utilW);
-        }
-
-        renderTabGroup(context, utilTabs, startX, utilW, barY, barH, utilScale, mouseX, mouseY);
-        renderTabGroup(context, modTabs, startX + utilW + gap, modW, barY, barH, modScale, mouseX, mouseY);
 
         boolean searchFocused = searchField != null && searchField.isFocused();
         String qText = searchField != null ? searchField.getText() : "";
@@ -1435,7 +1482,7 @@ public class CarpetGuiScreen extends Screen {
             drawGlassBox(context, 4, y, cardRight - 4, boxH, 8, bg, border);
 
             boolean fav = isRuleFavorite(rule.name());
-            context.drawTextWithShadow(this.textRenderer, fav ? "★" : "☆", 9, y + (boxH - 8) / 2, fav ? ACCENT_GOLD : TXT_DIM);
+            drawStarIcon(context, 8, y + (boxH - STAR_DRAW_SIZE) / 2, STAR_DRAW_SIZE, fav, fav ? ACCENT_GOLD : TXT_DIM);
 
             int resetSepX = cardRight - 19;
             String currentVal = pendingChanges.getOrDefault(rule.name(), RuleHelper.toRuleString(rule.value()));

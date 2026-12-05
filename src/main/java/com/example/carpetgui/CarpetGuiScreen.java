@@ -23,12 +23,15 @@ import net.minecraft.text.OrderedText;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 import net.minecraft.util.Identifier;
+import org.lwjgl.BufferUtils;
 import org.lwjgl.glfw.GLFW;
+import org.lwjgl.opengl.GL11;
 
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -70,6 +73,7 @@ public class CarpetGuiScreen extends Screen {
     private static final Identifier TEX_GLASS_BORDER = Identifier.of("carpetgui", "dynamic/glass_border");
     private static final Identifier TEX_STAR_OFF = Identifier.of("carpetgui", "dynamic/star_off");
     private static final Identifier TEX_STAR_ON = Identifier.of("carpetgui", "dynamic/star_on");
+    private static final Identifier TEX_DISSOLVE = Identifier.of("carpetgui", "dynamic/dissolve_frame");
     private static boolean uiTexturesReady = false;
 
     // プリセット適用時のチャット通知ブロック用
@@ -97,6 +101,10 @@ public class CarpetGuiScreen extends Screen {
     private static final int ACCENT_GOLD = 0xFFFFD966;
     private static final int ACCENT_OK = 0xFF6EE7A0;
     private static final int SLIDER_FILL = 0xCC5E81AC;
+
+    // クローズ崩壊演出パラメータ
+    private static final float CLOSE_DURATION_SEC = 0.58f;
+    private static final int MAX_SHARDS = 180;
 
     private static final Set<String> GLOBAL_FAVORITES = new LinkedHashSet<>();
     private static boolean favoritesLoaded = false;
@@ -176,6 +184,22 @@ public class CarpetGuiScreen extends Screen {
     private String presetStatusMsg = "";
     private long presetStatusExpireMs = 0L;
 
+    // 崩壊クローズ演出用ステート
+    private boolean closing = false;
+    private boolean capturePending = false;
+    private float closeProgress = 0.0f;
+    private int dissolveW = 0;
+    private int dissolveH = 0;
+    private int[] capturedRgb = null;
+    private byte[] dissolveMask = null;
+    private float[] dissolveField = null;
+    private NativeImage dissolveImage = null;
+    private NativeImageBackedTexture dissolveTexture = null;
+    private final List<UiMaskRect> capturedUiRects = new ArrayList<>();
+    private final List<DissolveShard> dissolveShards = new ArrayList<>();
+    private final Random shardRng = new Random();
+    private int dissolveRngState = 1337;
+
     private static class OptionRect {
         final String option;
         final int x, y, w, h;
@@ -197,6 +221,37 @@ public class CarpetGuiScreen extends Screen {
             this.name = name;
             this.x = x;
             this.w = w;
+        }
+    }
+
+    private static class UiMaskRect {
+        final int x, y, w, h, radius;
+
+        UiMaskRect(int x, int y, int w, int h, int radius) {
+            this.x = x;
+            this.y = y;
+            this.w = w;
+            this.h = h;
+            this.radius = radius;
+        }
+    }
+
+    private static class DissolveShard {
+        float x, y;
+        float vx, vy;
+        float life, maxLife;
+        int size;
+        int rgb;
+
+        DissolveShard(float x, float y, float vx, float vy, float maxLife, int size, int rgb) {
+            this.x = x;
+            this.y = y;
+            this.vx = vx;
+            this.vy = vy;
+            this.life = 0.0f;
+            this.maxLife = maxLife;
+            this.size = size;
+            this.rgb = rgb;
         }
     }
 
@@ -628,6 +683,329 @@ public class CarpetGuiScreen extends Screen {
         if (Math.abs(target - next) < 0.01f) next = target;
         knobAnim.put(key, next);
         return next;
+    }
+
+    // --- 崩壊ディゾルブ演出ロジック ---
+
+    @Override
+    public void close() {
+        if (this.closing) {
+            super.close();
+            return;
+        }
+        if (this.client == null || this.width <= 0 || this.height <= 0) {
+            super.close();
+            return;
+        }
+        clearTextFieldFocus();
+        this.draggingScrollbar = false;
+        this.draggingSlider = false;
+        this.closing = true;
+        this.capturePending = true;
+        this.closeProgress = 0.0f;
+        this.dissolveShards.clear();
+    }
+
+    @Override
+    public void resize(MinecraftClient client, int width, int height) {
+        if (this.closing) {
+            super.close();
+            return;
+        }
+        super.resize(client, width, height);
+    }
+
+    @Override
+    public void removed() {
+        this.dissolveImage = null;
+        this.dissolveTexture = null;
+        this.capturedRgb = null;
+        this.dissolveMask = null;
+        this.dissolveField = null;
+        this.dissolveShards.clear();
+        super.removed();
+    }
+
+    private void recordMaskRect(int x, int y, int w, int h, int radius) {
+        if (this.capturePending && w > 0 && h > 0) {
+            this.capturedUiRects.add(new UiMaskRect(x, y, w, h, radius));
+        }
+    }
+
+    private static float hash2D(int ix, int iy, int seed) {
+        int n = ix * 374761393 + iy * 668265263 + seed * 1442695041;
+        n = (n ^ (n >>> 13)) * 1274126177;
+        n ^= (n >>> 16);
+        return (n & 0x00FFFFFF) / 16777216.0f;
+    }
+
+    private static float valueNoise(float x, float y, int seed) {
+        int ix = (int) Math.floor(x);
+        int iy = (int) Math.floor(y);
+        float fx = x - ix;
+        float fy = y - iy;
+        float ux = fx * fx * (3.0f - 2.0f * fx);
+        float uy = fy * fy * (3.0f - 2.0f * fy);
+
+        float v00 = hash2D(ix, iy, seed);
+        float v10 = hash2D(ix + 1, iy, seed);
+        float v01 = hash2D(ix, iy + 1, seed);
+        float v11 = hash2D(ix + 1, iy + 1, seed);
+
+        float a = v00 + (v10 - v00) * ux;
+        float b = v01 + (v11 - v01) * ux;
+        return a + (b - a) * uy;
+    }
+
+    private void fillRoundedMask(byte[] mask, int tw, int th, UiMaskRect rect) {
+        double sx = (double) tw / Math.max(1, this.width);
+        double sy = (double) th / Math.max(1, this.height);
+
+        double rx0 = rect.x * sx;
+        double ry0 = rect.y * sy;
+        double rx1 = (rect.x + rect.w) * sx;
+        double ry1 = (rect.y + rect.h) * sy;
+
+        int px0 = Math.max(0, (int) Math.floor(rx0));
+        int py0 = Math.max(0, (int) Math.floor(ry0));
+        int px1 = Math.min(tw - 1, (int) Math.ceil(rx1));
+        int py1 = Math.min(th - 1, (int) Math.ceil(ry1));
+        if (px0 > px1 || py0 > py1) return;
+
+        double halfW = (rx1 - rx0) * 0.5;
+        double halfH = (ry1 - ry0) * 0.5;
+        double cx = (rx0 + rx1) * 0.5;
+        double cy = (ry0 + ry1) * 0.5;
+        double r = Math.min(rect.radius * Math.min(sx, sy), Math.min(halfW, halfH));
+        double bx = Math.max(0.0, halfW - r);
+        double by = Math.max(0.0, halfH - r);
+
+        for (int y = py0; y <= py1; y++) {
+            double dy = Math.max(0.0, Math.abs((y + 0.5) - cy) - by);
+            int row = y * tw;
+            for (int x = px0; x <= px1; x++) {
+                double dx = Math.max(0.0, Math.abs((x + 0.5) - cx) - bx);
+                double dist = Math.sqrt(dx * dx + dy * dy) - r;
+                double cov = clamp01(0.5 - dist);
+                int a = (int) Math.round(255.0 * cov);
+                if (a > (mask[row + x] & 0xFF)) {
+                    mask[row + x] = (byte) a;
+                }
+            }
+        }
+    }
+
+    private void captureDissolveFrame() {
+        try {
+            if (this.client == null) {
+                super.close();
+                return;
+            }
+            int fbW = this.client.getWindow().getFramebufferWidth();
+            int fbH = this.client.getWindow().getFramebufferHeight();
+            if (fbW <= 0 || fbH <= 0) {
+                super.close();
+                return;
+            }
+
+            ByteBuffer buf = BufferUtils.createByteBuffer(fbW * fbH * 4);
+            GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT, 1);
+            GL11.glReadPixels(0, 0, fbW, fbH, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, buf);
+
+            this.dissolveW = Math.max(64, Math.min(fbW, Math.min(this.width, 760)));
+            this.dissolveH = Math.max(36, (int) Math.round((double) this.dissolveW * this.height / Math.max(1, this.width)));
+
+            int total = this.dissolveW * this.dissolveH;
+            this.capturedRgb = new int[total];
+            this.dissolveMask = new byte[total];
+            this.dissolveField = new float[total];
+
+            for (UiMaskRect rect : this.capturedUiRects) {
+                fillRoundedMask(this.dissolveMask, this.dissolveW, this.dissolveH, rect);
+            }
+
+            NativeImage img = new NativeImage(this.dissolveW, this.dissolveH, true);
+            int seed1 = this.shardRng.nextInt(100000);
+            int seed2 = seed1 + 7919;
+            int seed3 = seed2 + 15485;
+            float aspect = (float) this.dissolveH / Math.max(1.0f, (float) this.dissolveW);
+
+            float minF = Float.MAX_VALUE;
+            float maxF = -Float.MAX_VALUE;
+
+            for (int y = 0; y < this.dissolveH; y++) {
+                float v = (y + 0.5f) / this.dissolveH;
+                int srcY = Math.max(0, Math.min(fbH - 1, fbH - 1 - (int) (v * fbH)));
+                int row = y * this.dissolveW;
+                for (int x = 0; x < this.dissolveW; x++) {
+                    int idx = row + x;
+                    int maskA = this.dissolveMask[idx] & 0xFF;
+                    if (maskA == 0) {
+                        img.setColorArgb(x, y, 0);
+                        continue;
+                    }
+
+                    float u = (x + 0.5f) / this.dissolveW;
+                    int srcX = Math.max(0, Math.min(fbW - 1, (int) (u * fbW)));
+                    int off = (srcY * fbW + srcX) * 4;
+                    int r = buf.get(off) & 0xFF;
+                    int g = buf.get(off + 1) & 0xFF;
+                    int b = buf.get(off + 2) & 0xFF;
+                    int rgb = (r << 16) | (g << 8) | b;
+                    this.capturedRgb[idx] = rgb;
+                    img.setColorArgb(x, y, (maskA << 24) | rgb);
+
+                    float n1 = valueNoise(u * 12.0f, v * 12.0f * aspect, seed1);
+                    float n2 = valueNoise(u * 26.0f, v * 26.0f * aspect, seed2);
+                    float n3 = valueNoise(u * 56.0f, v * 56.0f * aspect, seed3);
+                    float fbm = n1 * 0.54f + n2 * 0.30f + n3 * 0.16f;
+                    float dir = u * 0.22f + v * 0.44f;
+                    float f = fbm * 0.68f + dir * 0.52f;
+                    this.dissolveField[idx] = f;
+                    if (f < minF) minF = f;
+                    if (f > maxF) maxF = f;
+                }
+            }
+
+            float range = Math.max(0.001f, maxF - minF);
+            for (int i = 0; i < total; i++) {
+                if ((this.dissolveMask[i] & 0xFF) != 0) {
+                    this.dissolveField[i] = (this.dissolveField[i] - minF) / range;
+                }
+            }
+
+            NativeImageBackedTexture tex = new NativeImageBackedTexture(img);
+            tex.setFilter(true, false);
+            this.client.getTextureManager().registerTexture(TEX_DISSOLVE, tex);
+            this.dissolveImage = img;
+            this.dissolveTexture = tex;
+            this.dissolveRngState = seed1 ^ 0x5A5A5A5A;
+
+            if (this.searchField != null) this.searchField.visible = false;
+            if (this.valueEditField != null) this.valueEditField.visible = false;
+        } catch (Throwable ignored) {
+            super.close();
+        }
+    }
+
+    private int nextFastRand() {
+        int x = this.dissolveRngState;
+        x ^= (x << 13);
+        x ^= (x >>> 17);
+        x ^= (x << 5);
+        this.dissolveRngState = x;
+        return x & 0x7FFFFFFF;
+    }
+
+    private void renderClosingDissolve(DrawContext context) {
+        if (this.dissolveImage == null || this.dissolveTexture == null
+                || this.dissolveMask == null || this.dissolveField == null || this.capturedRgb == null) {
+            super.close();
+            return;
+        }
+
+        this.closeProgress += this.dt / CLOSE_DURATION_SEC;
+        if (this.closeProgress >= 1.0f) {
+            super.close();
+            return;
+        }
+
+        float p = this.closeProgress;
+        float bgFade = Math.max(0.0f, 1.0f - p * 1.25f);
+        if (bgFade > 0.01f) {
+            int topA = (int) (((BACKDROP_TOP >>> 24) & 0xFF) * bgFade);
+            int botA = (int) (((BACKDROP_BOTTOM >>> 24) & 0xFF) * bgFade);
+            context.fillGradient(0, 0, this.width, this.height,
+                    (topA << 24) | (BACKDROP_TOP & 0x00FFFFFF),
+                    (botA << 24) | (BACKDROP_BOTTOM & 0x00FFFFFF));
+        }
+
+        float eased = (float) Math.pow(p, 1.08);
+        float threshold = eased * 1.14f - 0.04f;
+        float whiteBand = 0.024f;
+        float glowBand = 0.068f;
+        float sinkY = p * p * 7.0f;
+
+        boolean dirty = false;
+        int w = this.dissolveW;
+        int h = this.dissolveH;
+        float toGuiX = (float) this.width / Math.max(1, w);
+        float toGuiY = (float) this.height / Math.max(1, h);
+
+        for (int y = 0; y < h; y++) {
+            int row = y * w;
+            for (int x = 0; x < w; x++) {
+                int idx = row + x;
+                int maskA = this.dissolveMask[idx] & 0xFF;
+                if (maskA == 0) continue;
+
+                float d = this.dissolveField[idx] - threshold;
+                if (d >= glowBand) continue;
+
+                dirty = true;
+                if (d <= 0.0f) {
+                    this.dissolveImage.setColorArgb(x, y, 0);
+                    this.dissolveMask[idx] = 0;
+
+                    if (this.dissolveShards.size() < MAX_SHARDS && (nextFastRand() % 340) == 0) {
+                        float gx = x * toGuiX;
+                        float gy = y * toGuiY + sinkY;
+                        float vx = ((nextFastRand() % 100) / 100.0f - 0.5f) * 28.0f;
+                        float vy = 16.0f + (nextFastRand() % 40);
+                        float maxLife = 0.22f + (nextFastRand() % 20) * 0.01f;
+                        int sz = (nextFastRand() % 3 == 0) ? 2 : 1;
+                        int shardRgb = (nextFastRand() % 2 == 0) ? 0xE6F6FF : this.capturedRgb[idx];
+                        this.dissolveShards.add(new DissolveShard(gx, gy, vx, vy, maxLife, sz, shardRgb));
+                    }
+                } else if (d < whiteBand) {
+                    float edgeFade = Math.min(1.0f, d / 0.008f);
+                    int a = (int) Math.round(maskA * edgeFade);
+                    this.dissolveImage.setColorArgb(x, y, (a << 24) | 0x00FFFFFF);
+                } else {
+                    float t = 1.0f - (d - whiteBand) / (glowBand - whiteBand);
+                    float glowT = t * t;
+                    int rgb = this.capturedRgb[idx];
+                    int r = (rgb >>> 16) & 0xFF;
+                    int g = (rgb >>> 8) & 0xFF;
+                    int b = rgb & 0xFF;
+
+                    int nr = Math.min(255, (int) (r + (205 - r) * glowT + 50 * glowT * glowT));
+                    int ng = Math.min(255, (int) (g + (235 - g) * glowT + 20 * glowT * glowT));
+                    int nb = Math.min(255, (int) (b + (255 - b) * glowT));
+                    this.dissolveImage.setColorArgb(x, y, (maskA << 24) | (nr << 16) | (ng << 8) | nb);
+                }
+            }
+        }
+
+        if (dirty) {
+            this.dissolveTexture.upload();
+        }
+
+        context.drawTexture(RenderLayer::getGuiTextured, TEX_DISSOLVE,
+                0, Math.round(sinkY), 0.0f, 0.0f,
+                this.width, this.height,
+                this.dissolveW, this.dissolveH,
+                this.dissolveW, this.dissolveH, 0xFFFFFFFF);
+
+        // 崩れ落ちる破片パーティクルの更新・描画
+        Iterator<DissolveShard> it = this.dissolveShards.iterator();
+        while (it.hasNext()) {
+            DissolveShard s = it.next();
+            s.life += this.dt;
+            if (s.life >= s.maxLife) {
+                it.remove();
+                continue;
+            }
+            s.vy += 260.0f * this.dt;
+            s.x += s.vx * this.dt;
+            s.y += s.vy * this.dt;
+
+            float alpha = Math.max(0.0f, 1.0f - (s.life / s.maxLife));
+            int a = (int) (230 * alpha);
+            int sx = Math.round(s.x);
+            int sy = Math.round(s.y);
+            context.fill(sx, sy, sx + s.size, sy + s.size, (a << 24) | (s.rgb & 0x00FFFFFF));
+        }
     }
 
     private static Path getGlobalFavoritesFile() {
@@ -1254,14 +1632,32 @@ public class CarpetGuiScreen extends Screen {
         dt = lastTimeNs == 0 ? 0.016f : Math.min(0.1f, (now - lastTimeNs) / 1e9f);
         lastTimeNs = now;
 
+        if (this.closing && !this.capturePending) {
+            renderClosingDissolve(context);
+            return;
+        }
+
+        if (this.capturePending) {
+            this.capturedUiRects.clear();
+        }
+
         this.applyBlur();
         context.fillGradient(0, 0, this.width, this.height, BACKDROP_TOP, BACKDROP_BOTTOM);
 
-        renderTabsAndIcons(context, mouseX, mouseY);
-        renderRuleList(context, mouseX, mouseY);
-        renderRightPanel(context, mouseX, mouseY);
+        int effMouseX = this.capturePending ? -1000 : mouseX;
+        int effMouseY = this.capturePending ? -1000 : mouseY;
 
-        super.render(context, mouseX, mouseY, delta);
+        renderTabsAndIcons(context, effMouseX, effMouseY);
+        renderRuleList(context, effMouseX, effMouseY);
+        renderRightPanel(context, effMouseX, effMouseY);
+
+        super.render(context, effMouseX, effMouseY, delta);
+
+        if (this.capturePending) {
+            context.draw();
+            captureDissolveFrame();
+            this.capturePending = false;
+        }
     }
 
     private int getSearchIconX() {
@@ -1340,6 +1736,7 @@ public class CarpetGuiScreen extends Screen {
 
             int barW = Math.min(availW, totalIdeal + 4);
             drawGlassBox(context, startX, barY, barW, barH, 8, 0x48161C26, 0x52DCE8F8);
+            recordMaskRect(startX, barY, barW, barH, 8);
 
             int innerX = startX + 2;
             int innerW = Math.max(20, barW - 4);
@@ -1423,6 +1820,9 @@ public class CarpetGuiScreen extends Screen {
         }
         int lensColor = (searchFocused || !qText.isEmpty()) ? ACCENT_SKY : TXT_MAIN;
         context.drawCenteredTextWithShadow(this.textRenderer, "🔍", getSearchIconX() + 8, 8, lensColor);
+
+        int sMaskX = qText.isEmpty() ? (getSearchIconX() - 2) : (getSearchInputX() - 2);
+        recordMaskRect(sMaskX, 4, this.width - 4 - sMaskX, 16, 5);
     }
 
     private void drawToggleSwitch(DrawContext context, String ruleKey, int rightX, int centerY, boolean isOn) {
@@ -1452,6 +1852,8 @@ public class CarpetGuiScreen extends Screen {
                     ? "お気に入り登録されたルールはありません（左端の星で追加）"
                     : (TAB_MODIFIED.equals(selectedTab) ? "変更されたルールはありません" : "該当するルールが見つかりません");
             context.drawCenteredTextWithShadow(this.textRenderer, emptyMsg, cardRight / 2, CONTENT_TOP + 30, TXT_DIM);
+            int msgW = this.textRenderer.getWidth(emptyMsg) + 8;
+            recordMaskRect(cardRight / 2 - msgW / 2, CONTENT_TOP + 28, msgW, 14, 4);
         }
 
         for (int i = 0; i < filteredRules.size(); i++) {
@@ -1467,6 +1869,12 @@ public class CarpetGuiScreen extends Screen {
             int bg = isSelected ? SURFACE_CARD_ACTIVE : (isHovered ? SURFACE_CARD_HOVER : SURFACE_CARD);
             int border = isSelected ? BORDER_ACTIVE : (isModified ? BORDER_MODIFIED : (isHovered ? BORDER_HOVER : BORDER_CARD));
             drawGlassBox(context, 4, y, cardRight - 4, boxH, 8, bg, border);
+
+            int clipTop = Math.max(CONTENT_TOP, y);
+            int clipBot = Math.min(listBottom, y + boxH);
+            if (clipBot > clipTop) {
+                recordMaskRect(4, clipTop, cardRight - 4, clipBot - clipTop, 8);
+            }
 
             boolean fav = isRuleFavorite(rule.name());
             boolean starHover = isHovered && mouseX <= 20;
@@ -1535,6 +1943,7 @@ public class CarpetGuiScreen extends Screen {
             drawNineSlice(context, TEX_GLASS_FILL, barX, trackTop, barW, trackH, 2, 0x30FFFFFF);
             int thumbColor = draggingScrollbar ? 0xEEFFFFFF : (barHover ? 0xCCF0F6FF : 0x99DCE4F0);
             drawNineSlice(context, TEX_GLASS_FILL, barX, thumbY, barW, thumbH, 2, thumbColor);
+            recordMaskRect(barX, trackTop, barW, trackH, 2);
         }
     }
 
@@ -1563,6 +1972,7 @@ public class CarpetGuiScreen extends Screen {
         int panelHeight = Math.max(48, topOfBottomControls - panelY - 4);
 
         drawGlassBox(context, panelX, panelY, panelWidth, panelHeight, 8, SURFACE_PANEL, BORDER_CARD);
+        recordMaskRect(panelX, panelY, panelWidth, panelHeight, 8);
 
         int contentTop = panelY + 6;
         int contentBottom = panelY + panelHeight - 6;
@@ -1634,6 +2044,7 @@ public class CarpetGuiScreen extends Screen {
             if (!currentRuleIsBoolean && selectedRule != null) {
                 boolean focused = valueEditField != null && valueEditField.isFocused();
                 drawGlassBox(context, editFieldX, editFieldY, editFieldW, editFieldH, 6, SURFACE_CTRL, focused ? BORDER_ACTIVE : BORDER_CARD);
+                recordMaskRect(editFieldX, editFieldY, editFieldW, editFieldH, 6);
             }
         }
 
@@ -1662,6 +2073,7 @@ public class CarpetGuiScreen extends Screen {
                 int border = isSel ? BORDER_ACTIVE : (hov ? BORDER_HOVER : BORDER_CARD);
                 int txtCol = isSel ? TXT_MAIN : (hasData ? ACCENT_SKY : TXT_DIM);
                 drawGlassBox(context, sx, presetSlotsY, sw, presetSlotsH, 6, bg, border);
+                recordMaskRect(sx, presetSlotsY, sw, presetSlotsH, 6);
                 context.drawCenteredTextWithShadow(this.textRenderer, String.valueOf(s), sx + sw / 2, presetSlotsY + 3, txtCol);
             }
 
@@ -1672,7 +2084,9 @@ public class CarpetGuiScreen extends Screen {
             drawBtn(context, applyX, presetActionsY, applyW, presetActionsH, "適用", ACCENT_SKY, mouseX, mouseY, false);
         } else if (System.currentTimeMillis() < presetStatusExpireMs && !presetStatusMsg.isEmpty()) {
             int maxW = Math.max(20, this.cancelBtnX - this.presetAreaX - 4);
-            context.drawTextWithShadow(this.textRenderer, this.textRenderer.trimToWidth(presetStatusMsg, maxW), presetAreaX + 2, presetSlotsY + 3, ACCENT_OK);
+            String trimmed = this.textRenderer.trimToWidth(presetStatusMsg, maxW);
+            context.drawTextWithShadow(this.textRenderer, trimmed, presetAreaX + 2, presetSlotsY + 3, ACCENT_OK);
+            recordMaskRect(presetAreaX, presetSlotsY + 1, this.textRenderer.getWidth(trimmed) + 6, 12, 3);
         }
     }
 
@@ -1681,6 +2095,7 @@ public class CarpetGuiScreen extends Screen {
         int bg = accent ? (hovered ? 0xB82EA043 : 0x90238636) : (hovered ? SURFACE_CARD_HOVER : SURFACE_CTRL);
         int border = accent ? ACCENT_OK : (hovered ? BORDER_HOVER : BORDER_CARD);
         drawGlassBox(context, x, y, w, h, 7, bg, border);
+        recordMaskRect(x, y, w, h, 7);
         context.drawCenteredTextWithShadow(this.textRenderer, label, x + w / 2, y + (h - 8) / 2, textColor);
     }
 
@@ -1692,6 +2107,7 @@ public class CarpetGuiScreen extends Screen {
         String activeVal = pendingChanges.getOrDefault(selectedRule.name(), RuleHelper.toRuleString(selectedRule.value()));
         int labelY = this.modeBtnY - 42;
         context.drawTextWithShadow(this.textRenderer, "選択肢:", panelX + 4, labelY, TXT_SUB);
+        recordMaskRect(panelX + 2, labelY - 1, 44, 11, 2);
 
         int btnY = labelY + 10;
         int btnH = 14;
@@ -1708,6 +2124,7 @@ public class CarpetGuiScreen extends Screen {
             }
             boolean isCurrent = opt.equalsIgnoreCase(activeVal);
             drawGlassBox(context, curX, btnY, bw, btnH, 6, isCurrent ? 0x983B7A57 : SURFACE_CTRL, isCurrent ? ACCENT_OK : BORDER_CARD);
+            recordMaskRect(curX, btnY, bw, btnH, 6);
             context.drawCenteredTextWithShadow(this.textRenderer, this.textRenderer.trimToWidth(opt, Math.max(8, bw - 4)), curX + bw / 2, btnY + 3, TXT_MAIN);
             optionRects.add(new OptionRect(opt, curX, btnY, bw, btnH));
             curX += bw + gap;
@@ -1736,6 +2153,7 @@ public class CarpetGuiScreen extends Screen {
         }
         int markerX = sliderX + (int) Math.round(ratio * Math.max(0, sliderWidth - 3));
         context.fill(markerX, sliderY - 2, markerX + 3, sliderY + SLIDER_HEIGHT + 2, TXT_MAIN);
+        recordMaskRect(sliderX - 1, sliderY - 2, sliderWidth + 2, SLIDER_HEIGHT + 4, 2);
     }
 
     private void updateValueFromMouseSlider(double mouseX) {
@@ -1797,6 +2215,7 @@ public class CarpetGuiScreen extends Screen {
 
     @Override
     public boolean charTyped(char chr, int modifiers) {
+        if (this.closing) return true;
         if (searchField != null && !searchField.isFocused()
                 && (valueEditField == null || !valueEditField.isFocused())
                 && !Character.isISOControl(chr)) {
@@ -1809,6 +2228,13 @@ public class CarpetGuiScreen extends Screen {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (this.closing) {
+            if (!this.capturePending && (keyCode == GLFW.GLFW_KEY_ESCAPE || isOpenKey(keyCode, scanCode))) {
+                super.close();
+            }
+            return true;
+        }
+
         if (keyCode == GLFW.GLFW_KEY_ESCAPE) return super.keyPressed(keyCode, scanCode, modifiers);
 
         boolean typingInField = (searchField != null && searchField.isFocused())
@@ -1842,6 +2268,8 @@ public class CarpetGuiScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (this.closing) return true;
+
         if (button == 1) {
             boolean clickedValueBox = valueEditField != null && valueEditField.visible
                     && isInside(mouseX, mouseY, editFieldX, editFieldY, editFieldW, editFieldH);
@@ -2027,6 +2455,7 @@ public class CarpetGuiScreen extends Screen {
 
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double deltaX, double deltaY) {
+        if (this.closing) return true;
         if (this.draggingScrollbar && button == 0) {
             updateScrollFromMouseY(mouseY);
             return true;
@@ -2040,6 +2469,7 @@ public class CarpetGuiScreen extends Screen {
 
     @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        if (this.closing) return true;
         if (this.draggingScrollbar) {
             this.draggingScrollbar = false;
             return true;
@@ -2066,6 +2496,7 @@ public class CarpetGuiScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
+        if (this.closing) return true;
         int listWidth = (int) (this.width * 0.62);
         if (mouseX <= listWidth) {
             int maxScroll = getMaxScrollOffset();

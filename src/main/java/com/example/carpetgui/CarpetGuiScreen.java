@@ -1,2197 +1,565 @@
 package com.example.carpetgui;
 
-import carpet.CarpetServer;
-import carpet.api.settings.CarpetRule;
-import carpet.api.settings.RuleHelper;
-import carpet.api.settings.SettingsManager;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
-import net.fabricmc.loader.api.FabricLoader;
-import net.fabricmc.loader.api.ModContainer;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.widget.TextFieldWidget;
-import net.minecraft.client.option.KeyBinding;
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.resource.language.I18n;
-import net.minecraft.client.sound.PositionedSoundInstance;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.NativeImageBackedTexture;
-import net.minecraft.network.message.ChatVisibility;
-import net.minecraft.sound.SoundEvents;
-import net.minecraft.text.OrderedText;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
-import net.minecraft.util.Identifier;
-import org.lwjgl.glfw.GLFW;
-
-import java.io.IOException;
-import java.lang.reflect.Field;
-import java.lang.reflect.Method;
-import java.lang.reflect.Modifier;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.*;
-import java.util.jar.JarEntry;
-import java.util.jar.JarInputStream;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-import java.util.stream.Collectors;
-
-public class CarpetGuiScreen extends Screen {
-    private static final String TAB_FAVORITES = "FAVORITES";
-    private static final String TAB_ALL = "すべて";
-    private static final String TAB_MODIFIED = "変更済み";
-    private static final String TAB_CCA = "Crystal Addition";
-    private static final int TOP_BAR_HEIGHT = 22;
-    private static final int SEARCH_INPUT_W = 54;
-    private static final int SEARCH_GAP_FROM_ICON = 14;
-
-    private static final int TOGGLE_DRAW_W = 28;
-    private static final int TOGGLE_DRAW_H = 14;
-    private static final int TEX_SCALE = 4;
-    private static final int TOGGLE_TEX_W = TOGGLE_DRAW_W * TEX_SCALE;
-    private static final int TOGGLE_TEX_H = TOGGLE_DRAW_H * TEX_SCALE;
-    private static final int KNOB_TEX_SIZE = TOGGLE_DRAW_H * TEX_SCALE;
-
-    private static final int ROUND_TEX_SIZE = 64;
-    private static final int ROUND_TEX_CORNER = 24;
-
-    private static final Identifier TEX_TRACK_OFF = Identifier.of("carpetgui", "dynamic/toggle_track_off");
-    private static final Identifier TEX_TRACK_ON = Identifier.of("carpetgui", "dynamic/toggle_track_on");
-    private static final Identifier TEX_KNOB = Identifier.of("carpetgui", "dynamic/toggle_knob");
-    private static final Identifier TEX_GLASS_FILL = Identifier.of("carpetgui", "dynamic/glass_fill");
-    private static final Identifier TEX_GLASS_BORDER = Identifier.of("carpetgui", "dynamic/glass_border");
-    private static boolean uiTexturesReady = false;
-
-    // ベースカラー
-    private static final int BACKDROP_TOP = 0x5206080E;
-    private static final int BACKDROP_BOTTOM = 0x8204060A;
-    private static final int SURFACE_CARD = 0x6E2A313D;
-    private static final int SURFACE_CARD_HOVER = 0x8C3A4454;
-    private static final int SURFACE_PANEL = 0x68202630;
-    private static final int SURFACE_CTRL = 0x7A2A3240;
-
-    private static final int BORDER_CARD = 0x9AE8EFF8;
-    private static final int BORDER_HOVER = 0xDDFFFFFF;
-    private static final int BORDER_MODIFIED = 0xFFFFDF80;
-
-    private static final int TXT_MAIN = 0xFFF7F9FC;
-    private static final int TXT_SUB = 0xFFC0CAD8;
-    private static final int TXT_DIM = 0xFF8490A2;
-    private static final int ACCENT_GOLD = 0xFFFFE08A;
-    private static final int ACCENT_OK = 0xFF6EE7A0;
-
-    // カラーテーマ定義（ブルー / エメラルド / パープル / アンバー / モノトーン）
-    private static final int[] THEME_ACTIVE_BG = {0x9C2D4668, 0x9C235946, 0x9C4B346E, 0x9C6B4B22, 0x9C4E5560};
-    private static final int[] THEME_ACTIVE_BORDER = {0xFF7CC4FF, 0xFF6EE7B7, 0xFFC4A1FF, 0xFFFFCC70, 0xFFE6ECF5};
-    private static final int[] THEME_ACCENT = {0xFF9FD0FF, 0xFF86EFAC, 0xFFD8B4FE, 0xFFFDE08A, 0xFFE2E8F0};
-    private static final int[] THEME_SLIDER = {0xCC5E81AC, 0xCC34A876, 0xCC8E64C7, 0xCCD69E3B, 0xCC9AA5B4};
-
-    private static boolean soundEnabled = true;
-    private static int themeIndex = 0;
-    private static boolean uiSettingsLoaded = false;
-
-    private static final Set<String> GLOBAL_FAVORITES = new LinkedHashSet<>();
-    private static boolean favoritesLoaded = false;
-
-    private static final Map<Integer, Map<String, String>> GLOBAL_PRESETS = new LinkedHashMap<>();
-    private static boolean presetsLoaded = false;
-
-    // Mod内蔵の公式説明文キャッシュ＆ダンプ済みフラグ
-    private static final Map<String, String> MOD_DESC_JA = new HashMap<>();
-    private static final Map<String, String> MOD_DESC_EN = new HashMap<>();
-    private static final Map<String, String> MOD_DESC_ZH = new HashMap<>();
-    private static final Map<String, List<String>> MOD_EXTRA_JA = new HashMap<>();
-    private static final Map<String, List<String>> MOD_EXTRA_EN = new HashMap<>();
-    private static final Map<String, List<String>> MOD_EXTRA_ZH = new HashMap<>();
-    private static boolean modLangsLoaded = false;
-    private static boolean rulesDumpedThisSession = false;
-
-    private final List<String> tabs = new ArrayList<>();
-    private String selectedTab = TAB_ALL;
-
-    private final List<CarpetRule<?>> allRules = new ArrayList<>();
-    private final Map<CarpetRule<?>, String> ruleSources = new IdentityHashMap<>();
-    private final Set<CarpetRule<?>> ccaRules = Collections.newSetFromMap(new IdentityHashMap<>());
-    private List<CarpetRule<?>> filteredRules = new ArrayList<>();
-    private CarpetRule<?> selectedRule = null;
-
-    private final Map<String, String> pendingChanges = new LinkedHashMap<>();
-    private boolean permanentMode = true;
-
-    private final Map<String, Float> knobAnim = new HashMap<>();
-    private long lastTimeNs = 0L;
-    private float dt = 0.016f;
-
-    private int scrollOffset = 0;
-    private static final int ROW_HEIGHT = 28;
-    private boolean draggingScrollbar = false;
-    private double scrollbarDragOffsetY = 0.0;
-
-    // 右詳細パネルのスクロール状態
-    private int detailScrollOffset = 0;
-    private int detailMaxScroll = 0;
-
-    // プリセット適用時のチャットログ抑制用
-    private ChatVisibility savedChatVisibility = null;
-    private long suppressChatUntilMs = 0L;
-
-    private TextFieldWidget searchField;
-    private TextFieldWidget valueEditField;
-    private boolean updatingValueField = false;
-
-    private boolean currentRuleIsBoolean = false;
-    private List<String> currentRuleOptions = new ArrayList<>();
-    private final List<OptionRect> optionRects = new ArrayList<>();
-
-    private boolean sliderActive = false;
-    private boolean draggingSlider = false;
-    private boolean sliderIsFloat = false;
-    private double sliderMin = 0.0;
-    private double sliderMax = 100.0;
-    private int sliderX = 0;
-    private int sliderY = 0;
-    private int sliderWidth = 100;
-    private static final int SLIDER_HEIGHT = 6;
-
-    private int rightPanelX = 0;
-    private int rightPanelWidth = 100;
-    private int editFieldX = 0;
-    private int editFieldY = 0;
-    private int editFieldW = 100;
-    private int editFieldH = 14;
-
-    private int modeBtnX, modeBtnY, modeBtnW, modeBtnH;
-    private int cancelBtnX, cancelBtnY, cancelBtnW, cancelBtnH;
-    private int saveBtnX, saveBtnY, saveBtnW, saveBtnH;
-
-    // サウンド・テーマ切替ミニボタン座標
-    private int soundBtnX, soundBtnY, soundBtnSize = 14;
-    private int themeBtnX, themeBtnY, themeBtnSize = 14;
-
-    private boolean presetMenuOpen = false;
-    private int selectedPresetSlot = 1;
-    private int presetAreaX, presetAreaW;
-    private int presetToggleY, presetToggleH;
-    private int presetSlotsY, presetSlotsH;
-    private int presetActionsY, presetActionsH;
-    private String presetStatusMsg = "";
-    private long presetStatusExpireMs = 0L;
-
-    private static class OptionRect {
-        final String option;
-        final int x, y, w, h;
-
-        OptionRect(String option, int x, int y, int w, int h) {
-            this.option = option;
-            this.x = x;
-            this.y = y;
-            this.w = w;
-            this.h = h;
-        }
-    }
-
-    public CarpetGuiScreen() {
-        super(Text.literal("Carpet Mod GUI"));
-        ensureUiSettingsLoaded();
-        ensureFavoritesLoaded();
-        ensurePresetsLoaded();
-        ensureModLangsLoaded();
-    }
-
-    private int themeActiveBg() {
-        return THEME_ACTIVE_BG[Math.floorMod(themeIndex, THEME_ACTIVE_BG.length)];
-    }
-
-    private int themeActiveBorder() {
-        return THEME_ACTIVE_BORDER[Math.floorMod(themeIndex, THEME_ACTIVE_BORDER.length)];
-    }
-
-    private int themeAccent() {
-        return THEME_ACCENT[Math.floorMod(themeIndex, THEME_ACCENT.length)];
-    }
-
-    private int themeSlider() {
-        return THEME_SLIDER[Math.floorMod(themeIndex, THEME_SLIDER.length)];
-    }
-
-    private void playUiSound(float pitch, float volume) {
-        if (!soundEnabled || this.client == null) return;
-        this.client.getSoundManager().play(
-                PositionedSoundInstance.master(SoundEvents.UI_BUTTON_CLICK.value(), pitch, volume)
-        );
-    }
-
-    private void beginChatSuppression(long durationMs) {
-        if (this.client == null || this.client.options == null) return;
-        if (this.savedChatVisibility == null) {
-            this.savedChatVisibility = this.client.options.getChatVisibility().getValue();
-        }
-        this.client.options.getChatVisibility().setValue(ChatVisibility.HIDDEN);
-        this.suppressChatUntilMs = System.currentTimeMillis() + durationMs;
-    }
-
-    private void updateChatSuppression() {
-        if (this.savedChatVisibility != null && System.currentTimeMillis() >= this.suppressChatUntilMs) {
-            restoreChatVisibility();
-        }
-    }
-
-    private void restoreChatVisibility() {
-        if (this.savedChatVisibility != null) {
-            if (this.client != null && this.client.options != null) {
-                this.client.options.getChatVisibility().setValue(this.savedChatVisibility);
-            }
-            this.savedChatVisibility = null;
-            this.suppressChatUntilMs = 0L;
-        }
-    }
-
-    @Override
-    public void tick() {
-        super.tick();
-        updateChatSuppression();
-    }
-
-    @Override
-    public void removed() {
-        restoreChatVisibility();
-        super.removed();
-    }
-
-    // --- Mod内蔵言語ファイル読み込み＆全ルールダンプ ---
-
-    private static synchronized void ensureModLangsLoaded() {
-        if (modLangsLoaded) return;
-        modLangsLoaded = true;
-        try {
-            for (ModContainer mod : FabricLoader.getInstance().getAllMods()) {
-                String modId = mod.getMetadata().getId().toLowerCase(Locale.ROOT);
-                if (modId.equals("minecraft") || modId.equals("java") || modId.equals("fabricloader")
-                        || modId.equals("mixinextras") || (modId.startsWith("fabric-") && !modId.contains("carpet"))) {
-                    continue;
-                }
-                for (Path root : mod.getRootPaths()) {
-                    Path assetsDir = root.resolve("assets");
-                    if (!Files.isDirectory(assetsDir)) continue;
-                    try (var walk = Files.walk(assetsDir, 6)) {
-                        walk.filter(Files::isRegularFile).forEach(p -> {
-                            String rel = assetsDir.relativize(p).toString().replace('\\', '/').toLowerCase(Locale.ROOT);
-                            if (!rel.contains("/lang/")) return;
-                            boolean isJa = rel.endsWith("/ja_jp.json") || rel.endsWith("/ja_jp.yml");
-                            boolean isEn = rel.endsWith("/en_us.json") || rel.endsWith("/en_us.yml");
-                            boolean isZh = rel.endsWith("/zh_cn.json") || rel.endsWith("/zh_cn.yml");
-                            if (!isJa && !isEn && !isZh) return;
-
-                            try {
-                                String content = Files.readString(p, StandardCharsets.UTF_8);
-                                if (!content.toLowerCase(Locale.ROOT).contains("rule")) return;
-                                Map<String, String> flat = new LinkedHashMap<>();
-                                if (rel.endsWith(".json")) {
-                                    JsonElement elem = JsonParser.parseString(content);
-                                    collectJsonStrings("", elem, flat);
-                                } else {
-                                    collectYmlStrings(content, flat);
-                                }
-                                if (isJa) indexLangEntries(flat, MOD_DESC_JA, MOD_EXTRA_JA);
-                                else if (isEn) indexLangEntries(flat, MOD_DESC_EN, MOD_EXTRA_EN);
-                                else indexLangEntries(flat, MOD_DESC_ZH, MOD_EXTRA_ZH);
-                            } catch (Throwable ignored) {
-                            }
-                        });
-                    } catch (Throwable ignored) {
-                    }
-                }
-            }
-        } catch (Throwable ignored) {
-        }
-    }
-
-    private static void collectJsonStrings(String prefix, JsonElement elem, Map<String, String> out) {
-        if (elem == null || elem.isJsonNull()) return;
-        if (elem.isJsonObject()) {
-            JsonObject obj = elem.getAsJsonObject();
-            for (Map.Entry<String, JsonElement> e : obj.entrySet()) {
-                String key = prefix.isEmpty() ? e.getKey() : (prefix + "." + e.getKey());
-                collectJsonStrings(key, e.getValue(), out);
-            }
-        } else if (elem.isJsonArray()) {
-            int idx = 0;
-            for (JsonElement item : elem.getAsJsonArray()) {
-                collectJsonStrings(prefix + "." + idx, item, out);
-                idx++;
-            }
-        } else if (elem.isJsonPrimitive() && elem.getAsJsonPrimitive().isString()) {
-            out.put(prefix, elem.getAsString());
-        }
-    }
-
-    private static void collectYmlStrings(String content, Map<String, String> out) {
-        Deque<Integer> indentStack = new ArrayDeque<>();
-        Deque<String> keyStack = new ArrayDeque<>();
-        int listIdx = 0;
-        for (String rawLine : content.split("\r?\n")) {
-            String trimmed = rawLine.trim();
-            if (trimmed.isEmpty() || trimmed.startsWith("#")) continue;
-            int indent = 0;
-            while (indent < rawLine.length() && rawLine.charAt(indent) == ' ') indent++;
-
-            if (trimmed.startsWith("- ") && !keyStack.isEmpty()) {
-                while (!indentStack.isEmpty() && indentStack.peek() > indent) {
-                    indentStack.pop();
-                    keyStack.pop();
-                }
-                String itemVal = stripQuotes(trimmed.substring(2).trim());
-                if (!itemVal.isEmpty()) {
-                    String prefix = joinStack(keyStack);
-                    out.put(prefix + "." + (listIdx++), itemVal.replace("\\n", "\n"));
-                }
-                continue;
-            }
-
-            int colon = trimmed.indexOf(':');
-            if (colon <= 0) continue;
-            String key = stripQuotes(trimmed.substring(0, colon).trim());
-            String val = trimmed.substring(colon + 1).trim();
-
-            while (!indentStack.isEmpty() && indentStack.peek() >= indent) {
-                indentStack.pop();
-                keyStack.pop();
-            }
-            listIdx = 0;
-            if (val.isEmpty()) {
-                indentStack.push(indent);
-                keyStack.push(key);
-            } else {
-                String prefix = joinStack(keyStack);
-                String fullKey = prefix.isEmpty() ? key : (prefix + "." + key);
-                out.put(fullKey, stripQuotes(val).replace("\\n", "\n"));
-            }
-        }
-    }
-
-    private static String stripQuotes(String s) {
-        if (s.length() >= 2 && ((s.startsWith("\"") && s.endsWith("\"")) || (s.startsWith("'") && s.endsWith("'")))) {
-            return s.substring(1, s.length() - 1);
-        }
-        return s;
-    }
-
-    private static String joinStack(Deque<String> stack) {
-        StringBuilder sb = new StringBuilder();
-        Iterator<String> it = stack.descendingIterator();
-        while (it.hasNext()) {
-            if (sb.length() > 0) sb.append('.');
-            sb.append(it.next());
-        }
-        return sb.toString();
-    }
-
-    private static void indexLangEntries(Map<String, String> flat,
-                                         Map<String, String> targetDesc,
-                                         Map<String, List<String>> targetExtra) {
-        for (Map.Entry<String, String> e : flat.entrySet()) {
-            String val = e.getValue();
-            if (val == null || val.isBlank()) continue;
-            String rawKey = e.getKey();
-            String lower = rawKey.toLowerCase(Locale.ROOT);
-            String rest;
-            if (lower.startsWith("rule.")) {
-                rest = rawKey.substring(5);
-            } else {
-                int idx = lower.lastIndexOf(".rule.");
-                if (idx < 0) continue;
-                rest = rawKey.substring(idx + 6);
-            }
-            int dot = rest.indexOf('.');
-            if (dot <= 0) continue;
-            String rName = rest.substring(0, dot).toLowerCase(Locale.ROOT);
-            String field = rest.substring(dot + 1).toLowerCase(Locale.ROOT);
-
-            if (field.equals("desc") || field.equals("description")) {
-                targetDesc.putIfAbsent(rName, val.trim());
-            } else if (field.equals("extra") || field.startsWith("extra.")) {
-                List<String> list = targetExtra.computeIfAbsent(rName, k -> new ArrayList<>());
-                String clean = val.trim();
-                if (!list.contains(clean)) list.add(clean);
-            }
-        }
-    }
-
-    private String getRuntimeCarpetDesc(CarpetRule<?> rule) {
-        try {
-            Method m = RuleHelper.class.getMethod("translatedDescription", CarpetRule.class);
-            Object res = m.invoke(null, rule);
-            if (res instanceof String s && !s.isBlank() && !s.equals(rule.name())) {
-                return s.trim();
-            }
-        } catch (Throwable ignored) {
-        }
-        try {
-            Class<?> trClass = Class.forName("carpet.utils.Translations");
-            Method trOrNull = trClass.getMethod("trOrNull", String.class);
-            Object res = trOrNull.invoke(null, "carpet.rule." + rule.name() + ".desc");
-            if (res instanceof String s && !s.isBlank()) {
-                return s.trim();
-            }
-        } catch (Throwable ignored) {
-        }
-        return null;
-    }
-
-    private List<String> getRuntimeCarpetExtras(CarpetRule<?> rule) {
-        List<String> extras = new ArrayList<>();
-        try {
-            Method m = rule.getClass().getMethod("extraInfo");
-            Object res = m.invoke(rule);
-            if (res instanceof Collection<?> col) {
-                for (Object item : col) {
-                    String s = (item instanceof Text t) ? t.getString() : String.valueOf(item);
-                    if (s != null && !s.isBlank()) extras.add(s.trim());
-                }
-            }
-        } catch (Throwable ignored) {
-        }
-        if (extras.isEmpty()) {
-            try {
-                Class<?> trClass = Class.forName("carpet.utils.Translations");
-                Method trOrNull = trClass.getMethod("trOrNull", String.class);
-                for (int i = 0; i < 10; i++) {
-                    Object res = trOrNull.invoke(null, "carpet.rule." + rule.name() + ".extra." + i);
-                    if (res instanceof String s && !s.isBlank()) extras.add(s.trim());
-                    else break;
-                }
-            } catch (Throwable ignored) {
-            }
-        }
-        return extras;
-    }
-
-    private String getRuleSuggestionsStr(CarpetRule<?> rule) {
-        try {
-            Method m = rule.getClass().getMethod("suggestions");
-            Object res = m.invoke(rule);
-            if (res instanceof Collection<?> col && !col.isEmpty()) {
-                return col.stream().map(String::valueOf).collect(Collectors.joining(", "));
-            }
-        } catch (Throwable ignored) {
-        }
-        return "";
-    }
-
-    private static boolean isGenericAutoDesc(String text) {
-        if (text == null || text.isBlank()) return true;
-        return text.endsWith("に関する挙動を制御・調整します。") || text.endsWith("を制御・調整します。");
-    }
-
-    private void dumpAllRulesToFileIfNeeded() {
-        if (rulesDumpedThisSession || allRules.isEmpty()) return;
-        rulesDumpedThisSession = true;
-        ensureModLangsLoaded();
-
-        Path dumpFile = FabricLoader.getInstance().getConfigDir().resolve("carpetgui-rules-dump.txt");
-        try {
-            if (dumpFile.getParent() != null) Files.createDirectories(dumpFile.getParent());
-
-            StringBuilder sb = new StringBuilder();
-            sb.append("=== INSTALLED CARPET-RELATED MODS ===\n");
-            for (ModContainer mod : FabricLoader.getInstance().getAllMods()) {
-                String id = mod.getMetadata().getId();
-                String name = mod.getMetadata().getName();
-                String lower = (id + " " + name).toLowerCase(Locale.ROOT);
-                if (lower.contains("carpet") || lower.contains("cca") || lower.contains("crystal")
-                        || lower.contains("tis") || lower.contains("igny") || lower.contains("gca")
-                        || lower.contains("gugle") || lower.contains("ams") || lower.contains("pca")) {
-                    sb.append("- ").append(id).append(" (").append(name).append(") v")
-                            .append(mod.getMetadata().getVersion().getFriendlyString()).append("\n");
-                }
-            }
-
-            List<CarpetRule<?>> sorted = new ArrayList<>(allRules);
-            sorted.sort(Comparator.comparing(this::detectModSource).thenComparing(CarpetRule::name));
-
-            int needDescCount = 0;
-            for (CarpetRule<?> rule : sorted) {
-                if (isGenericAutoDesc(CarpetGuiTranslations.getDescription(rule.name()))) needDescCount++;
-            }
-
-            sb.append("\n=== ALL RULES (Total: ").append(sorted.size())
-                    .append(", Need Detailed JP Desc: ").append(needDescCount).append(") ===\n");
-
-            for (CarpetRule<?> rule : sorted) {
-                String name = rule.name();
-                String keyLower = name.toLowerCase(Locale.ROOT);
-                String modSource = detectModSource(rule);
-                String defVal = RuleHelper.toRuleString(rule.defaultValue());
-                String cats = rule.categories() != null ? String.join(",", rule.categories()) : "";
-                String sugg = getRuleSuggestionsStr(rule);
-                String curTrans = CarpetGuiTranslations.getDescription(name);
-                boolean needDesc = isGenericAutoDesc(curTrans);
-
-                sb.append("\n[").append(modSource).append("] ").append(name)
-                        .append(" | default=").append(defVal);
-                if (!cats.isEmpty()) sb.append(" | cat=").append(cats);
-                if (!sugg.isEmpty()) sb.append(" | opts=").append(sugg);
-                if (needDesc) sb.append(" | [NEED_DESC]");
-                sb.append("\n");
-
-                if (!needDesc) {
-                    sb.append("  CUR_JP: ").append(curTrans.replace("\n", " / ")).append("\n");
-                }
-                String rtDesc = getRuntimeCarpetDesc(rule);
-                if (rtDesc != null) {
-                    sb.append("  RT: ").append(rtDesc.replace("\n", " / ")).append("\n");
-                }
-                String dJa = MOD_DESC_JA.get(keyLower);
-                if (dJa != null) sb.append("  JA: ").append(dJa.replace("\n", " / ")).append("\n");
-                String dEn = MOD_DESC_EN.get(keyLower);
-                if (dEn != null) sb.append("  EN: ").append(dEn.replace("\n", " / ")).append("\n");
-                String dZh = MOD_DESC_ZH.get(keyLower);
-                if (dZh != null) sb.append("  ZH: ").append(dZh.replace("\n", " / ")).append("\n");
-
-                List<String> extras = new ArrayList<>();
-                if (MOD_EXTRA_JA.containsKey(keyLower)) extras.addAll(MOD_EXTRA_JA.get(keyLower));
-                else if (MOD_EXTRA_EN.containsKey(keyLower)) extras.addAll(MOD_EXTRA_EN.get(keyLower));
-                else if (MOD_EXTRA_ZH.containsKey(keyLower)) extras.addAll(MOD_EXTRA_ZH.get(keyLower));
-                else extras.addAll(getRuntimeCarpetExtras(rule));
-
-                if (!extras.isEmpty()) {
-                    sb.append("  EXTRA: ").append(String.join(" / ", extras).replace("\n", " / ")).append("\n");
-                }
-            }
-
-            Files.writeString(dumpFile, sb.toString(), StandardCharsets.UTF_8);
-            showPresetStatus("ルール一覧出力完了 (" + sorted.size() + "件)");
-        } catch (IOException ignored) {
-        }
-    }
-
-    private static Path getUiSettingsFile() {
-        return FabricLoader.getInstance().getConfigDir().resolve("carpetgui-settings.json");
-    }
-
-    private static synchronized void ensureUiSettingsLoaded() {
-        if (uiSettingsLoaded) return;
-        uiSettingsLoaded = true;
-        Path file = getUiSettingsFile();
-        if (!Files.exists(file)) return;
-        try {
-            String content = Files.readString(file, StandardCharsets.UTF_8);
-            Matcher sm = Pattern.compile("\"sound\"\\s*:\\s*(true|false)").matcher(content);
-            if (sm.find()) soundEnabled = Boolean.parseBoolean(sm.group(1));
-            Matcher tm = Pattern.compile("\"theme\"\\s*:\\s*(\\d+)").matcher(content);
-            if (tm.find()) themeIndex = Integer.parseInt(tm.group(1)) % THEME_ACTIVE_BG.length;
-        } catch (Exception ignored) {
-        }
-    }
-
-    private static synchronized void saveUiSettingsToDisk() {
-        Path file = getUiSettingsFile();
-        try {
-            if (file.getParent() != null) Files.createDirectories(file.getParent());
-            String json = "{\n  \"sound\": " + soundEnabled + ",\n  \"theme\": " + themeIndex + "\n}\n";
-            Files.writeString(file, json, StandardCharsets.UTF_8);
-        } catch (IOException ignored) {
-        }
-    }
-
-    private static void ensureUiTextures() {
-        if (uiTexturesReady) return;
-        uiTexturesReady = true;
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc == null || mc.getTextureManager() == null) return;
-
-        registerSmoothTexture(mc, TEX_TRACK_OFF, buildPillImage(TOGGLE_TEX_W, TOGGLE_TEX_H, 0x98D2D8E0));
-        registerSmoothTexture(mc, TEX_TRACK_ON, buildPillImage(TOGGLE_TEX_W, TOGGLE_TEX_H, 0xE034C759));
-        registerSmoothTexture(mc, TEX_KNOB, buildKnobImage(KNOB_TEX_SIZE));
-        registerSmoothTexture(mc, TEX_GLASS_FILL, buildGlassFillImage(ROUND_TEX_SIZE, ROUND_TEX_CORNER));
-        registerSmoothTexture(mc, TEX_GLASS_BORDER, buildGlassBorderImage(ROUND_TEX_SIZE, ROUND_TEX_CORNER));
-    }
-
-    private static void registerSmoothTexture(MinecraftClient mc, Identifier id, NativeImage img) {
-        NativeImageBackedTexture tex = new NativeImageBackedTexture(img);
-        tex.setFilter(true, false);
-        mc.getTextureManager().registerTexture(id, tex);
-    }
-
-    private static NativeImage buildGlassFillImage(int size, int cornerR) {
-        NativeImage img = new NativeImage(size, size, true);
-        double half = (size - 1.0) / 2.0;
-        double r = cornerR - 1.5;
-        double bx = half - r - 1.0;
-        double by = half - r - 1.0;
-
-        for (int y = 0; y < size; y++) {
-            double ny = y / (double) (size - 1);
-            double topGloss = Math.exp(-ny * 5.0) * 0.28;
-            double grad = 0.92 - ny * 0.30 + topGloss;
-            int lum = (int) Math.round(clamp01(grad) * 255.0);
-            for (int x = 0; x < size; x++) {
-                double dx = Math.max(0.0, Math.abs(x - half) - bx);
-                double dy = Math.max(0.0, Math.abs(y - half) - by);
-                double dist = Math.sqrt(dx * dx + dy * dy) - r;
-                double cov = clamp01(0.5 - dist / 1.5);
-                int a = (int) Math.round(255.0 * cov);
-                img.setColorArgb(x, y, (a << 24) | (lum << 16) | (lum << 8) | lum);
-            }
-        }
-        return img;
-    }
-
-    private static NativeImage buildGlassBorderImage(int size, int cornerR) {
-        NativeImage img = new NativeImage(size, size, true);
-        double half = (size - 1.0) / 2.0;
-        double r = cornerR - 1.5;
-        double bx = half - r - 1.0;
-        double by = half - r - 1.0;
-        double strokeW = 2.8;
-
-        for (int y = 0; y < size; y++) {
-            double ny = y / (double) (size - 1);
-            double rimStrength = 1.0 - ny * 0.45 + Math.exp(-ny * 7.0) * 0.15;
-            for (int x = 0; x < size; x++) {
-                double dx = Math.max(0.0, Math.abs(x - half) - bx);
-                double dy = Math.max(0.0, Math.abs(y - half) - by);
-                double dist = Math.sqrt(dx * dx + dy * dy) - r;
-                double outerCov = clamp01(0.5 - dist / 1.5);
-                double innerCov = clamp01(0.5 - (dist + strokeW) / 1.5);
-                double cov = clamp01(outerCov - innerCov);
-                int a = (int) Math.round(255.0 * cov * clamp01(rimStrength));
-                img.setColorArgb(x, y, (a << 24) | 0x00FFFFFF);
-            }
-        }
-        return img;
-    }
-
-    private static NativeImage buildPillImage(int w, int h, int argb) {
-        NativeImage img = new NativeImage(w, h, true);
-        int baseA = (argb >>> 24) & 0xFF;
-        int rgb = argb & 0x00FFFFFF;
-        double radius = (h - 2.0) / 2.0;
-        double cy = (h - 1.0) / 2.0;
-        double leftCx = radius + 1.0;
-        double rightCx = w - 1.0 - radius - 1.0;
-
-        for (int y = 0; y < h; y++) {
-            for (int x = 0; x < w; x++) {
-                double dx = 0.0;
-                if (x < leftCx) dx = leftCx - x;
-                else if (x > rightCx) dx = x - rightCx;
-                double dy = y - cy;
-                double dist = Math.sqrt(dx * dx + dy * dy) - radius;
-                double cov = clamp01(0.5 - dist / 1.5);
-                int a = (int) Math.round(baseA * cov);
-                img.setColorArgb(x, y, (a << 24) | rgb);
-            }
-        }
-        return img;
-    }
-
-    private static NativeImage buildKnobImage(int size) {
-        NativeImage img = new NativeImage(size, size, true);
-        double cx = (size - 1.0) / 2.0;
-        double cy = (size - 1.0) / 2.0;
-        double knobR = size * 0.38;
-        double shadowCy = cy + size * 0.03;
-
-        for (int y = 0; y < size; y++) {
-            for (int x = 0; x < size; x++) {
-                double dx = x - cx;
-                double dy = y - cy;
-                double dist = Math.sqrt(dx * dx + dy * dy) - knobR;
-                double knobCov = clamp01(0.5 - dist / 1.5);
-
-                double sdy = y - shadowCy;
-                double sDist = Math.sqrt(dx * dx + sdy * sdy) - (knobR + 1.5);
-                double shadowAlpha = clamp01(0.5 - sDist / 4.5) * 0.28;
-
-                double outA = knobCov + shadowAlpha * (1.0 - knobCov);
-                if (outA <= 0.001) {
-                    img.setColorArgb(x, y, 0);
-                    continue;
-                }
-                double shade = (knobCov * 0.98) / outA;
-                int c = Math.max(0, Math.min(255, (int) Math.round(shade * 255.0)));
-                int a = Math.max(0, Math.min(255, (int) Math.round(outA * 255.0)));
-                img.setColorArgb(x, y, (a << 24) | (c << 16) | (c << 8) | c);
-            }
-        }
-        return img;
-    }
-
-    private static double clamp01(double v) {
-        return v < 0.0 ? 0.0 : (v > 1.0 ? 1.0 : v);
-    }
-
-    private float stepKnob(String key, float target) {
-        float cur = knobAnim.getOrDefault(key, target);
-        float k = 1.0f - (float) Math.exp(-18.0f * dt);
-        float next = cur + (target - cur) * k;
-        if (Math.abs(target - next) < 0.01f) next = target;
-        knobAnim.put(key, next);
-        return next;
-    }
-
-    private static Path getGlobalFavoritesFile() {
-        return FabricLoader.getInstance().getConfigDir().resolve("carpetgui-favorites.json");
-    }
-
-    private static synchronized void ensureFavoritesLoaded() {
-        if (favoritesLoaded) return;
-        favoritesLoaded = true;
-        Path file = getGlobalFavoritesFile();
-        if (!Files.exists(file)) return;
-        try {
-            String content = Files.readString(file, StandardCharsets.UTF_8);
-            Matcher m = Pattern.compile("\"([^\"]+)\"").matcher(content);
-            while (m.find()) {
-                String ruleName = m.group(1);
-                if (!ruleName.isBlank()) GLOBAL_FAVORITES.add(ruleName);
-            }
-        } catch (IOException ignored) {
-        }
-    }
-
-    private static synchronized void saveFavoritesToDisk() {
-        Path file = getGlobalFavoritesFile();
-        try {
-            if (file.getParent() != null) Files.createDirectories(file.getParent());
-            List<String> sorted = new ArrayList<>(GLOBAL_FAVORITES);
-            Collections.sort(sorted);
-            StringBuilder sb = new StringBuilder("[\n");
-            for (int i = 0; i < sorted.size(); i++) {
-                String escaped = sorted.get(i).replace("\\", "\\\\").replace("\"", "\\\"");
-                sb.append("  \"").append(escaped).append("\"");
-                if (i < sorted.size() - 1) sb.append(",");
-                sb.append("\n");
-            }
-            sb.append("]\n");
-            Files.writeString(file, sb.toString(), StandardCharsets.UTF_8);
-        } catch (IOException ignored) {
-        }
-    }
-
-    private boolean isRuleFavorite(String ruleName) {
-        ensureFavoritesLoaded();
-        return GLOBAL_FAVORITES.contains(ruleName);
-    }
-
-    private void toggleRuleFavorite(String ruleName) {
-        ensureFavoritesLoaded();
-        if (GLOBAL_FAVORITES.contains(ruleName)) GLOBAL_FAVORITES.remove(ruleName);
-        else GLOBAL_FAVORITES.add(ruleName);
-        saveFavoritesToDisk();
-    }
-
-    private static Path getGlobalPresetsFile() {
-        return FabricLoader.getInstance().getConfigDir().resolve("carpetgui-presets.json");
-    }
-
-    private static synchronized void ensurePresetsLoaded() {
-        if (presetsLoaded) return;
-        presetsLoaded = true;
-        for (int s = 1; s <= 3; s++) GLOBAL_PRESETS.put(s, new LinkedHashMap<>());
-        Path file = getGlobalPresetsFile();
-        if (!Files.exists(file)) return;
-        try {
-            String content = Files.readString(file, StandardCharsets.UTF_8);
-            int currentSlot = -1;
-            for (String rawLine : content.split("\n")) {
-                String line = rawLine.trim();
-                if (line.startsWith("\"1\"")) currentSlot = 1;
-                else if (line.startsWith("\"2\"")) currentSlot = 2;
-                else if (line.startsWith("\"3\"")) currentSlot = 3;
-                else if (line.startsWith("}")) currentSlot = -1;
-                else if (currentSlot >= 1 && currentSlot <= 3) {
-                    Matcher m = Pattern.compile("\"([^\"]+)\"\\s*:\\s*\"([^\"]*)\"").matcher(line);
-                    if (m.find()) GLOBAL_PRESETS.get(currentSlot).put(m.group(1), m.group(2));
-                }
-            }
-        } catch (IOException ignored) {
-        }
-    }
-
-    private static synchronized void savePresetsToDisk() {
-        Path file = getGlobalPresetsFile();
-        try {
-            if (file.getParent() != null) Files.createDirectories(file.getParent());
-            StringBuilder sb = new StringBuilder("{\n");
-            for (int s = 1; s <= 3; s++) {
-                sb.append("  \"").append(s).append("\": {\n");
-                Map<String, String> map = GLOBAL_PRESETS.getOrDefault(s, Collections.emptyMap());
-                var entries = new ArrayList<>(map.entrySet());
-                for (int i = 0; i < entries.size(); i++) {
-                    String k = entries.get(i).getKey().replace("\\", "\\\\").replace("\"", "\\\"");
-                    String v = entries.get(i).getValue().replace("\\", "\\\\").replace("\"", "\\\"");
-                    sb.append("    \"").append(k).append("\": \"").append(v).append("\"");
-                    if (i < entries.size() - 1) sb.append(",");
-                    sb.append("\n");
-                }
-                sb.append("  }");
-                if (s < 3) sb.append(",");
-                sb.append("\n");
-            }
-            sb.append("}\n");
-            Files.writeString(file, sb.toString(), StandardCharsets.UTF_8);
-        } catch (IOException ignored) {
-        }
-    }
-
-    private void saveCurrentToPreset(int slot) {
-        ensurePresetsLoaded();
-        Map<String, String> snapshot = new LinkedHashMap<>();
-        for (CarpetRule<?> rule : allRules) {
-            String effective = pendingChanges.getOrDefault(rule.name(), RuleHelper.toRuleString(rule.value()));
-            String defVal = RuleHelper.toRuleString(rule.defaultValue());
-            if (!effective.equals(defVal)) snapshot.put(rule.name(), effective);
-        }
-        GLOBAL_PRESETS.put(slot, snapshot);
-        savePresetsToDisk();
-        playUiSound(1.35f, 0.25f);
-        showPresetStatus("P" + slot + " 保存 (" + snapshot.size() + "件)");
-    }
-
-    private void applyPresetSlot(int slot) {
-        ensurePresetsLoaded();
-        Map<String, String> saved = GLOBAL_PRESETS.getOrDefault(slot, Collections.emptyMap());
-        if (saved.isEmpty()) {
-            playUiSound(0.65f, 0.20f);
-            showPresetStatus("P" + slot + " は空です");
-            return;
-        }
-        Map<String, CarpetRule<?>> byName = new HashMap<>();
-        for (CarpetRule<?> r : allRules) byName.put(r.name(), r);
-        int applied = 0;
-        for (var entry : saved.entrySet()) {
-            CarpetRule<?> rule = byName.get(entry.getKey());
-            if (rule != null) {
-                String currentSaved = RuleHelper.toRuleString(rule.value());
-                if (!entry.getValue().equals(currentSaved)) {
-                    pendingChanges.put(rule.name(), entry.getValue());
-                }
-                applied++;
-            }
-        }
-        beginChatSuppression(900L);
-        applyChanges();
-        if (selectedRule != null) {
-            configureControlsForRule(selectedRule);
-            syncValueEditField();
-        }
-        if (TAB_MODIFIED.equals(selectedTab)) updateFilteredRules();
-        playUiSound(1.45f, 0.25f);
-        showPresetStatus("P" + slot + " 適用 (" + applied + "件)");
-    }
-
-    private void showPresetStatus(String msg) {
-        this.presetStatusMsg = msg;
-        this.presetStatusExpireMs = System.currentTimeMillis() + 3000L;
-    }
-
-    private void clearTextFieldFocus() {
-        if (this.searchField != null) this.searchField.setFocused(false);
-        if (this.valueEditField != null) this.valueEditField.setFocused(false);
-        this.setFocused(null);
-    }
-
-    private int getSearchClearX() {
-        return getSearchIconX() - 10;
-    }
-
-    private int getSearchInputX() {
-        return Math.max(getFavIconWidth() + 40, getSearchIconX() - SEARCH_INPUT_W - SEARCH_GAP_FROM_ICON);
-    }
-
-    @Override
-    protected void init() {
-        super.init();
-        ensureUiTextures();
-        lastTimeNs = System.nanoTime();
-        ensureUiSettingsLoaded();
-        ensureFavoritesLoaded();
-        ensurePresetsLoaded();
-        ensureModLangsLoaded();
-        loadRulesFromCarpet();
-        dumpAllRulesToFileIfNeeded();
-
-        this.rightPanelX = (int) (this.width * 0.62) + 8;
-        this.rightPanelWidth = Math.max(80, this.width - this.rightPanelX - 10);
-
-        int panelX = (int) (this.width * 0.62) + 4;
-        int panelWidth = this.width - panelX - 8;
-        this.themeBtnX = panelX + panelWidth - 4 - this.themeBtnSize;
-        this.themeBtnY = 30;
-        this.soundBtnX = this.themeBtnX - 3 - this.soundBtnSize;
-        this.soundBtnY = 30;
-
-        int searchInputX = getSearchInputX();
-        this.searchField = new TextFieldWidget(this.textRenderer, searchInputX, 7, SEARCH_INPUT_W, 12, Text.literal(""));
-        this.searchField.setDrawsBackground(false);
-        this.searchField.setMaxLength(16);
-        this.searchField.setChangedListener(text -> {
-            this.scrollOffset = 0;
-            updateFilteredRules();
-        });
-        this.addDrawableChild(this.searchField);
-
-        int btnW = Math.min(76, this.rightPanelWidth);
-        int btnH = 14;
-        int btnGap = 3;
-        int btnX = this.rightPanelX + this.rightPanelWidth - btnW;
-
-        this.saveBtnX = btnX;
-        this.saveBtnY = this.height - 6 - btnH;
-        this.saveBtnW = btnW;
-        this.saveBtnH = btnH;
-
-        this.cancelBtnX = btnX;
-        this.cancelBtnY = this.saveBtnY - btnGap - btnH;
-        this.cancelBtnW = btnW;
-        this.cancelBtnH = btnH;
-
-        this.modeBtnX = btnX;
-        this.modeBtnY = this.cancelBtnY - btnGap - btnH;
-        this.modeBtnW = btnW;
-        this.modeBtnH = btnH;
-
-        this.presetAreaX = this.rightPanelX;
-        this.presetAreaW = Math.max(48, Math.min(82, btnX - this.rightPanelX - 6));
-        this.presetToggleY = this.modeBtnY;
-        this.presetToggleH = btnH;
-        this.presetSlotsY = this.cancelBtnY;
-        this.presetSlotsH = btnH;
-        this.presetActionsY = this.saveBtnY;
-        this.presetActionsH = btnH;
-
-        this.editFieldX = this.rightPanelX;
-        this.editFieldY = this.modeBtnY - 4 - this.editFieldH;
-        this.editFieldW = this.rightPanelWidth;
-        this.editFieldH = 14;
-
-        this.valueEditField = new TextFieldWidget(
-                this.textRenderer,
-                this.editFieldX + 6,
-                this.editFieldY + 3,
-                this.editFieldW - 12,
-                10,
-                Text.literal("値を編集")
-        );
-        this.valueEditField.setDrawsBackground(false);
-        this.valueEditField.setChangedListener(newText -> {
-            if (!updatingValueField && selectedRule != null && !currentRuleIsBoolean) {
-                String currentSaved = RuleHelper.toRuleString(selectedRule.value());
-                if (newText.equals(currentSaved)) pendingChanges.remove(selectedRule.name());
-                else pendingChanges.put(selectedRule.name(), newText);
-            }
-        });
-        this.addDrawableChild(this.valueEditField);
-
-        this.sliderX = this.rightPanelX;
-        this.sliderWidth = this.rightPanelWidth;
-        this.sliderY = this.editFieldY - 11;
-
-        updateFilteredRules();
-    }
-
-    private void loadRulesFromCarpet() {
-        allRules.clear();
-        ruleSources.clear();
-        ccaRules.clear();
-        tabs.clear();
-        tabs.add(TAB_FAVORITES);
-        tabs.add(TAB_ALL);
-        tabs.add(TAB_MODIFIED);
-        tabs.add("Carpet");
-        tabs.add(TAB_CCA);
-
-        Set<String> seenRuleNames = new HashSet<>();
-        if (CarpetServer.settingsManager != null) {
-            for (CarpetRule<?> rule : CarpetServer.settingsManager.getCarpetRules()) {
-                if (seenRuleNames.add(rule.name())) {
-                    allRules.add(rule);
-                    String source = classifyByCategoryOrName(rule, false);
-                    if (TAB_CCA.equals(source)) ccaRules.add(rule);
-                    ruleSources.put(rule, source);
-                }
-            }
-        }
-        for (SettingsManager ccaMgr : findCrystalSettingsManagers()) {
-            for (CarpetRule<?> rule : ccaMgr.getCarpetRules()) {
-                if (seenRuleNames.add(rule.name())) {
-                    allRules.add(rule);
-                    ccaRules.add(rule);
-                    ruleSources.put(rule, TAB_CCA);
-                }
-            }
-        }
-        for (CarpetRule<?> rule : allRules) {
-            String source = ruleSources.getOrDefault(rule, "Carpet");
-            if (!tabs.contains(source)) tabs.add(source);
-        }
-    }
-
-    private List<SettingsManager> findCrystalSettingsManagers() {
-        List<SettingsManager> found = new ArrayList<>();
-        Set<String> candidateClasses = new LinkedHashSet<>();
-        try {
-            for (ModContainer mod : FabricLoader.getInstance().getAllMods()) {
-                String id = mod.getMetadata().getId().toLowerCase(Locale.ROOT);
-                String name = mod.getMetadata().getName().toLowerCase(Locale.ROOT);
-                if (id.contains("cca") || id.contains("crystal") || name.contains("crystal")) {
-                    for (Path rootPath : mod.getRootPaths()) collectClassNamesFromPath(rootPath, candidateClasses);
-                    Path modsDir = FabricLoader.getInstance().getGameDir().resolve("mods");
-                    if (Files.isDirectory(modsDir)) {
-                        try (var stream = Files.list(modsDir)) {
-                            stream.filter(p -> p.toString().endsWith(".jar"))
-                                    .filter(p -> {
-                                        String fn = p.getFileName().toString().toLowerCase(Locale.ROOT);
-                                        return fn.contains("cca") || fn.contains("crystal");
-                                    })
-                                    .forEach(jarPath -> collectClassNamesFromJar(jarPath, candidateClasses));
-                        } catch (Throwable ignored) {
-                        }
-                    }
-                }
-            }
-        } catch (Throwable ignored) {
-        }
-        for (String className : candidateClasses) {
-            try {
-                Class<?> clazz = Class.forName(className, false, CarpetGuiScreen.class.getClassLoader());
-                inspectClassForSettingsManager(clazz, found);
-            } catch (Throwable ignored) {
-            }
-        }
-        return found;
-    }
-
-    private void collectClassNamesFromPath(Path rootPath, Set<String> out) {
-        try (var walk = Files.walk(rootPath)) {
-            walk.filter(Files::isRegularFile)
-                    .filter(p -> p.toString().endsWith(".class"))
-                    .forEach(p -> {
-                        String rel = rootPath.relativize(p).toString().replace('\\', '/');
-                        if (rel.endsWith(".class") && !rel.contains("$")) {
-                            out.add(rel.substring(0, rel.length() - 6).replace('/', '.'));
-                        }
-                    });
-        } catch (Throwable ignored) {
-        }
-    }
-
-    private void collectClassNamesFromJar(Path jarPath, Set<String> out) {
-        try (JarInputStream jis = new JarInputStream(Files.newInputStream(jarPath))) {
-            JarEntry entry;
-            while ((entry = jis.getNextJarEntry()) != null) {
-                String name = entry.getName();
-                if (!entry.isDirectory() && name.endsWith(".class") && !name.contains("$")) {
-                    out.add(name.substring(0, name.length() - 6).replace('/', '.'));
-                }
-            }
-        } catch (Throwable ignored) {
-        }
-    }
-
-    private void inspectClassForSettingsManager(Class<?> clazz, List<SettingsManager> found) {
-        for (Field field : clazz.getDeclaredFields()) {
-            if (!Modifier.isStatic(field.getModifiers())) continue;
-            if (SettingsManager.class.isAssignableFrom(field.getType())) {
-                try {
-                    field.setAccessible(true);
-                    Object val = field.get(null);
-                    if (val instanceof SettingsManager sm && !found.contains(sm)) found.add(sm);
-                } catch (Throwable ignored) {
-                }
-            }
-        }
-        for (Method method : clazz.getDeclaredMethods()) {
-            if (!Modifier.isStatic(method.getModifiers())) continue;
-            if (method.getParameterCount() == 0 && SettingsManager.class.isAssignableFrom(method.getReturnType())) {
-                try {
-                    method.setAccessible(true);
-                    Object val = method.invoke(null);
-                    if (val instanceof SettingsManager sm && !found.contains(sm)) found.add(sm);
-                } catch (Throwable ignored) {
-                }
-            }
-        }
-    }
-
-    private String classifyByCategoryOrName(CarpetRule<?> rule, boolean fromCcaManager) {
-        if (fromCcaManager) return TAB_CCA;
-        Collection<String> categories = rule.categories();
-        if (categories != null) {
-            for (String cat : categories) {
-                if (cat == null) continue;
-                String lower = cat.toLowerCase(Locale.ROOT);
-                if (lower.contains("cca") || lower.contains("crystal")) return TAB_CCA;
-                if (lower.contains("extras")) return "Carpet Extra";
-                if (lower.contains("tis")) return "TIS Addition";
-                if (lower.contains("igny")) return "IGNY Addition";
-                if (lower.contains("gca") || lower.equals("gugle")) return "Gugle Addition";
-            }
-        }
-        String ruleLower = rule.name().toLowerCase(Locale.ROOT);
-        if (ruleLower.startsWith("cca") || ruleLower.contains("crystal")) return TAB_CCA;
-        return "Carpet";
-    }
-
-    private String detectModSource(CarpetRule<?> rule) {
-        return ruleSources.getOrDefault(rule, "Carpet");
-    }
-
-    private String getLocalizedDescription(CarpetRule<?> rule) {
-        String name = rule.name();
-        String keyLower = name.toLowerCase(Locale.ROOT);
-        String translated = CarpetGuiTranslations.getDescription(name);
-        if (!isGenericAutoDesc(translated)) {
-            return translated;
-        }
-
-        // Mod内蔵の公式説明文（JA -> ランタイム -> I18n -> EN -> ZH）を優先取得
-        StringBuilder official = new StringBuilder();
-        if (MOD_DESC_JA.containsKey(keyLower)) {
-            official.append(MOD_DESC_JA.get(keyLower));
-            if (MOD_EXTRA_JA.containsKey(keyLower)) {
-                for (String ex : MOD_EXTRA_JA.get(keyLower)) official.append("\n").append(ex);
-            }
-            return official.toString();
-        }
-
-        String rtDesc = getRuntimeCarpetDesc(rule);
-        if (rtDesc != null && !rtDesc.isBlank()) {
-            official.append(rtDesc);
-            for (String ex : getRuntimeCarpetExtras(rule)) official.append("\n").append(ex);
-            return official.toString();
-        }
-
-        String[] candidateKeys = new String[]{
-                "carpet.rule." + name + ".desc",
-                "carpettisaddition.rule." + name + ".desc",
-                "cca.rule." + name + ".desc",
-                "gca.rule." + name + ".desc",
-                "igny.rule." + name + ".desc"
-        };
-        for (String key : candidateKeys) {
-            if (I18n.hasTranslation(key)) return I18n.translate(key);
-        }
-
-        if (MOD_DESC_EN.containsKey(keyLower)) {
-            official.append(MOD_DESC_EN.get(keyLower));
-            if (MOD_EXTRA_EN.containsKey(keyLower)) {
-                for (String ex : MOD_EXTRA_EN.get(keyLower)) official.append("\n").append(ex);
-            }
-            return official.toString();
-        }
-        if (MOD_DESC_ZH.containsKey(keyLower)) {
-            official.append(MOD_DESC_ZH.get(keyLower));
-            if (MOD_EXTRA_ZH.containsKey(keyLower)) {
-                for (String ex : MOD_EXTRA_ZH.get(keyLower)) official.append("\n").append(ex);
-            }
-            return official.toString();
-        }
-
-        if (translated != null && !translated.isEmpty()) return translated;
-        return CarpetGuiTranslations.getRuleName(name);
-    }
-
-    private String extractJapaneseNameOnly(String rawRuleName) {
-        String full = CarpetGuiTranslations.getRuleName(rawRuleName);
-        int idx = full.lastIndexOf(" (");
-        if (idx > 0 && full.endsWith(")")) return full.substring(0, idx);
-        return full;
-    }
-
-    private void updateFilteredRules() {
-        String query = searchField != null ? searchField.getText().toLowerCase(Locale.ROOT).trim() : "";
-
-        this.filteredRules = allRules.stream()
-                .filter(rule -> {
-                    if (TAB_FAVORITES.equals(selectedTab)) return isRuleFavorite(rule.name());
-                    if (TAB_MODIFIED.equals(selectedTab)) {
-                        String effective = pendingChanges.getOrDefault(rule.name(), RuleHelper.toRuleString(rule.value()));
-                        String defVal = RuleHelper.toRuleString(rule.defaultValue());
-                        return !effective.equals(defVal);
-                    }
-                    if (TAB_ALL.equals(selectedTab)) return true;
-                    return detectModSource(rule).equals(selectedTab);
-                })
-                .filter(rule -> {
-                    if (query.isEmpty()) return true;
-                    String jpName = CarpetGuiTranslations.getRuleName(rule.name()).toLowerCase(Locale.ROOT);
-                    String desc = getLocalizedDescription(rule).toLowerCase(Locale.ROOT);
-                    return rule.name().toLowerCase(Locale.ROOT).contains(query)
-                            || jpName.contains(query)
-                            || desc.contains(query);
-                })
-                .sorted(Comparator.comparing(CarpetRule::name))
-                .collect(Collectors.toList());
-
-        int maxScroll = getMaxScrollOffset();
-        if (this.scrollOffset > maxScroll) this.scrollOffset = maxScroll;
-
-        if (!filteredRules.isEmpty()) {
-            if (selectedRule == null || !filteredRules.contains(selectedRule)) {
-                selectRule(filteredRules.get(0));
-            }
-        } else {
-            selectRule(null);
-        }
-    }
-
-    private int getMaxScrollOffset() {
-        int listTop = 26;
-        int listBottom = this.height - 6;
-        int viewH = Math.max(1, listBottom - listTop);
-        return Math.max(0, (filteredRules.size() * ROW_HEIGHT) - viewH);
-    }
-
-    private void selectRule(CarpetRule<?> rule) {
-        this.selectedRule = rule;
-        this.detailScrollOffset = 0;
-        configureControlsForRule(rule);
-        syncValueEditField();
-    }
-
-    private boolean isBooleanValue(String rawVal) {
-        return "true".equalsIgnoreCase(rawVal.trim()) || "false".equalsIgnoreCase(rawVal.trim());
-    }
-
-    private List<String> extractOptionsForRule(CarpetRule<?> rule, String rawVal) {
-        Set<String> opts = new LinkedHashSet<>();
-        String lowerName = rule.name().toLowerCase(Locale.ROOT);
-
-        if (lowerName.equals("lightupdates")) {
-            opts.addAll(Arrays.asList("ignored", "off", "on", "suppressed"));
-        } else if (lowerName.contains("permission") || lowerName.equals("carpetcommandpermissionlevel")) {
-            opts.addAll(Arrays.asList("ops", "true", "false", "0", "1", "2", "3", "4"));
-        } else if (lowerName.contains("mode")) {
-            opts.addAll(Arrays.asList("true", "false", "on", "off"));
-        }
-
-        String defStr = RuleHelper.toRuleString(rule.defaultValue());
-        if (defStr != null && !defStr.isBlank()) opts.add(defStr.trim());
-        if (rawVal != null && !rawVal.isBlank()) opts.add(rawVal.trim());
-
-        if (opts.size() <= 2 && opts.containsAll(Arrays.asList("true", "false"))) return Collections.emptyList();
-        if (opts.size() <= 1) return Collections.emptyList();
-        return new ArrayList<>(opts);
-    }
-
-    private void configureControlsForRule(CarpetRule<?> rule) {
-        this.currentRuleIsBoolean = false;
-        this.currentRuleOptions = Collections.emptyList();
-        this.sliderActive = false;
-        this.draggingSlider = false;
-        if (rule == null) return;
-
-        String rawVal = pendingChanges.getOrDefault(rule.name(), RuleHelper.toRuleString(rule.value()));
-        if (isBooleanValue(rawVal)) {
-            this.currentRuleIsBoolean = true;
-            return;
-        }
-        List<String> opts = extractOptionsForRule(rule, rawVal);
-        if (!opts.isEmpty()) {
-            this.currentRuleOptions = opts;
-            return;
-        }
-
-        try {
-            double parsed = Double.parseDouble(rawVal.trim());
-            if (!Double.isFinite(parsed)) return;
-            this.sliderActive = true;
-            this.sliderIsFloat = rawVal.contains(".") || rule.value() instanceof Float || rule.value() instanceof Double;
-
-            if (parsed < 0) {
-                this.sliderMin = Math.min(-10.0, Math.floor(parsed * 1.5));
-                this.sliderMax = Math.max(32.0, Math.ceil(Math.abs(parsed) * 2.0));
-            } else if (parsed <= 1.0 && this.sliderIsFloat) {
-                this.sliderMin = 0.0;
-                this.sliderMax = 5.0;
-            } else if (parsed <= 16.0) {
-                this.sliderMin = 0.0;
-                this.sliderMax = 64.0;
-            } else if (parsed <= 128.0) {
-                this.sliderMin = 0.0;
-                this.sliderMax = Math.max(128.0, Math.ceil(parsed * 1.5));
-            } else {
-                this.sliderMin = 0.0;
-                this.sliderMax = Math.ceil(parsed * 2.0);
-            }
-        } catch (NumberFormatException ignored) {
-            this.sliderActive = false;
-        }
-    }
-
-    private void syncValueEditField() {
-        if (this.valueEditField == null) return;
-        updatingValueField = true;
-        boolean showEditor = (selectedRule != null) && !currentRuleIsBoolean && currentRuleOptions.isEmpty();
-        this.valueEditField.visible = showEditor;
-        this.valueEditField.setEditable(showEditor);
-        if (!showEditor) {
-            this.valueEditField.setText("");
-            this.valueEditField.setFocused(false);
-        } else {
-            String val = pendingChanges.getOrDefault(selectedRule.name(), RuleHelper.toRuleString(selectedRule.value()));
-            this.valueEditField.setText(val);
-        }
-        updatingValueField = false;
-    }
-
-    private void applyChanges() {
-        if (this.client == null || this.client.player == null) return;
-        Map<String, CarpetRule<?>> byName = new HashMap<>();
-        for (CarpetRule<?> r : allRules) byName.put(r.name(), r);
-
-        for (var entry : pendingChanges.entrySet()) {
-            String ruleName = entry.getKey();
-            CarpetRule<?> targetRule = byName.get(ruleName);
-            boolean isCca = targetRule != null && ccaRules.contains(targetRule);
-            String prefix = isCca ? "cca " : "carpet ";
-            String command = permanentMode
-                    ? (prefix + "setDefault " + ruleName + " " + entry.getValue())
-                    : (prefix + ruleName + " " + entry.getValue());
-            this.client.player.networkHandler.sendChatCommand(command);
-        }
-        pendingChanges.clear();
-    }
-
-    @Override
-    public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
-    }
-
-    @Override
-    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
-        updateChatSuppression();
-
-        long now = System.nanoTime();
-        dt = lastTimeNs == 0 ? 0.016f : Math.min(0.1f, (now - lastTimeNs) / 1e9f);
-        lastTimeNs = now;
-
-        this.applyBlur();
-        context.fillGradient(0, 0, this.width, this.height, BACKDROP_TOP, BACKDROP_BOTTOM);
-
-        renderTabsAndIcons(context, mouseX, mouseY);
-        renderRuleList(context, mouseX, mouseY);
-        renderRightPanel(context, mouseX, mouseY);
-
-        super.render(context, mouseX, mouseY, delta);
-    }
-
-    private int getFavIconWidth() {
-        return 20;
-    }
-
-    private int getSearchIconX() {
-        return this.width - 18;
-    }
-
-    private int getTabAreaStartX() {
-        return getFavIconWidth();
-    }
-
-    private int getTabAreaWidth() {
-        return Math.max(100, getSearchIconX() - SEARCH_INPUT_W - SEARCH_GAP_FROM_ICON - 4 - getTabAreaStartX());
-    }
-
-    private void drawNineSlice(DrawContext context, Identifier tex, int x, int y, int w, int h, int radius, int color) {
-        if (w <= 0 || h <= 0) return;
-        int c = Math.min(radius, Math.min(w / 2, h / 2));
-        int tc = ROUND_TEX_CORNER;
-        int ts = ROUND_TEX_SIZE;
-        int tm = ts - tc * 2;
-        int mw = w - c * 2;
-        int mh = h - c * 2;
-
-        context.drawTexture(RenderLayer::getGuiTextured, tex, x, y, 0, 0, c, c, tc, tc, ts, ts, color);
-        context.drawTexture(RenderLayer::getGuiTextured, tex, x + w - c, y, ts - tc, 0, c, c, tc, tc, ts, ts, color);
-        context.drawTexture(RenderLayer::getGuiTextured, tex, x, y + h - c, 0, ts - tc, c, c, tc, tc, ts, ts, color);
-        context.drawTexture(RenderLayer::getGuiTextured, tex, x + w - c, y + h - c, ts - tc, ts - tc, c, c, tc, tc, ts, ts, color);
-
-        if (mw > 0) {
-            context.drawTexture(RenderLayer::getGuiTextured, tex, x + c, y, tc, 0, mw, c, tm, tc, ts, ts, color);
-            context.drawTexture(RenderLayer::getGuiTextured, tex, x + c, y + h - c, tc, ts - tc, mw, c, tm, tc, ts, ts, color);
-        }
-        if (mh > 0) {
-            context.drawTexture(RenderLayer::getGuiTextured, tex, x, y + c, 0, tc, c, mh, tc, tm, ts, ts, color);
-            context.drawTexture(RenderLayer::getGuiTextured, tex, x + w - c, y + c, ts - tc, tc, c, mh, tc, tm, ts, ts, color);
-        }
-        if (mw > 0 && mh > 0) {
-            context.drawTexture(RenderLayer::getGuiTextured, tex, x + c, y + c, tc, tc, mw, mh, tm, tm, ts, ts, color);
-        }
-    }
-
-    private void drawGlassBox(DrawContext context, int x, int y, int w, int h, int radius, int fill, int border) {
-        ensureUiTextures();
-        drawNineSlice(context, TEX_GLASS_FILL, x, y, w, h, radius, fill);
-        drawNineSlice(context, TEX_GLASS_BORDER, x, y, w, h, radius, border);
-    }
-
-    private void renderTabsAndIcons(DrawContext context, int mouseX, int mouseY) {
-        boolean favSelected = TAB_FAVORITES.equals(selectedTab);
-        context.drawCenteredTextWithShadow(this.textRenderer, favSelected ? "★" : "☆", 10, 7, favSelected ? ACCENT_GOLD : TXT_MAIN);
-
-        List<String> normalTabs = new ArrayList<>();
-        for (String t : tabs) {
-            if (!TAB_FAVORITES.equals(t)) normalTabs.add(t);
-        }
-
-        int count = Math.max(1, normalTabs.size());
-        int startX = getTabAreaStartX();
-        int areaWidth = getTabAreaWidth();
-        int tabWidth = areaWidth / count;
-
-        for (int i = 0; i < normalTabs.size(); i++) {
-            String tabName = normalTabs.get(i);
-            int x = startX + i * tabWidth;
-            int w = (i == normalTabs.size() - 1) ? (startX + areaWidth - x) : (tabWidth - 2);
-            boolean isSelected = tabName.equals(selectedTab);
-
-            drawGlassBox(context, x, 2, w, TOP_BAR_HEIGHT - 4, 6,
-                    isSelected ? themeActiveBg() : SURFACE_PANEL,
-                    isSelected ? themeActiveBorder() : BORDER_CARD);
-
-            int textColor = isSelected ? TXT_MAIN : TXT_SUB;
-            int rawTextWidth = this.textRenderer.getWidth(tabName);
-            int maxTextWidth = Math.max(16, w - 6);
-            context.getMatrices().push();
-            if (rawTextWidth > maxTextWidth) {
-                float scale = (float) maxTextWidth / (float) rawTextWidth;
-                context.getMatrices().translate(x + w / 2.0f, TOP_BAR_HEIGHT / 2.0f, 0.0f);
-                context.getMatrices().scale(scale, scale, 1.0f);
-                context.drawCenteredTextWithShadow(this.textRenderer, tabName, 0, -4, textColor);
-            } else {
-                context.drawCenteredTextWithShadow(this.textRenderer, tabName, x + w / 2, 7, textColor);
-            }
-            context.getMatrices().pop();
-        }
-
-        boolean searchFocused = searchField != null && searchField.isFocused();
-        String qText = searchField != null ? searchField.getText() : "";
-        if (!qText.isEmpty()) {
-            int clearX = getSearchClearX();
-            boolean clearHover = mouseX >= clearX - 2 && mouseX < getSearchIconX() - 1 && mouseY >= 0 && mouseY <= TOP_BAR_HEIGHT;
-            context.drawCenteredTextWithShadow(this.textRenderer, "×", clearX + 3, 7, clearHover ? TXT_MAIN : TXT_SUB);
-        }
-        int lensColor = (searchFocused || !qText.isEmpty()) ? themeAccent() : TXT_MAIN;
-        context.drawCenteredTextWithShadow(this.textRenderer, "🔍", getSearchIconX() + 8, 7, lensColor);
-    }
-
-    private void drawToggleSwitch(DrawContext context, String ruleKey, int rightX, int centerY, boolean isOn) {
-        ensureUiTextures();
-        float t = stepKnob(ruleKey, isOn ? 1.0f : 0.0f);
-        int x = rightX - TOGGLE_DRAW_W;
-        int y = centerY - TOGGLE_DRAW_H / 2;
-
-        context.drawTexture(RenderLayer::getGuiTextured, isOn ? TEX_TRACK_ON : TEX_TRACK_OFF,
-                x, y, 0.0f, 0.0f, TOGGLE_DRAW_W, TOGGLE_DRAW_H, TOGGLE_TEX_W, TOGGLE_TEX_H, TOGGLE_TEX_W, TOGGLE_TEX_H);
-
-        int travel = TOGGLE_DRAW_W - TOGGLE_DRAW_H;
-        int knobX = Math.round(x + travel * t);
-        context.drawTexture(RenderLayer::getGuiTextured, TEX_KNOB,
-                knobX, y, 0.0f, 0.0f, TOGGLE_DRAW_H, TOGGLE_DRAW_H, KNOB_TEX_SIZE, KNOB_TEX_SIZE, KNOB_TEX_SIZE, KNOB_TEX_SIZE);
-    }
-
-    private void renderRuleList(DrawContext context, int mouseX, int mouseY) {
-        int listTop = 26;
-        int listBottom = this.height - 6;
-        int listWidth = (int) (this.width * 0.62);
-        int cardRight = listWidth - 10;
-
-        context.enableScissor(0, listTop, listWidth, listBottom);
-
-        if (filteredRules.isEmpty()) {
-            String emptyMsg = TAB_FAVORITES.equals(selectedTab)
-                    ? "お気に入り登録されたルールはありません（左端の ☆ で追加）"
-                    : (TAB_MODIFIED.equals(selectedTab) ? "変更されたルールはありません" : "該当するルールが見つかりません");
-            context.drawCenteredTextWithShadow(this.textRenderer, emptyMsg, cardRight / 2, listTop + 30, TXT_DIM);
-        }
-
-        for (int i = 0; i < filteredRules.size(); i++) {
-            int y = listTop + (i * ROW_HEIGHT) - scrollOffset;
-            if (y + ROW_HEIGHT < listTop || y > listBottom) continue;
-
-            CarpetRule<?> rule = filteredRules.get(i);
-            boolean isSelected = rule == selectedRule;
-            boolean isModified = pendingChanges.containsKey(rule.name());
-            int boxH = ROW_HEIGHT - 2;
-            boolean isHovered = mouseX >= 4 && mouseX <= cardRight && mouseY >= y && mouseY < y + boxH;
-
-            int bg = isSelected ? themeActiveBg() : (isHovered ? SURFACE_CARD_HOVER : SURFACE_CARD);
-            int border = isSelected ? themeActiveBorder() : (isModified ? BORDER_MODIFIED : (isHovered ? BORDER_HOVER : BORDER_CARD));
-            drawGlassBox(context, 4, y, cardRight - 4, boxH, 8, bg, border);
-
-            boolean fav = isRuleFavorite(rule.name());
-            context.drawTextWithShadow(this.textRenderer, fav ? "★" : "☆", 9, y + (boxH - 8) / 2, fav ? ACCENT_GOLD : TXT_DIM);
-
-            int resetSepX = cardRight - 19;
-            String currentVal = pendingChanges.getOrDefault(rule.name(), RuleHelper.toRuleString(rule.value()));
-            boolean isOn = "true".equalsIgnoreCase(currentVal.trim());
-            boolean isOff = "false".equalsIgnoreCase(currentVal.trim());
-
-            int rightElemWidth;
-            int valueDrawX = 0;
-            Text formattedValue = null;
-
-            if (isOn || isOff) {
-                rightElemWidth = TOGGLE_DRAW_W;
-            } else {
-                formattedValue = formatRuleValue(currentVal);
-                rightElemWidth = this.textRenderer.getWidth(formattedValue);
-                valueDrawX = resetSepX - rightElemWidth - 6;
-            }
-
-            int nameStartX = 22;
-            int nameMaxRight = Math.max(nameStartX + 10, resetSepX - rightElemWidth - 12);
-            int availW = nameMaxRight - nameStartX;
-
-            String jpName = extractJapaneseNameOnly(rule.name());
-            String enName = rule.name();
-
-            String clippedJp = this.textRenderer.trimToWidth(jpName, availW);
-            if (!clippedJp.equals(jpName) && clippedJp.length() > 2) clippedJp = clippedJp.substring(0, clippedJp.length() - 1) + "…";
-            context.drawTextWithShadow(this.textRenderer, clippedJp, nameStartX, y + 4, TXT_MAIN);
-
-            String clippedEn = this.textRenderer.trimToWidth(enName, availW);
-            if (!clippedEn.equals(enName) && clippedEn.length() > 2) clippedEn = clippedEn.substring(0, clippedEn.length() - 1) + "…";
-            context.drawTextWithShadow(this.textRenderer, clippedEn, nameStartX, y + 15, TXT_SUB);
-
-            if (isOn || isOff) {
-                drawToggleSwitch(context, rule.name(), resetSepX - 6, y + boxH / 2, isOn);
-            } else if (formattedValue != null) {
-                context.drawTextWithShadow(this.textRenderer, formattedValue, valueDrawX, y + (boxH - 8) / 2, TXT_MAIN);
-            }
-
-            context.fill(resetSepX, y + 5, resetSepX + 1, y + boxH - 5, 0x38FFFFFF);
-            boolean isDefault = currentVal.equals(RuleHelper.toRuleString(rule.defaultValue()));
-            boolean resetHover = isHovered && mouseX >= resetSepX;
-            int resetColor = resetHover ? TXT_MAIN : (isDefault ? TXT_DIM : TXT_SUB);
-            context.drawCenteredTextWithShadow(this.textRenderer, "↻", resetSepX + 10, y + (boxH - 8) / 2, resetColor);
-        }
-
-        context.disableScissor();
-
-        int contentH = filteredRules.size() * ROW_HEIGHT;
-        int viewH = listBottom - listTop;
-        if (contentH > viewH && viewH > 20) {
-            int barX = listWidth - 6;
-            int barW = 4;
-            int trackTop = listTop + 2;
-            int trackH = viewH - 4;
-            int maxScroll = Math.max(1, contentH - viewH);
-            int thumbH = Math.max(18, (int) Math.round((double) trackH * viewH / contentH));
-            int thumbY = trackTop + (int) Math.round((double) scrollOffset / maxScroll * (trackH - thumbH));
-
-            boolean barHover = draggingScrollbar || (mouseX >= barX - 3 && mouseX <= listWidth && mouseY >= trackTop && mouseY <= trackTop + trackH);
-            drawNineSlice(context, TEX_GLASS_FILL, barX, trackTop, barW, trackH, 2, 0x30FFFFFF);
-            int thumbColor = draggingScrollbar ? 0xEEFFFFFF : (barHover ? 0xCCF0F6FF : 0x99DCE4F0);
-            drawNineSlice(context, TEX_GLASS_FILL, barX, thumbY, barW, thumbH, 2, thumbColor);
-        }
-    }
-
-    private Text formatRuleValue(String rawValue) {
-        if ("true".equalsIgnoreCase(rawValue)) return Text.literal("オン").formatted(Formatting.GREEN);
-        if ("false".equalsIgnoreCase(rawValue)) return Text.literal("オフ").formatted(Formatting.RED);
-        String trimmed = rawValue.length() > 12 ? rawValue.substring(0, 11) + "…" : rawValue;
-        return Text.literal(trimmed).formatted(Formatting.WHITE);
-    }
-
-    private void renderRightPanel(DrawContext context, int mouseX, int mouseY) {
-        optionRects.clear();
-
-        int panelX = (int) (this.width * 0.62) + 4;
-        int panelY = 26;
-        int panelWidth = this.width - panelX - 8;
-
-        int topOfBottomControls;
-        if (!currentRuleOptions.isEmpty() && selectedRule != null) {
-            topOfBottomControls = this.modeBtnY - 46;
-        } else if (!currentRuleIsBoolean && selectedRule != null) {
-            topOfBottomControls = (sliderActive ? (sliderY - 5) : this.editFieldY) - 4;
-        } else {
-            topOfBottomControls = this.modeBtnY - 4;
-        }
-        int panelHeight = Math.max(48, topOfBottomControls - panelY - 4);
-
-        drawGlassBox(context, panelX, panelY, panelWidth, panelHeight, 8, SURFACE_PANEL, BORDER_CARD);
-
-        int contentTop = panelY + 6;
-        int contentBottom = panelY + panelHeight - 6;
-        int contentViewH = Math.max(10, contentBottom - contentTop);
-
-        if (selectedRule != null) {
-            String titleStr = CarpetGuiTranslations.getRuleName(selectedRule.name());
-            List<OrderedText> titleLines = this.textRenderer.wrapLines(
-                    Text.literal(titleStr).formatted(Formatting.BOLD), Math.max(40, panelWidth - 46));
-            String modTag = "[" + detectModSource(selectedRule) + "]  デフォルト: " + RuleHelper.toRuleString(selectedRule.defaultValue());
-            String desc = getLocalizedDescription(selectedRule);
-            List<OrderedText> descLines = new ArrayList<>();
-            for (String para : desc.split("\r?\n")) {
-                if (para.isEmpty()) {
-                    descLines.add(OrderedText.EMPTY);
-                } else {
-                    descLines.addAll(this.textRenderer.wrapLines(Text.literal(para), panelWidth - 20));
-                }
-            }
-
-            int totalContentH = 2 + (titleLines.size() * 11) + 2 + 14 + (descLines.size() * 11);
-            this.detailMaxScroll = Math.max(0, totalContentH - contentViewH);
-            this.detailScrollOffset = Math.max(0, Math.min(this.detailMaxScroll, this.detailScrollOffset));
-
-            context.enableScissor(panelX + 2, contentTop, panelX + panelWidth - 2, contentBottom);
-
-            int curY = panelY + 8 - this.detailScrollOffset;
-            for (OrderedText tLine : titleLines) {
-                if (curY + 11 >= contentTop && curY <= contentBottom) {
-                    context.drawTextWithShadow(this.textRenderer, tLine, panelX + 8, curY, TXT_MAIN);
-                }
-                curY += 11;
-            }
-
-            curY += 2;
-            if (curY + 11 >= contentTop && curY <= contentBottom) {
-                context.drawTextWithShadow(this.textRenderer, this.textRenderer.trimToWidth(modTag, panelWidth - 20), panelX + 8, curY, themeAccent());
-            }
-            curY += 14;
-
-            for (OrderedText line : descLines) {
-                if (curY + 11 >= contentTop && curY <= contentBottom) {
-                    context.drawTextWithShadow(this.textRenderer, line, panelX + 8, curY, TXT_SUB);
-                }
-                curY += 11;
-            }
-
-            context.disableScissor();
-
-            if (this.detailMaxScroll > 0 && contentViewH > 24) {
-                int barX = panelX + panelWidth - 5;
-                int barW = 3;
-                int trackTop = contentTop + 14;
-                int trackH = Math.max(12, contentBottom - trackTop);
-                int thumbH = Math.max(12, (int) Math.round((double) trackH * contentViewH / totalContentH));
-                int thumbY = trackTop + (int) Math.round((double) this.detailScrollOffset / this.detailMaxScroll * (trackH - thumbH));
-                drawNineSlice(context, TEX_GLASS_FILL, barX, trackTop, barW, trackH, 1, 0x28FFFFFF);
-                drawNineSlice(context, TEX_GLASS_FILL, barX, thumbY, barW, thumbH, 1, 0x99DCE4F0);
-            }
-        } else {
-            this.detailMaxScroll = 0;
-            this.detailScrollOffset = 0;
-        }
-
-        // 右上のミニボタン（サウンド ♪ / テーマカラー ◆）
-        boolean soundHov = isInside(mouseX, mouseY, soundBtnX, soundBtnY, soundBtnSize, soundBtnSize);
-        drawGlassBox(context, soundBtnX, soundBtnY, soundBtnSize, soundBtnSize, 5,
-                soundHov ? SURFACE_CARD_HOVER : SURFACE_CTRL,
-                soundEnabled ? themeActiveBorder() : BORDER_CARD);
-        context.drawCenteredTextWithShadow(this.textRenderer, "♪", soundBtnX + soundBtnSize / 2, soundBtnY + 3,
-                soundEnabled ? themeAccent() : TXT_DIM);
-
-        boolean themeHov = isInside(mouseX, mouseY, themeBtnX, themeBtnY, themeBtnSize, themeBtnSize);
-        drawGlassBox(context, themeBtnX, themeBtnY, themeBtnSize, themeBtnSize, 5,
-                themeHov ? SURFACE_CARD_HOVER : SURFACE_CTRL,
-                themeHov ? BORDER_HOVER : themeActiveBorder());
-        context.drawCenteredTextWithShadow(this.textRenderer, "◆", themeBtnX + themeBtnSize / 2, themeBtnY + 3, themeAccent());
-
-        if (!currentRuleOptions.isEmpty() && selectedRule != null) {
-            renderOptionButtons(context, panelX);
-        } else {
-            if (sliderActive && selectedRule != null) renderSleekSlider(context, mouseX, mouseY);
-            if (!currentRuleIsBoolean && selectedRule != null) {
-                boolean focused = valueEditField != null && valueEditField.isFocused();
-                drawGlassBox(context, editFieldX, editFieldY, editFieldW, editFieldH, 6, SURFACE_CTRL, focused ? themeActiveBorder() : BORDER_CARD);
-            }
-        }
-
-        renderPresetControls(context, mouseX, mouseY);
-
-        String modeLabel = permanentMode ? "永続的" : "一時";
-        drawBtn(context, modeBtnX, modeBtnY, modeBtnW, modeBtnH, modeLabel, permanentMode ? ACCENT_GOLD : themeAccent(), mouseX, mouseY, false);
-        drawBtn(context, cancelBtnX, cancelBtnY, cancelBtnW, cancelBtnH, "キャンセル", TXT_MAIN, mouseX, mouseY, false);
-        drawBtn(context, saveBtnX, saveBtnY, saveBtnW, saveBtnH, "変更を保存", ACCENT_OK, mouseX, mouseY, true);
-    }
-
-    private void renderPresetControls(DrawContext context, int mouseX, int mouseY) {
-        drawBtn(context, presetAreaX, presetToggleY, presetAreaW, presetToggleH, presetMenuOpen ? "プリセット ▴" : "プリセット ▾", TXT_MAIN, mouseX, mouseY, false);
-
-        if (presetMenuOpen) {
-            int gap = 2;
-            int slotW = (presetAreaW - gap * 2) / 3;
-            for (int s = 1; s <= 3; s++) {
-                int sx = presetAreaX + (s - 1) * (slotW + gap);
-                int sw = (s == 3) ? (presetAreaX + presetAreaW - sx) : slotW;
-                boolean isSel = (selectedPresetSlot == s);
-                boolean hasData = !GLOBAL_PRESETS.getOrDefault(s, Collections.emptyMap()).isEmpty();
-                boolean hov = isInside(mouseX, mouseY, sx, presetSlotsY, sw, presetSlotsH);
-
-                int bg = isSel ? themeActiveBg() : (hov ? SURFACE_CARD_HOVER : SURFACE_CTRL);
-                int border = isSel ? themeActiveBorder() : (hov ? BORDER_HOVER : BORDER_CARD);
-                int txtCol = isSel ? TXT_MAIN : (hasData ? themeAccent() : TXT_DIM);
-                drawGlassBox(context, sx, presetSlotsY, sw, presetSlotsH, 6, bg, border);
-                context.drawCenteredTextWithShadow(this.textRenderer, String.valueOf(s), sx + sw / 2, presetSlotsY + 3, txtCol);
-            }
-
-            int actW = (presetAreaW - gap) / 2;
-            int applyX = presetAreaX + actW + gap;
-            int applyW = presetAreaX + presetAreaW - applyX;
-            drawBtn(context, presetAreaX, presetActionsY, actW, presetActionsH, "保存", ACCENT_GOLD, mouseX, mouseY, false);
-            drawBtn(context, applyX, presetActionsY, applyW, presetActionsH, "適用", themeAccent(), mouseX, mouseY, false);
-        } else if (System.currentTimeMillis() < presetStatusExpireMs && !presetStatusMsg.isEmpty()) {
-            int maxW = Math.max(20, this.cancelBtnX - this.presetAreaX - 4);
-            context.drawTextWithShadow(this.textRenderer, this.textRenderer.trimToWidth(presetStatusMsg, maxW), presetAreaX + 2, presetSlotsY + 3, ACCENT_OK);
-        }
-    }
-
-    private void drawBtn(DrawContext context, int x, int y, int w, int h, String label, int textColor, int mouseX, int mouseY, boolean accent) {
-        boolean hovered = mouseX >= x && mouseX <= x + w && mouseY >= y && mouseY <= y + h;
-        int bg = accent ? (hovered ? 0xB82EA043 : 0x90238636) : (hovered ? SURFACE_CARD_HOVER : SURFACE_CTRL);
-        int border = accent ? ACCENT_OK : (hovered ? BORDER_HOVER : BORDER_CARD);
-        drawGlassBox(context, x, y, w, h, 7, bg, border);
-        context.drawCenteredTextWithShadow(this.textRenderer, label, x + w / 2, y + (h - 8) / 2, textColor);
-    }
-
-    private boolean isInside(double mx, double my, int x, int y, int w, int h) {
-        return mx >= x && mx <= x + w && my >= y && my <= y + h;
-    }
-
-    private void renderOptionButtons(DrawContext context, int panelX) {
-        String activeVal = pendingChanges.getOrDefault(selectedRule.name(), RuleHelper.toRuleString(selectedRule.value()));
-        int labelY = this.modeBtnY - 42;
-        context.drawTextWithShadow(this.textRenderer, "選択肢:", panelX + 4, labelY, TXT_SUB);
-
-        int btnY = labelY + 10;
-        int btnH = 14;
-        int gap = 3;
-        int curX = this.rightPanelX;
-        int maxRight = this.rightPanelX + this.rightPanelWidth;
-
-        for (String opt : currentRuleOptions) {
-            int tw = this.textRenderer.getWidth(opt);
-            int bw = Math.min(this.rightPanelWidth, Math.max(34, tw + 10));
-            if (curX + bw > maxRight && curX > this.rightPanelX) {
-                curX = this.rightPanelX;
-                btnY += btnH + 3;
-            }
-            boolean isCurrent = opt.equalsIgnoreCase(activeVal);
-            drawGlassBox(context, curX, btnY, bw, btnH, 6, isCurrent ? 0x983B7A57 : SURFACE_CTRL, isCurrent ? ACCENT_OK : BORDER_CARD);
-            context.drawCenteredTextWithShadow(this.textRenderer, this.textRenderer.trimToWidth(opt, Math.max(8, bw - 4)), curX + bw / 2, btnY + 3, TXT_MAIN);
-            optionRects.add(new OptionRect(opt, curX, btnY, bw, btnH));
-            curX += bw + gap;
-        }
-    }
-
-    private void renderSleekSlider(DrawContext context, int mouseX, int mouseY) {
-        String currentStr = pendingChanges.getOrDefault(selectedRule.name(), RuleHelper.toRuleString(selectedRule.value()));
-        double val = sliderMin;
-        try {
-            val = Double.parseDouble(currentStr.trim());
-        } catch (NumberFormatException ignored) {
-        }
-        double ratio = (sliderMax > sliderMin) ? ((val - sliderMin) / (sliderMax - sliderMin)) : 0.0;
-        ratio = Math.max(0.0, Math.min(1.0, ratio));
-
-        boolean hovered = mouseX >= sliderX && mouseX <= sliderX + sliderWidth
-                && mouseY >= sliderY - 4 && mouseY <= sliderY + SLIDER_HEIGHT + 4;
-
-        context.fill(sliderX, sliderY, sliderX + sliderWidth, sliderY + SLIDER_HEIGHT, 0x78242933);
-        context.drawBorder(sliderX, sliderY, sliderWidth, SLIDER_HEIGHT, hovered ? themeAccent() : BORDER_CARD);
-
-        int fillW = (int) Math.round(ratio * sliderWidth);
-        if (fillW > 0) {
-            context.fill(sliderX + 1, sliderY + 1, sliderX + Math.min(sliderWidth - 1, fillW), sliderY + SLIDER_HEIGHT - 1, themeSlider());
-        }
-        int markerX = sliderX + (int) Math.round(ratio * Math.max(0, sliderWidth - 3));
-        context.fill(markerX, sliderY - 2, markerX + 3, sliderY + SLIDER_HEIGHT + 2, TXT_MAIN);
-    }
-
-    private void updateValueFromMouseSlider(double mouseX) {
-        if (!sliderActive || selectedRule == null) return;
-        double ratio = Math.max(0.0, Math.min(1.0, (mouseX - sliderX) / Math.max(1.0, (double) sliderWidth)));
-        double rawNew = sliderMin + ratio * (sliderMax - sliderMin);
-        String formatted = sliderIsFloat
-                ? Double.toString(Math.round(rawNew * 100.0) / 100.0)
-                : Long.toString(Math.round(rawNew));
-        setPendingRuleValue(selectedRule, formatted);
-    }
-
-    private void stepNumericValue(int direction) {
-        if (selectedRule == null || currentRuleIsBoolean || !currentRuleOptions.isEmpty()) return;
-        String currentStr = pendingChanges.getOrDefault(selectedRule.name(), RuleHelper.toRuleString(selectedRule.value()));
-        try {
-            double currentNum = Double.parseDouble(currentStr.trim());
-            if (!Double.isFinite(currentNum)) return;
-            boolean isFloat = currentStr.contains(".") || selectedRule.value() instanceof Float || selectedRule.value() instanceof Double;
-            String nextStr = isFloat
-                    ? Double.toString(Math.round((currentNum + direction * 0.1) * 100.0) / 100.0)
-                    : Long.toString(Math.round(currentNum) + direction);
-            setPendingRuleValue(selectedRule, nextStr);
-            playUiSound(direction > 0 ? 1.15f : 0.9f, 0.15f);
-        } catch (NumberFormatException ignored) {
-        }
-    }
-
-    private void setPendingRuleValue(CarpetRule<?> rule, String newVal) {
-        String savedVal = RuleHelper.toRuleString(rule.value());
-        if (newVal.equals(savedVal)) pendingChanges.remove(rule.name());
-        else pendingChanges.put(rule.name(), newVal);
-        syncValueEditField();
-    }
-
-    private void updateScrollFromMouseY(double mouseY) {
-        int listTop = 26;
-        int listBottom = this.height - 6;
-        int viewH = listBottom - listTop;
-        int contentH = filteredRules.size() * ROW_HEIGHT;
-        if (contentH <= viewH) return;
-
-        int trackTop = listTop + 2;
-        int trackH = viewH - 4;
-        int thumbH = Math.max(18, (int) Math.round((double) trackH * viewH / contentH));
-        int scrollableTrack = Math.max(1, trackH - thumbH);
-        double ratio = Math.max(0.0, Math.min(1.0, (mouseY - scrollbarDragOffsetY - trackTop) / scrollableTrack));
-        this.scrollOffset = (int) Math.round(ratio * (contentH - viewH));
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+
+public class CarpetGuiTranslations {
+    private static final Map<String, String> NAMES = new HashMap<>();
+    private static final Map<String, String> NAMES_LOWER = new HashMap<>();
+    private static final Map<String, String> DESCRIPTIONS = new HashMap<>();
+    private static final Map<String, String> DESCRIPTIONS_LOWER = new HashMap<>();
+
+    static {
+        initCarpet();
+        initCarpetExtra();
+        initCrystalAddition();
+        initGugleAddition();
+        initIgnyAddition();
+        initTisAddition();
+    }
+
+    private static void reg(String rule, String jpName, String desc) {
+        NAMES.put(rule, jpName);
+        NAMES_LOWER.put(rule.toLowerCase(Locale.ROOT), jpName);
+        DESCRIPTIONS.put(rule, desc);
+        DESCRIPTIONS_LOWER.put(rule.toLowerCase(Locale.ROOT), desc);
+    }
+
+    public static String getRuleName(String ruleName) {
+        if (ruleName == null || ruleName.isEmpty()) return "";
+        String jp = NAMES.get(ruleName);
+        if (jp == null) jp = NAMES_LOWER.get(ruleName.toLowerCase(Locale.ROOT));
+        if (jp != null && !jp.isEmpty()) {
+            return jp + " (" + ruleName + ")";
+        }
+        return ruleName;
+    }
+
+    public static String getDescription(String ruleName) {
+        if (ruleName == null || ruleName.isEmpty()) return "";
+        String desc = DESCRIPTIONS.get(ruleName);
+        if (desc == null) desc = DESCRIPTIONS_LOWER.get(ruleName.toLowerCase(Locale.ROOT));
+        return desc != null ? desc : "";
+    }
+
+    private static void initCarpet() {
+        reg("allowListingFakePlayers", "ボットのサーバー一覧表示", "/player コマンドで召喚したボットプレイヤーを、マルチプレイのサーバーリスト（オンライン人数やプレイヤー一覧）に含めて表示するかどうかを制御します。");
+        reg("allowSpawningOfflinePlayers", "オフライン環境ボット召喚許可", "オフラインモードのサーバーやオフラインアカウント環境でも、/player コマンドでボットプレイヤーを召喚できるようにします。");
+        reg("antiCheatDisabled", "アンチチート無効化", "「このサーバーでは飛行が有効になっていません」「移動が速すぎます」などによるキックを防止します。\nクライアントの位置情報をより信頼するようになり、プレイヤーの採掘可能距離も最大32ブロックに拡張されます。");
+        reg("carpetCommandPermissionLevel", "Carpetコマンド権限レベル", "/carpet コマンドを実行するために必要な権限レベルを設定します（ops / 2 / 4 など）。ワールドの carpet.conf からも指定可能です。");
+        reg("carpets", "多機能カーペット設置", "特定色のカーペットを設置するだけで Carpet の各機能をショートカット実行できるようにします。\n例：茶色カーペットで距離計測（/distance）、灰色カーペットでブロック情報表示（/info）、ホッパーカウンター上で緑/赤カーペットによる集計・リセットなど。");
+        reg("chainStone", "鎖によるブロック連結移動", "鎖（チェーン）をピストンで押し引きした際、直接つながっている周囲のブロックもくっつけて一緒に動かせるようにします。\n・true: 見た目上接続しているブロックと連結\n・stick_to_all: 見た目上つながっていなくても隣接ブロックすべてと連結");
+        reg("cleanLogs", "サウンド上限ログ抑制", "大規模なトラップや装置周辺で頻発する「Maximum sound pool size 247 reached」などの不要な警告ログをコンソールに出力しないようにします。");
+        reg("clientShulkerSync", "クライアント側シュルカー同期修正", "バニラクライアント上でスタックされたシュルカーボックスの個数表示やインベントリ操作のズレを修正します（Carpet issue #1899 対策）。");
+        reg("commandDistance", "/distance コマンド許可", "ゲーム内の2点間のユークリッド距離・円筒距離・マンハッタン距離を計測する /distance コマンドを有効にします。\n「多機能カーペット設置 (carpets)」がオンのときは茶色のカーペット設置でも計測できます。");
+        reg("commandDraw", "/draw コマンド許可", "球体・円柱・ピラミッドなど、手作業では作りにくい幾何学図形をブロックで自動生成する /draw コマンドを有効にします。");
+        reg("commandInfo", "/info コマンド許可", "指定したブロックやエンティティの詳細データを確認する /info コマンドを有効にします。\n「多機能カーペット設置 (carpets)」がオンのときは灰色のカーペット設置でも実行できます。");
+        reg("commandLog", "/log コマンド許可", "チャット欄やTabリスト（HUD）に TPS・MSPT・モブキャップ・TNT・ホッパーカウンターなどの監視情報を表示する /log コマンドを有効にします。");
+        reg("commandPerimeterInfo", "/perimeterinfo コマンド許可", "指定座標の周囲（湧き範囲内）をスキャンして、モンスターが湧き得る湧き潰し漏れ地点を探索する /perimeterinfo コマンドを有効にします。");
+        reg("commandPlayer", "/player コマンド許可", "ボットプレイヤー（フェイクプレイヤー）の召喚・移動・右クリック・攻撃・放置作業などを制御する /player コマンドを有効にします。");
+        reg("commandProfile", "/profile コマンド許可", "サーバーのティック処理負荷やエンティティごとの負荷内訳を計測・監視する /profile コマンドを有効にします（/tick 計測の拡張機能）。");
+        reg("commandScript", "/script コマンド許可", "Carpet 内蔵のスクリプト言語「Scarpet」を使ってゲーム内APIや自動化アプリを実行・管理する /script コマンドを有効にします。");
+        reg("commandScriptACE", "Scarpetスクリプト実行権限", "/script run の実行やスクリプトの読み込みを行える権限レベルを制限します（権限不足のプレイヤーによる任意コード実行を防止）。");
+        reg("commandSpawn", "/spawn コマンド許可", "モブの湧き率・モブキャップ・湧き位置の追跡・湧き効率テストなどを行う /spawn コマンドを有効にします。");
+        reg("commandTrackAI", "/track コマンド許可", "モブのAIタスクや思考状態の遷移をリアルタイムに追跡・表示する /track コマンドを有効にします。");
+        reg("creativeFlyDrag", "クリエイティブ飛行の空気抵抗", "クリエイティブモードで飛行する際の空気抵抗係数を変更します（デフォルト: 0.09）。\n抵抗を上げるとピタッと止まりやすくなる代わりに速度が落ちるため、creativeFlySpeed と合わせて調整します（抵抗1.0なら速度11程度でバニラ相当）。クライアントにも同バージョン以上の Carpet が必要です。");
+        reg("creativeFlySpeed", "クリエイティブ飛行速度倍率", "クリエイティブモードで飛行する際の移動速度倍率を変更します（デフォルト: 1.0）。\nクライアント側にもサーバーと同バージョン以上の Carpet Mod が導入されている必要があります。");
+        reg("creativeNoClip", "クリエイティブ壁抜け (NoClip)", "クリエイティブモード中にブロックをすり抜けて移動できるようにします。\nサーバーとクライアントの双方で有効である必要があります（クライアントのみ有効時は一部トラップドア等でのすり抜け挙動に限定）。");
+        reg("creativePlayersLoadChunks", "クリエイティブのチャンク生成許可", "クリエイティブモードのプレイヤーが未生成チャンクを新規生成・読み込みするかどうかを制御します。\nfalse にすると、スペクテイターモードでゲームルール spectatorsGenerateChunks を false にしたのと同じ挙動になります。");
+        reg("ctrlQCraftingFix", "クラフト結果のCtrl+Q一括ドロップ", "作業台などのクラフト結果スロットにカーソルを合わせて Ctrl+Q を押したとき、作成可能な分をまとめてドロップできるように修正します。");
+        reg("customMOTD", "カスタムMOTD設定", "マルチプレイのサーバー一覧に表示されるメッセージ（MOTD）を上書き設定します。\n「_」（アンダースコア）を設定すると server.properties のデフォルトMOTDを使用します。");
+        reg("defaultLoggers", "新規プレイヤーのデフォルトロガー", "サーバーに参加したプレイヤーに最初から自動で有効にしておく /log ロガーをカンマ区切りで指定します（例: tps,mobcaps）。\n「none」で無効化します。");
+        reg("desertShrubs", "砂漠での苗木枯死", "砂漠バイオームで近くに水源がない場所に植えた苗木が、成長せずに枯れ木（Dead Bush）へ変化するようにします。");
+        reg("explosionNoBlockDamage", "爆発によるブロック破壊無効", "TNT・クリーパー・ウィザー・ベッドなど、あらゆる爆発で周囲のブロックが破壊されないようにします。");
+        reg("fastRedstoneDust", "レッドストーンダスト高速化", "Theosib氏によるレッドストーン粉の更新計算最適化を有効にし、大規模回路のラグを大幅に軽減します。\nまた MC-11193 などの座標依存挙動を一部修正するため、座標依存のバニラ装置は挙動が変わる場合があります。");
+        reg("fillUpdates", "コマンド・ストラクチャー設置時の更新", "/fill・/clone・/setblock コマンドやストラクチャーブロックでブロックを配置した際、周囲へブロック更新を発生させるかを制御します。\nfalse にするとブロック更新なしで高速かつ安全に配置できます。");
+        reg("flippinCactus", "サボテンによるブロック回転・反転", "サボテンを持ってブロックを右クリックすると、ブロック更新を一切発生させずに向きを回転・反転できます。\nピストン・オブザーバー・ドロッパー・リピーター・階段・彩釉テラコッタなどに対応します。");
+        reg("fogOff", "ネザー・エンドの霧を無効化", "ネザーおよびエンドディメンションの遠景の霧（フォグ）を完全にオフにし、視界を遠くまでクリアにします（クライアント側機能）。");
+        reg("forceloadLimit", "チャンク常時読み込み上限 (/forceload)", "/forceload コマンドで常時読み込み（フォースロード）指定できるチャンク数の上限を変更します（デフォルト: 256）。");
+        reg("hardcodeTNTangle", "TNT着火時の水平角度固定", "TNTが着火した際に発生する水平方向のランダムな飛び出し角度を、0〜360度の固定値に揃えます。\n-1 で無効（バニラ通りのランダム挙動）。TNTキャノンなどの検証に便利です。");
+        reg("hopperCollectSingleShulkers", "ホッパーのシュルカー1個ずつ回収", "地面にスタックされた状態で落ちているシュルカーボックスを、ホッパーが一括ではなく1個ずつ吸い込むようにします。\nトロッコ版は minecartCollectSingleShulkers で制御します。");
+        reg("hopperCounters", "ホッパーカウンター有効化", "羊毛ブロックに向けて設置したホッパーへ入ったアイテムを消滅させつつ色別に集計します（16色対応・全プレイヤー共有）。\n/counter <色> で計測値確認、/counter <色> reset でリセット。サバイバルでは同じ色の羊毛上に緑カーペットを置くと確認、赤カーペットでリセットできます。");
+        reg("hopperShulkerStacking", "ホッパー移送時の空シュルカースタック", "stackableShulkerBoxes が有効な環境で、ホッパーによる移送・搬入時にも空のシュルカーボックス同士を自動でスタックできるようにします（デフォルトは互換性のため無効）。");
+        reg("huskSpawningInTemples", "砂漠の寺院のハスク専用湧き", "砂漠の寺院（ピラミッド）の範囲内で自然スポーンする敵モブをハスクのみに限定します（ハスク専用トラップ作成用）。");
+        reg("interactionUpdates", "プレイヤー設置・操作時のブロック更新", "プレイヤーがブロックを設置・操作した際に周囲へブロック更新を発生させるかを制御します。\nfalse にすると更新なしで配置でき、浮遊砂や特殊な回路構造を簡単に作れます。");
+        reg("lagFreeSpawning", "モブスポーン処理の軽量化", "自然スポーン判定のアルゴリズムを最適化し、モブ湧き処理にかかるCPU負荷とメモリ消費量を削減します。");
+        reg("language", "Carpet Mod 内蔵言語", "Carpet Mod が出力するチャットメッセージやコマンド応答の表示言語を切り替えます（en_us / zh_cn / ja_jp 等）。");
+        reg("legacyShulkerItemMerging", "旧版シュルカーアイテム結合挙動", "Minecraft 1.20.5 以前の Carpet のシュルカーアイテム結合ロジックを復元します。\n部分結合（例: 48+32 → 64+16）や試行ごとのクールダウンリセットが可能になり、これに依存するシュルカー色仕分け機などが動作します。");
+        reg("lightningKillsDropsFix", "落雷によるドロップ消滅の修正", "雷が落ちた際に周囲のドロップアイテムが消滅してしまう不具合（MC-206922）を修正します。");
+        reg("liquidDamageDisabled", "液体による非フルブロック破壊無効", "水や溶岩が流れ込んでも、レッドストーンダスト・リピーター・松明・レールなどの非フルブロックを押し流して破壊しないようにします。");
+        reg("maxEntityCollisions", "最大エンティティ衝突計算回数", "1体のエンティティが1ティックあたりに計算する他エンティティとの押し合い衝突回数の上限を設定します。\n0 は無制限（バニラ通り）。1〜20程度に制限すると密集トラップのラグを大幅に抑えられます。");
+        reg("mergeTNT", "静止した着火済みTNTの統合", "同じ位置で静止している複数の着火済みTNTエンティティを1つに統合し、大量TNT使用時のエンティティ負荷を軽減します。");
+        reg("minecartCollectSingleShulkers", "ホッパー付きトロッコのシュルカー1個回収", "地面にスタックして落ちているシュルカーボックスを、ホッパー付きトロッコが一括ではなく1個ずつ吸い込むようにします。\nホッパー版は hopperCollectSingleShulkers で制御します。");
+        reg("missingTools", "ピストン・ガラス・スポンジの適正ツール化", "バニラでは適正ツールが設定されていないピストン（ツルハシ）、ガラス（ツルハシ）、スポンジ（クワ等）を、対応するツールで素早く採掘できるようにします。");
+        reg("moreBlueSkulls", "ウィザーの青色スカル増加", "ウィザーが黒曜石なども破壊できる強力な「青いウィザースカル」を発射する頻度を大幅に増やします。");
+        reg("movableAmethyst", "芽生えたアメジストのピストン移動＆回収", "芽生えたアメジストをピストンで押し引きできるようにし、さらにシルクタッチ付きツルハシで採掘した際にドロップ回収できるようにします。");
+        reg("movableBlockEntities", "ブロックエンティティのピストン移動", "チェスト・ホッパー・ドロッパー・かまど・ビーコンなどのブロックエンティティ（コンテナ類）をピストンで押したり引いたりできるようにします。");
+        reg("optimizedTNT", "TNT爆発計算の最適化", "同じ位置で連続爆発するTNTや液体中のTNT爆発計算をキャッシュ・省略し、TNTキャノンや大規模爆破時のサーバーラグを大幅に軽減します。");
+        reg("overstackedMinecartSlowdown", "過剰スタック積載トロッコの減速", "スタックされたシュルカーボックス等を積んだホッパー付き／チェスト付きトロッコに、積載量に応じた追加の減速を適用します。\noverstackedShulkerSignalStrength が false の場合は減速も無効になります。");
+        reg("overstackedShulkerSignalStrength", "スタック済みシュルカーのコンパレーター出力", "スタックされたシュルカーボックスが入ったコンテナをコンパレーターで読み取る際の信号強度計算方式を設定します。\n・true: 非スタック扱い（最大SS897 / OSS・HSS対応）\n・false: スタック品扱い（全スロット満杯でSS15）\n・capped: 非スタック扱いで最大15に丸め（過剰スタック仕分け維持）\n・normalized: 1スロット何個でも1個扱い（最大SS15）");
+        reg("perfPermissionLevel", "/perf コマンド権限レベル", "サーバーの負荷計測を行うバニラの /perf コマンドを実行するために必要な権限レベルを設定します（デフォルト: 4、選択肢: 2 / 4）。");
+        reg("persistentParrots", "肩乗りオウムの落下防止", "肩に乗せたオウムが、プレイヤーのジャンプや段差降りでは離れなくなり、ダメージを受けたときのみ降りるようにします。");
+        reg("piglinsSpawningInBastions", "砦の遺跡でのピグリン再スポーン", "ネザーの砦の遺跡（バスティオン）内で、ピグリン・ピグリンブルート・ホグリンが時間経過で自然スポーンするようになります。");
+        reg("pingPlayerListLimit", "サーバー一覧のプレイヤー表示上限", "マルチプレイのサーバーリスト画面で人数表示にカーソルを合わせた際、表示されるオンラインプレイヤー名の最大数を設定します（デフォルト: 12）。");
+        reg("placementRotationFix", "高速視点移動時の設置向きズレ修正", "プレイヤーが素早く視点を振り向きながらブロックを連続設置した際、向きが意図せずズレる不具合を修正します。");
+        reg("pushLimit", "ピストン押し出し上限数", "ピストンおよび粘着ピストンが一度に押し引きできる最大ブロック数を変更します（デフォルト: 12、設定範囲: 1〜1024）。");
+        reg("quasiConnectivity", "準接続 (BUD / QC) の設定", "ピストン・ディスペンサー・ドロッパーが斜め上や1マス上からのレッドストーン動力に反応する準接続（Quasi-Connectivity）の有効距離・有無を制御します。\n0/false で無効、1/true でバニラ通り、2以上でより遠い距離にも反応します。");
+        reg("railPowerLimit", "パワードレールの動力伝達上限", "パワードレールやアクティベーターレールがレッドストーン動力を連続伝達できる最大距離を変更します（デフォルト: 9、設定範囲: 1〜1024）。");
+        reg("renewableBlackstone", "ブラックストーンの再生可能化", "溶岩の冷却によるブロック生成（丸石・玄武岩生成に相当する条件）でブラックストーンを生成できるようにし、再生可能資源にします。");
+        reg("renewableCoral", "骨粉によるサンゴ構造物の再生", "サンゴに骨粉を使うと巨大なサンゴ構造物へ成長するようにします。\n・true: サンゴブロック／サンゴから成長\n・expanded: ウチワサンゴからも成長でき、暖かい海以外でも栽培可能");
+        reg("renewableDeepslate", "深層岩の再生可能化", "Y=0未満の深層帯で溶岩と水が接触して丸石・石が生成される際、代わりに深層岩（ディープスレート）が生成されるようにします。");
+        reg("renewableSponges", "落雷によるスポンジ再生可能化", "通常のガーディアンに雷が落ちた際、エルダーガーディアンへと変化するようにし、スポンジを再生可能にします。");
+        reg("rotatorBlock", "ディスペンサー＋サボテンでブロック回転", "ディスペンサーの中にサボテンを入れて動作させると、正面にあるブロックを（可能な場合）反時計回りに回転させます。");
+        reg("scriptsAppStore", "Scarpetスクリプト取得元リポジトリ", "/script download 等で使用する Scarpet スクリプトのオンラインリポジトリ参照先を指定します（形式: <user>/<repo>/contents/<path>）。「none」で無効化。");
+        reg("scriptsAutoload", "Scarpetスクリプト自動読み込み", "ワールドやサーバーの起動時に、ワールドフォルダ内に保存されている Scarpet スクリプトを自動で読み込みます（/script コマンド有効時のみ）。");
+        reg("scriptsDebugging", "Scarpetデバッグ出力", "Scarpet スクリプト実行時の詳細なデバッグ情報やエラーログをコンソールに出力します。");
+        reg("scriptsOptimization", "Scarpetスクリプト最適化", "Scarpet スクリプトのコンパイルおよび実行時のパフォーマンス最適化を有効にします（デフォルト: true）。");
+        reg("sculkSensorRange", "スカルクセンサー検知範囲", "スカルクセンサーが振動を検知できる最大半径（ブロック数）を設定します（デフォルト: 8）。");
+        reg("shulkerSpawningInEndCities", "エンドシティでのシュルカー再スポーン", "エンドシティの範囲内でシュルカーが自然スポーンし直すようにします。");
+        reg("silverFishDropGravel", "シルバーフィッシュの砂利ドロップ", "シルバーフィッシュが虫食いブロックから飛び出して破壊した際、砂利をドロップするようにし、砂利を再生可能にします。");
+        reg("simulationDistance", "シミュレーション距離上書き", "サーバーのシミュレーション距離（ティック処理距離）をゲーム内から変更します。0 にするとサーバーのデフォルト設定に従います（範囲: 0〜32）。");
+        reg("smoothClientAnimations", "低TPS時のクライアント描画補間", "TPSを低く設定した際にクライアント側のアニメーションを滑らかに補間します。\nシングルプレイ専用で、クライアントのフレーム処理速度に影響する場合があります。");
+        reg("stackableShulkerBoxes", "空シュルカーボックスのスタック化", "中身が空のシュルカーボックスが地面に落ちたときに自動でスタックされるようにします（trueで最大64、数値指定で最大スタック数変更、例: 16）。\nインベントリGUIでは Shift+クリックでまとめて移動できます。");
+        reg("structureBlockIgnored", "ストラクチャーブロック無視ブロック指定", "ストラクチャーブロックで構造物を読み込み・貼り付けする際に上書きせずスキップするブロックを指定します。\nデフォルトは minecraft:structure_void。minecraft:air にすると空気部分を既存ブロックに上書きしません。");
+        reg("structureBlockLimit", "ストラクチャーブロック最大サイズ上限", "ストラクチャーブロックで扱える1辺の最大サイズ上限を変更します（デフォルト: 48）。\n32を超えるとクライアント側の相対座標表示がズレる場合があります。");
+        reg("structureBlockOutlineDistance", "ストラクチャーブロック枠線の描画距離", "ストラクチャーブロックの境界枠線が見える最大距離を変更します（デフォルト: 96）。正常動作にはクライアント側にも Carpet が必要です。");
+        reg("summonNaturalLightning", "コマンド召喚雷の自然特性化", "/summon lightning_bolt で召喚した雷に、自然発生の雷と同じ特性（スケルトンホースのトラップ発生など）を持たせます。");
+        reg("superSecretSetting", "隠しジョーク設定 (Carpet)", "Carpet Mod 内蔵の実験用イースターエッグ（隠しお遊び設定）を有効にします。通常プレイや検証ではオフのままで問題ありません。");
+        reg("thickFungusGrowth", "ネザー巨大キノコの3×3太幹生成", "骨粉で育てる真紅・歪んだキノコが太い3×3の幹で成長する確率を制御します。\n・false: 常に1×1\n・random: ワールド生成と同じ6%の確率で3×3\n・all: 常に3×3の太い幹で成長");
+        reg("tickSyncedWorldBorders", "ワールドボーダーのティック同期", "ワールドボーダーの拡大・縮小速度を現実時間ではなくゲーム内ティック速度に同期させます。\n/tick rate や /tick warp で時間を変えるとボーダー移動速度も比例して変化します。");
+        reg("tntDoNotUpdate", "TNT設置時のブロック更新無効", "TNTを設置した直後に周囲のレッドストーン動力を検知して自動着火するブロック更新を無効化します。");
+        reg("tntPrimerMomentumRemoved", "TNT着火時のランダム初速削除", "TNTが着火した瞬間に加わるランダムな水平方向の初速（ブレ）を完全になくし、真下に真っ直ぐ落ちるようにします。");
+        reg("tntRandomRange", "TNT爆破ランダム係数の固定", "TNT爆発時の破壊範囲ランダム係数を固定値に設定します（-1 で無効・バニラ通り、0以上の値で固定）。\n動作には optimizedTNT が有効である必要があります。");
+        reg("updateSuppressionBlock", "簡易更新抑制ブロック（バリア＋レール）", "バリアブロックの上にあるアクティベーターレールをオフにした際、周囲のブロック更新スタックを指定数だけ残して更新抑制を発生させます。\n-1 で無効、0以上の整数で残す更新数を指定します。");
+        reg("viewDistance", "描画距離（視界距離）上書き", "サーバーの描画距離（View Distance）をゲーム内から変更します。0 にするとサーバーのデフォルト設定に従います（範囲: 0〜32）。");
+        reg("xpFromExplosions", "爆発破壊ブロックからの経験値ドロップ", "TNTやクリーパーなどの爆発によって鉱石やスポナー等のブロックが破壊された場合でも、経験値オーブがドロップするようにします。");
+        reg("xpNoCooldown", "経験値吸収クールダウン無効", "プレイヤーが経験値オーブを拾う際の待機クールダウン（2gt）をなくし、大量の経験値を一瞬で吸収できるようにします。");
+    }
+
+    private static void initCarpetExtra() {
+        reg("accurateBlockPlacement", "精密ブロック設置プロトコル対応", "Tweakeroo などのクライアント側 Mod の「Accurate Block Placement（向き指定・精密設置）」プロトコルをサーバー側で受け入れます。");
+        reg("autoCraftingDropper", "自動クラフトドロッパー", "作業台に向けて設置したドロッパーに3×3のクラフトレシピ通りにアイテムを並べ、動力を与えると自動でクラフトして結果アイテムをドロップします。\nコンパレーター出力は埋まっているスロット数になり、ホッパー等からの搬入も各スロット最大1個に制限されます。");
+        reg("betterBonemeal", "骨粉対応植物の拡張", "サトウキビ・サボテン・スイレンの葉にも骨粉を使って成長・増殖させられるようにします。");
+        reg("blazeMeal", "ブレイズパウダーでネザーウォート催促", "ネザーウォートに対してブレイズパウダーを右クリック（またはディスペンサー発射）することで、骨粉のように成長を促進できます。");
+        reg("blockStateSyncing", "F3デバッグのブロック状態同期修正", "サボテン・サトウキビ・苗木などの成長段階（age等）がクライアントの F3 画面で更新されない問題を修正します。\n有効時はネットワーク通信量がやや増えることがあります。");
+        reg("chickenShearing", "ハサミでニワトリの羽を刈り取る", "大人のニワトリにハサミを使う（またはディスペンサーで使う）と羽を採取できます。刈り取るたびにニワトリはダメージを受けます（ヒヨコには不可）。");
+        reg("clericsFarmWarts", "聖職者によるネザーウォート自動栽培", "村人（聖職者）がソウルサンドへ移動し、成長したネザーウォートを収穫・回収・植え直しできるようにします。");
+        reg("commandPing", "/ping コマンド有効化", "プレイヤーが自身のサーバーとの通信遅延（Ping値）を確認できる /ping コマンドを有効にします。");
+        reg("comparatorBetterItemFrames", "コンパレーターの額縁検知拡張", "コンパレーターが水平置きの額縁や前方ブロック上の額縁を読み取れるように拡張します。\n・vanilla: バニラ通り\n・behind: 後ろのブロック内の額縁を検知\n・lenient: 後ろのフルブロック内の任意額縁を検知\n・extended: 後ろのフルブロック表面の額縁も検知");
+        reg("comparatorReadsClock", "コンパレーターの時計時間読み取り", "額縁に入った時計をコンパレーターで読み取る際、額縁の回転角度ではなく現在のゲーム内時刻に応じた信号強度を出力します。");
+        reg("creeperSpawningInJungleTemples", "ジャングルの寺院のクリーパー専用湧き", "ジャングルの寺院の範囲内で自然スポーンする敵モブをクリーパーのみに限定します。");
+        reg("disablePlayerCollision", "プレイヤーのエンティティ衝突無効", "プレイヤーと他のエンティティ（モブや他プレイヤー等）との押し合い衝突判定を無効化します。");
+        reg("dispenserPlacesBlocks", "ディスペンサーによるブロック設置", "ディスペンサーの中に通常のブロックを入れて動作させると、アイテムとして射出せず正面に直接ブロックを設置します。");
+        reg("dispensersCarvePumpkins", "ディスペンサーによるカボチャくり抜き", "ハサミを入れたディスペンサーをカボチャに向けて動作させると、くり抜かれたカボチャへ加工して種をドロップします。");
+        reg("dispensersFeedAnimals", "ディスペンサーによる動物への餌やり", "繁殖用の餌を入れたディスペンサーを動作させると、正面の動物に餌を与えて繁殖状態にできます。\n茶色のムーシュルームに花を与えて怪しげなシチュー効果を付けることも可能です。");
+        reg("dispensersFillMinecarts", "ディスペンサーによる機能付きトロッコ化", "ディスペンサーからホッパー・チェスト・TNT・かまどを正面の空トロッコへ向けて動作させると、対応する機能付きトロッコへ合体させます。");
+        reg("dispensersMilkAnimals", "ディスペンサーによる搾乳・シチュー採取", "空バケツ入りディスペンサーでウシ・ムーシュルーム・ヤギからミルクを搾ったり、ボウル入りでムーシュルームからキノコシチュー／怪しげなシチューを採取できます。");
+        reg("dispensersPlaceBoatsOnIce", "ディスペンサーによる氷上ボート設置", "ディスペンサーから正面の氷ブロックの上に直接ボートを設置できるようにします。");
+        reg("dispensersPotPlants", "ディスペンサーによる植木鉢への植え付け", "花や苗木を入れたディスペンサーを植木鉢に向けて動作させると、植木鉢に植物を植えます。");
+        reg("dispensersStripBlocks", "ディスペンサーによる樹皮剥ぎ・錆落とし", "斧を入れたディスペンサーを動作させると、正面の原木の樹皮剥ぎ、銅ブロックの酸化段階落とし、錆止め（ワックス）剥がしを行えます。");
+        reg("dispensersTillSoil", "ディスペンサーによるクワ耕し", "クワを入れたディスペンサーを土・草ブロックに向けて動作させると、耕地（農地）へと耕します。");
+        reg("dispensersToggleThings", "ディスペンサー＋棒でブロック操作", "棒（スティック）を入れたディスペンサーを動作させると、正面のボタン・音符ブロック・リピーター・コンパレーター・日照センサー等を右クリック相当で切り替えます。");
+        reg("dispensersUseCauldrons", "ディスペンサーによる大釜操作・脱色", "バケツやガラス瓶で大釜へ水・溶岩・粉雪を出し入れしたり、水入り大釜に向けて革装備・シュルカーボックス・旗を脱色できます。");
+        reg("doubleRetraction", "1.8仕様ピストン二重引き戻し復元", "Minecraft 1.8 仕様のピストン二重引き戻し（Double Retraction）を副作用なしで復活させます（MC-88959 の修正）。");
+        reg("dragonEggBedrockBreaking", "1.12仕様ドラゴンエッグ岩盤破壊", "Minecraft 1.12 以前の、遅延読み込みチャンクへドラゴンエッグを落下させて岩盤を破壊するメカニズムを再現します。");
+        reg("emptyShulkerBoxStackAlways", "空シュルカーボックスの常時スタック", "地面に落とす必要なく、インベントリ内やコンテナ内でも空のシュルカーボックスが常にスタックされるようにします。");
+        reg("enderPearlChunkLoading", "エンダーパールによるチャンク読み込み", "水平方向に移動しているエンダーパールが、通過先のチャンクをエンティティ処理（強読み込み）レベルで自動読み込みするようにします。");
+        reg("fallingBlockDispensers", "ディスペンサーによる落下ブロック発射", "ディスペンサー／ドロッパーの正面にブロックがある状態で動力を与えると、そのブロックを落下ブロックエンティティ化して吹き飛ばします（22w13oneblockatatime 仕様）。");
+        reg("flowerPotChunkLoading", "ウィザーローズ植木鉢チャンクローダー", "植木鉢にウィザーローズを植えると、そのチャンクが常時読み込み（forceload）状態になります。\nルール有効前から存在する植木鉢は対象外で、ルール無効化時も解除されないため /forceload で手動管理します。");
+        reg("hopperMinecartItemTransfer", "ホッパー付きトロッコの下方コンテナ搬出", "ホッパー付きトロッコが、直下にあるチェストなどのコンテナへアイテムを直接搬出できるようにします。");
+        reg("maxSpongeRange", "スポンジ最大吸水半径", "スポンジが水を吸い取れる最大オフセット距離（探索範囲）を設定します（デフォルト: 7）。");
+        reg("maxSpongeSuck", "スポンジ最大吸水量", "1個のスポンジが一度に吸い取れる水ブロックの最大個数を設定します（デフォルト: 64）。");
+        reg("mobInFireConvertsSandToSoulsand", "火上の砂でモブ死亡時にソウルサンド化", "上に火が付いている砂ブロックの上で生きているエンティティが死亡した際、その砂ブロックをソウルサンドへ変化させます。");
+        reg("pistonRedirectsRedstone", "ピストンへのレッドストーン粉接続", "ピストンおよび粘着ピストンが、周囲のレッドストーンダストの向きを自分側へ引き寄せて接続するようにします（収納時に一瞬だけ描画が点滅する場合があります）。");
+        reg("reloadSuffocationFix", "チャンク再読込時のモブ埋まり修正", "チャンクの再読み込み時にモブがブロックへめり込んで窒息してしまう不具合（MC-2025）を修正します。モブの挙動にわずかな変化が生じる場合があります。");
+        reg("renewableEndstone", "ドラゴンブレスでエンドストーン再生", "ディスペンサーからドラゴンブレスを丸石へ向けて使用すると、丸石がエンドストーンへと変化するようにします。");
+        reg("renewableIce", "金床圧縮による氷の高密度化", "落下した金床で複数の氷を押し潰すと、より高密度な氷へ変換されます（薄氷→氷→氷塊→青氷）。");
+        reg("renewableNetherrack", "ファイヤーチャージでネザーラック再生", "ディスペンサーからファイヤーチャージを丸石へ向けて発射すると、丸石がネザーラックへと変化するようにします。");
+        reg("renewableSand", "金床粉砕による砂の再生可能化", "落下した金床で丸石を押し潰すと、丸石が砂へと変化するようにし、砂を再生可能にします。");
+        reg("renewableWitherSkeletons", "落雷によるウィザースケルトン変換", "通常のスケルトンに雷が落ちた際、ウィザースケルトンへと変化するようにします。");
+        reg("repeaterPriorityFix", "リピーター短パルス消失バグ修正", "複数のリピーターを組み合わせた回路で短いパルス信号が消えてしまう不具合（MC-54711）を修正し、1.8以前の安定した優先度挙動を復元します。");
+        reg("scaffoldingDistance", "足場ブロック水平拡張上限", "足場ブロック（スキャフォールディング）を支柱なしに水平方向へ伸ばせる最大距離を変更します（デフォルト: 7）。");
+        reg("spiderJockeysDropGapples", "スパイダージョッキーのエンチャント金リンゴ確率", "スパイダージョッキー撃破時にエンチャントされた金のリンゴをドロップする確率（%）を設定します（デフォルト: 0＝ドロップなし）。");
+        reg("straySpawningInIgloos", "イグルーのストレイ専用湧き", "イグルーの範囲内で自然スポーンする敵モブをストレイのみに限定します。");
+        reg("variableWoodDelays", "木材種別ごとのボタン・感圧板遅延", "木製のボタンや感圧板において、使用している木材の種類ごとにレッドストーン信号の持続時間（遅延）が異なるようにします。");
+        reg("xpPerSculkCatalyst", "スカルクカタリスト破壊時の経験値量", "スカルクカタリストを破壊した際にドロップする経験値量を設定します（デフォルト: 5）。");
+        reg("y0DragonEggBedrockBreaking", "Y=0岩盤へのドラゴンエッグ破壊許可", "dragonEggBedrockBreaking が有効なとき、Y=0 の岩盤もドラゴンエッグで破壊できるようにします。");
+    }
+
+    private static void initCrystalAddition() {
+        reg("AnvilCanCrushItemEntities", "落下金床によるアイテムエンティティ粉砕", "高い位置から落下した金床で地面のドロップアイテムを押し潰して消滅させられるようにします。");
+        reg("ComparatorIgnoresStateUpdatesFromBelow", "コンパレーターの下方状態更新無視", "コンパレーターが真下からのブロック状態更新を無視するようにします。下のトラップドアを開閉してもコンパレーターが壊れなくなります。");
+        reg("EnderDragonPartCanUseEndPortal", "エンダードラゴン部位のエンドポータル通過", "エンダードラゴンの部位エンティティがエンドポータルを通過できるようにします（オーバーワールドへの移動実験など用）。");
+        reg("EndermanCannotPickUpBlocksInNether", "ネザーでのエンダーマンブロック持ち去り防止", "ネザーにおいてエンダーマンがブロックを持ち上げられないようにします。地形破壊を防ぐとともに、ブロック保持によるデスポーン不能個体の増加・ラグを防ぎます。");
+        reg("GatewayCannotLoadingChunks", "エンドゲートウェイのチャンク読み込み無効", "エンティティがエンドゲートウェイを通過した際、ゲートウェイ側がチャンクを強制読み込みしないようにします。");
+        reg("ItemShadowing", "アイテムシャドーイング復元 (1.16.5仕様)", "Minecraft 1.16.5 当時の ItemStack 参照ロジックを一部再現し、更新抑制等を利用したアイテムシャドーイング（2箇所で同一インベントリ参照）を可能にします。");
+        reg("MagicBox", "CCEサプレッサー (MagicBox) 有効化", "型変換例外（ClassCastException）を利用した更新抑制器（CastSuppressor / MagicBox）を使用可能にします。");
+        reg("NoBatSpawn", "コウモリの自然スポーン無効", "ワールド内でコウモリが一切自然スポーンしないようにします。");
+        reg("ReIntroduceOldVersionRaid", "1.20.1以前の襲撃メカニズム復元", "不吉な瓶ではなく襲撃隊長の直接撃破で不吉な予感が付くなど、Minecraft 1.20.1 当時の襲撃（レイド）仕様を再現します（旧式レイドトラップ対応）。");
+        reg("ReIntroduceOldVersionWitchLootTable", "1.21以前のウィッチドロップ復元", "ウィッチ撃破時のドロップテーブルを Minecraft 1.21 以前の仕様（レッドストーン等の元仕様）へ戻します。ReIntroduceOldVersionRaid との併用が推奨されます。");
+        reg("RemoveHighSpeedPearls", "高速移動エンダーパールの自動削除", "高速で飛び続けるエンダーパール（長距離パールキャノン等の迷子パール）が一定時間経過した際に自動削除されるようにします。");
+        reg("RemoveHighSpeedPearlsTime", "高速エンダーパール削除までの時間", "RemoveHighSpeedPearls 有効時、高速移動中のエンダーパールが削除されるまでの生存時間（ティック数）を設定します（デフォルト: 40）。");
+        reg("RemoveVillagerTradeDistanceLimit", "村人交易画面の距離制限解除", "村人と交易画面を開いた状態で距離が大きく離れても、交易GUIが強制的に閉じられないようにします。");
+        reg("ShulkerBoxPowerOutputExpansion", "シュルカーボックス占有スロット数出力拡張", "コンパレーターでシュルカーボックスを読み取る際の出力計算を変更し、アイテムが入っているスロット数そのものを信号強度として出力します。");
+        reg("ShulkerBoxPowerOutputExpansionColour", "シュルカー出力拡張の対象色", "ShulkerBoxPowerOutputExpansion の拡張出力ロジックが適用されるシュルカーボックスの色を指定します（デフォルト: pink）。");
+        reg("StackableShulkerBoxesEnhancement", "プレイヤー操作限定シュルカースタック", "Carpet 本体の stackableShulkerBoxes 有効時、プレイヤーが操作した場合にのみシュルカーボックスをスタックできるように制限します。");
+    }
+
+    private static void initGugleAddition() {
+        reg("betterFenceGatePlacement", "フェンスゲート状態コピー設置", "既存のフェンスゲートをクリックして新しいフェンスゲートを設置する際、クリック元のフェンスゲートと同じ開閉・向き状態を引き継いで設置します。");
+        reg("betterItemFrameInteraction", "額縁越しの背面コンテナ操作", "アイテムが入った額縁を右クリックしたとき、その額縁が張り付いている背面ブロック（チェストや樽など）へ直接アクセスできるようにします。");
+        reg("betterQuickCrafting", "クイッククラフト時の1個残し", "レシピブック等でのクイッククラフト時、素材をすべて使い切らずインベントリに1個分だけ手元に残します。");
+        reg("betterSignInteraction", "看板越しの背面コンテナ操作", "看板を右クリックしたとき、その看板が張り付いている背面ブロック（チェストや樽など）へ直接アクセスできるようにします。");
+        reg("betterWoodStrip", "特定名前の斧限定で樹皮剥ぎ", "アイテム名に「Strip」（または中国語「去皮」）を含む斧を持っている場合のみ、原木の樹皮剥ぎを行えるようにして誤爆を防ぎます。");
+        reg("commandBlist", "/blist バンリスト管理コマンド", "サーバーのBAN（追放）リストを管理する GCA の /blist コマンドを有効にします。");
+        reg("commandBot", "/bot ボット管理メニュー", "フェイクプレイヤー（ボット）の登録・召喚・一覧管理をチャットGUI上で行える /bot コマンドの権限を設定します。");
+        reg("commandBotAction", "/botaction ボット動作メニュー", "ボットプレイヤーの行動（攻撃・右クリック・ドロップ等）をメニューから管理する /botaction コマンドの権限を設定します。");
+        reg("commandBotController", "ボット追加コントロールパネル", "ボット管理メニューにカスタム操作ボタンを追加できる追加コントロールパネルコマンドの権限を設定します。");
+        reg("commandHere", "/here 現在座標の簡易共有", "自分の現在座標とディメンションをチャット欄へ素早く共有し、ハイライト表示する /here コマンドの権限を設定します。");
+        reg("commandLoc", "/loc ウェイポイント管理メニュー", "ワールド内の座標ブックマーク（地標・ロケーション）を登録・共有する /loc コマンドの権限を設定します。");
+        reg("commandSeed", "/seed コマンド権限レベル", "ワールドのシード値を確認する /seed コマンドの実行に必要な権限レベルを変更します（vanilla でバニラ通り）。");
+        reg("commandSop", "/sop 簡易OP権限取得", "プレイヤーが簡単にOP権限を切り替え・取得できる /sop コマンドを有効にします。");
+        reg("commandTick", "/tick コマンド権限レベル (GCA)", "ゲーム速度や停止を制御する /tick コマンドの実行権限レベルを設定します（デフォルト: 3）。");
+        reg("commandTodo", "/todo タスク管理メニュー", "サーバー内で共有できるToDo（やることリスト）を管理する /todo コマンドの権限を設定します。");
+        reg("commandTransfer", "/transfer サーバー転送コマンド", "プレイヤーを別サーバーへ転送する /transfer コマンドを有効にします。");
+        reg("commandWhereis", "/whereis プレイヤー位置検索", "指定したプレイヤーの現在位置とディメンションを素早く確認する /whereis コマンドの権限を設定します。");
+        reg("commandWlist", "/wlist ホワイトリスト管理コマンド", "サーバーのホワイトリストを管理する GCA の /wlist コマンドを有効にします。");
+        reg("fakePlayerAutoFish", "ボットの自動釣り", "釣り竿を持ったボットプレイヤーが浮きの反応を検知して自動で釣り上げ・再投竿を繰り返すようにします。");
+        reg("fakePlayerAutoReplaceTool", "ボットの破損ツール自動持ち替え", "ボットプレイヤーの使用中ツールが壊れそう／壊れた際にインベントリ内の予備ツールへ自動持ち替えします。\n・true: 修繕付きツールは破損直前に交換、その他は破損後に交換\n・keep: すべてのツールを破損直前に交換");
+        reg("fakePlayerAutoReplenishment", "ボットの手持ちアイテム自動補充", "ボットプレイヤーが設置や消費で手持ちアイテムを使い切った際、インベントリ内から同じアイテムを自動で補充します。");
+        reg("fakePlayerAutoReplenishmentFormShulkerBox", "ボットのシュルカー内自動補充", "ボットプレイヤーがアイテムを補充する際、インベントリに入っているシュルカーボックスの中身からも自動で補充できるようにします。");
+        reg("fakePlayerAutoRespawn", "ボットの死亡時自動リスポーン", "ボットプレイヤーが死亡した際に自動で復活させます。\n・spawn: スポーン地点で復活\n・death: 死亡地点で復活\n・setting: /bot リストに登録した座標で復活（未登録ボットは death 扱い）");
+        reg("fakePlayerForceOfflineUUID", "ボットのオフラインUUID強制", "ボットプレイヤーに常にオフラインモード形式のUUIDを割り当てます。\n※事前に allowSpawningOfflinePlayers を true にする必要があります。オフに戻す際は usercache.json を削除して再起動してください。");
+        reg("fakePlayerPrefixName", "ボット名の接頭辞 (GCA)", "召喚されるボットプレイヤーの名前の先頭に自動付与する文字列を指定します（#none で無効）。");
+        reg("fakePlayerReloadAction", "ワールド再起動時のボット動作復元", "ワールドやサーバーを終了・再起動した際、常駐しているボットプレイヤーの実行中アクションも引き継いで再開します。");
+        reg("fakePlayerResident", "ワールド再起動時のボット常駐", "ワールドやサーバーを終了してもボットプレイヤーを消さず、次回起動時に自動で再召喚・常駐させます。");
+        reg("fakePlayerSuffixName", "ボット名の接尾辞 (GCA)", "召喚されるボットプレイヤーの名前の末尾に自動付与する文字列を指定します（#none で無効）。");
+        reg("fakePlayerToolDamagedNotification", "ボットのツール破損・補充失敗通知", "ボットプレイヤーのツールが壊れた際やアイテム補充に失敗した際、チャット全体へ警告メッセージを通知します（大量発生時はログが流れる場合あり）。");
+        reg("fastPingFriend", "フレンドへの高速メンション通知", "チャット上で他プレイヤーへ素早くPing（呼びかけ・メンション通知）を送れる機能を有効にします。");
+        reg("fixedEndCrystalSync", "エンドクリスタル位置同期修正", "エンドクリスタルのクライアント・サーバー間での位置や描画の同期ズレを修正します。");
+        reg("gcaPageSize", "GCAメニューの1ページ表示件数", "/bot・/loc・/todo など GCA の各種リストメニューで1ページあたりに表示する項目数を設定します（デフォルト: 8）。");
+        reg("openFakePlayerEnderChest", "ボットのエンダーチェスト閲覧・操作", "ボットプレイヤーに対して操作することで、そのボットのエンダーチェスト中身を開いて出し入れできるようにします。\n・true: 常に開ける / ender_chest: エンダーチェストを持って操作時");
+        reg("openFakePlayerInventory", "ボットのインベントリ閲覧・操作", "ボットプレイヤーを右クリックすることで、そのボットのインベントリ・装備・オフハンドを開いて直接アイテムを出し入れできるようにします。");
+        reg("openRealPlayerInventory", "実プレイヤーのインベントリ閲覧・操作", "権限を持つプレイヤーが他の実プレイヤーのインベントリを開いて閲覧・操作できるようにします。");
+        reg("qnmdLC", "湧きハイトマップ (LC値) 高さ上書き", "自然スポーン判定に使われるチャンクの最高高度（LC値 / ハイトマップ）を指定したY座標値で上書きします（-1 で無効・バニラ通り）。");
+        reg("simpleInGameCalculator", "チャット欄の簡易計算機", "チャット欄で数式（四則演算やスタック計算など）を入力すると、ゲーム内で即座に計算結果を表示する簡易電卓機能を有効にします。");
+        reg("wanderingTraderSpawnFailedWarning", "行商人スポーン失敗時の原因通知", "行商人のスポーン判定が失敗した際、なぜ生成されなかったのかの原因をチャット欄へ通知します。");
+        reg("wanderingTraderSpawnRemind", "行商人スポーン通知", "ワールド内に行商人がスポーンした際、座標や出現をチャット欄へ通知します。");
+        reg("welcomePlayer", "プレイヤー参加時のウェルカム通知", "プレイヤーがサーバーへ参加した際にウェルカムメッセージを表示する機能を有効にします。");
+    }
+
+    private static void initIgnyAddition() {
+        reg("accelerateBabyVillagerGrowth", "子供村人の餌やり成長促進", "パン・ニンジン・ジャガイモ・小麦・種・ビートルート・トーチフラワーの種・ウツボカズラのさやを子供村人に与えると成長を早められます。\n1回ごとに残り成長時間が約10%（最低100gt）短縮され、残り200gt以下では無効になります。成功時にパーティクルが表示されます。");
+        reg("airCompost", "アイテム消費なしの素手コンポスター堆肥化", "アイテムを何も持たずにコンポスターを右クリックするだけで堆肥レベルを上げられるようにします。");
+        reg("allowRectangularEndPortal", "長方形エンドポータル生成許可", "正方形だけでなく長方形のエンドポータル（各辺3ブロック以上）を生成できるようにします。\nmaxEndPortalSize が -1 以外に設定されているときのみ有効です。");
+        reg("alwaysAvailableGameMasterBlocks", "管理者ブロックの常時使用許可", "ゲームモードや通常制限にかかわらず、デバッグ棒やコマンドブロックなどの管理者専用ブロックを使用できるようにします。\n・false: バニラ通り\n・ops: OP権限者ならどのゲームモードでも使用可能\n・true: 全員がどのゲームモードでも使用可能");
+        reg("betterEasyPlaceProtocol", "Litematicaイージープレイス状態補完", "Litematica のイージープレイス（簡単設置）で設計図からブロックを配置する際、通常は同期できない一部ブロック状態も正確に補完・同期します。");
+        reg("betterFlippinCactus", "サボテン回転の対象ブロック拡張", "向き属性（方向プロパティ）を持つあらゆるブロックをサボテンで回転できるように拡張します。\nCarpet 本体の flippinCactus を有効にする必要があります。");
+        reg("betterLoyaltyTrident", "忠誠トライデントの確実な帰還", "忠誠エンチャント付きトライデントがシミュレーション距離の外やワールド建築高度の上下限を超えた場合、自動で手元へ帰還を開始します（プレイヤーとトライデント双方が高度外にある場合は除く）。");
+        reg("betterPointedDripstoneGrow", "含水ブロック下の鍾乳石成長許可", "ドリップストーンブロックの真上に水源だけでなく「含水（Waterlogged）ブロック」がある場合でも、下の鍾乳石が成長できるようにします。");
+        reg("betterSprintGameTick", "Tick Sprint(Warp) の条件付き自動一時停止", "条件を満たさなくなった際に /tick sprint（warp）を自動停止し、ティックレートを20に戻します。\n・true: 実プレイヤーが誰もいなくなると停止\n・playerJoin: 新しい実プレイヤーが参加するとログアウトするまで停止");
+        reg("blockInsideNoPlacement", "ブロック内部視点時の設置禁止", "プレイヤーの視点（カメラ）がブロック内部にめり込んでいる状態ではブロックを設置できないようにします。");
+        reg("blockableAmethyst", "水流によるアメジスト芽の成長阻害", "水源ではない水流ブロックが隣接している場合、芽生えたアメジストから小さなアメジストの芽が生えるのをブロックできるようにします。");
+        reg("bonemealableAmethyst", "骨粉によるアメジスト成長促進", "芽生えたアメジストに骨粉を使用することで、任意の面のアメジストの芽・塊を成長させられるようにします。");
+        reg("candlePlaceOnIncompleteBlock", "不完全ブロック上へのロウソク設置", "上面がフルブロックではない不完全ブロックの上にも直接ロウソクを設置できるようにします。");
+        reg("commandBlockCharacterLimit", "コマンドブロック文字数上限変更", "コマンドブロックに入力できるコマンドの最大文字数上限を調整します（デフォルト: 32500）。");
+        reg("commandClearLightQueue", "/clearlightqueue コマンド許可", "ワールド内で滞留している光照（ライティング）更新キューを一括クリアする /clearlightqueue コマンドの権限を設定します。");
+        reg("commandCustomItemMaxStackSize", "/customItemMaxStackSize コマンド許可", "任意のアイテムの最大スタック数をカスタム設定できる /customItemMaxStackSize コマンドの権限を設定します。");
+        reg("commandCustomPlayerPickupItem", "/customPlayerPickupItem コマンド許可", "プレイヤーが拾えるアイテムの種類を個別に制御する /customPlayerPickupItem コマンドの権限を設定します。");
+        reg("commandFixnotepitch", "/fixnotepitch 音符ブロック音程リセット", "指定範囲内の音符ブロックの音高（ピッチ）を一括で0へリセットする /fixnotepitch コマンドの権限を設定します。");
+        reg("commandFly", "/fly 飛行切替コマンド許可", "サバイバル等でも飛行状態を切り替えられる /fly コマンドの実行権限を設定します。");
+        reg("commandInsaneBehaviors", "/insanebehaviors コマンド許可", "insaneBehaviors ルールの反復状態（resolution / counter）を操作するコマンドの権限を設定します。\n・reset: 初期値へリセット\n・getstate: 現在状態表示\n・setstate <resolution> <counter>: 任意の状態へ手動設定");
+        reg("commandItemFlowTracker", "/itemflowtracker コマンド許可", "コンテナやアイテムエンティティ間のアイテム移動経路を色付きで可視化・追跡する /itemflowtracker コマンドの権限を設定します。\nmark で手持ち/ドロップ品にマーク付与、status で一覧表示、clear で全停止・消去ができます。");
+        reg("commandPlayerEnderChestDrop", "/player drop のエンダーチェスト対応権限", "/player <名前> drop all / enderchest でエンダーチェストの中身までドロップさせる機能の権限を設定します。\n実プレイヤーのエンダーチェストはOPのみ、ボットはこのルール設定に従います。");
+        reg("commandPlayerOperate", "/playerOperate プレイヤー動作制御", "プレイヤーの各種アクションを詳細に制御・管理する /playerOperate コマンドの権限を設定します。");
+        reg("constantSpeedHopperMinecart", "ホッパー付きトロッコの積載減速無効", "ホッパー付きトロッコが中にアイテムを積んでいても減速せず、常に空のトロッコと同じ速度で走行するようにします。");
+        reg("containerBreakNoRandomMomentum", "コンテナ破壊ドロップのランダム初速削除", "チェストやホッパーなどのコンテナを破壊した際、中から飛び出すアイテムのランダムな飛散初速をなくします。");
+        reg("convenientRegeneratePowderSnow", "鍾乳石による粉雪の滴下＆大釜回収", "水や溶岩と同様に、鍾乳石から粉雪が滴り落ちて下の大釜へ溜められるようにし、粉雪を簡単に量産できます。");
+        reg("copyBlockState", "Ctrl+Shift+中クリックで状態＆NBTコピー", "対象ブロックを見ながら Ctrl+Shift+中クリック すると、そのブロックのブロック状態とブロックエンティティデータを手持ちアイテムへ一括コピーします。");
+        reg("creativeDestroyWaterloggedBlockNoWater", "クリエイティブ含水ブロック破壊時の水消し", "クリエイティブモードで含水（Waterlogged）ブロックを破壊した際、その場に水源を残さず綺麗に消去します。");
+        reg("decoratedPotNoProjectileBreak", "飾り壺の飛び道具破壊防止", "矢やトライデントなどの飛び道具が当たっても飾り壺が割れないようにします。");
+        reg("deflectableDragonFireball", "ドラゴンファイアボールの打ち返し許可", "エンダードラゴンが吐くドラゴンファイアボールを、ガストの火の玉のように近接攻撃や矢で打ち返せるようにします。");
+        reg("disableChickenEggLaying", "ニワトリの産卵無効化", "ニワトリが時間経過で卵を産まないようにします（ドロップエンティティによるラグ防止など）。");
+        reg("disableChunkBan", "チャンクバン（巨大パケットキック）防止", "単一の送信パケットサイズが大きすぎることによってプレイヤーがサーバーからキックされる現象（チャンクバン）を防ぎます。");
+        reg("disableSculkVeinGrowth", "スカルクカタリストの侵食・静脈生成無効", "スカルクカタリストが経験値を吸収しても、周囲にスカルクヴェインやスカルクブロックを生成・拡散させないようにします。");
+        reg("disableTntDispense", "ディスペンサーTNTの着火無効（アイテム射出）", "ディスペンサーからTNTを射出した際、着火済みTNTエンティティにせず通常アイテムとしてそのまま排出します。");
+        reg("disableWatchDog", "サーバーWatchdog（フリーズ強制終了）無効", "Minecraft の Watchdog 監視を無効化し、重い処理や長いティック停滞によってサーバーが強制クラッシュ・停止するのを防ぎます。");
+        reg("dispenserEntityRetrieval", "ディスペンサーによる水入り魚バケツ回収", "ディスペンサーが空バケツで水を汲み上げる際、水中にいる魚なども一緒にすくって魚入りバケツとして回収できるようにします。");
+        reg("dispenserTrade", "ディスペンサーによる村人自動交易", "村人の交易スロット番号（1〜10）に名付けたディスペンサーを村人に向けて設置し、対価アイテムを入れて動作させると自動で交易を行います。");
+        reg("dispenserTradeFailDisperseItem", "ディスペンサー交易失敗時のアイテム誤射出防止", "dispenserTrade で品切れ等により交易に失敗した際、中に入っているエメラルド等の通貨アイテムを外へ吐き出さず失敗動作のみにします。");
+        reg("drillAnvil", "落下金床による破壊不能ブロック貫通掘削", "落下した金床が採掘不可かつ爆破耐性1200以下のブロック上に落ちたとき、そのブロックを消去してさらに落下し続けます。\n・nonFluid: 液体以外を対象 / true: 有効");
+        reg("dyedFrog", "染料によるオタマジャクシのカエル色指定", "オタマジャクシに染料を与えて成長させると、バイオームに関係なく対応色のカエルになります（スライムボールはバニラ通り）。\n・緑の染料 → 寒冷（緑） / 橙の染料 → 温暖（茶） / 薄灰色の染料 → 熱帯（白）");
+        reg("easyPlaceCanPlaceWaterloggedBlock", "イージープレイスの含水状態同期設置", "betterEasyPlaceProtocol 有効時、設計図の含水ブロックをイージープレイスで含水状態のまま設置できます。\n・offhand: 実行時にオフハンドの氷を消費\n・true: アイテム消費なしで含水設置");
+        reg("easyPlaceNoBlockUpdate", "イージープレイス設置時のブロック更新無効", "Litematica のイージープレイスで配置したブロックが周囲へブロック更新を起こさないようにします（クライアント・サーバー双方導入推奨）。\n・simple: ブロック更新のみ抑止\n・true: 多くのブロック自己チェックも抑止");
+        reg("easyPlaceNoBlockUpdateCondition", "イージープレイス無更新の適用条件", "easyPlaceNoBlockUpdate が発動する条件を設定します。\n・always: 常に有効\n・sneaking: スニーク中のみ有効\n・standing: 非スニーク（立ち状態）のみ有効");
+        reg("enableAllRules", "全ルール強制オン（お遊び機能）", "導入されている全ルールを一括で有効化します（ブール値はtrue、文字列/列挙型はon/trueまたはランダムな非デフォルト値に変更）。通常は触らないでください。");
+        reg("endGatewayPortalNoCooldown", "エンドゲートウェイのクールダウン撤廃", "エンティティ通過時や2400gtごとの定期処理で発生するエンドゲートウェイの40gtクールダウンを完全に削除します。");
+        reg("enderDragonDeathDropExp", "エンダードラゴン撃破時の経験値量設定", "エンダードラゴンを倒した際にドロップする経験値量を固定値で設定します（-1 でバニラ通り：初回12000 / 2回目以降500）。");
+        reg("enderDragonDeathRiseLimit", "エンダードラゴン死亡時の上昇高度制限", "エンダードラゴンが倒された後に上昇する最大Y座標を制限します（-1145 で制限なし）。");
+        reg("enderPearlsNoEnderMites", "エンダーパールからのエンダーマイト湧き無効", "エンダーパールを投げた際に確率で発生するエンダーマイトが一切スポーンしないようにします。");
+        reg("entityDimensionChangeMemoryLeakFix", "ディメンション移動時のエンティティメモリリーク修正", "エンティティがディメンション移動で元ワールドから削除される際、脳（Brain）の残留メモリが解放されないメモリリーク不具合を修正します。");
+        reg("entityIDCollisionFix", "エンティティID衝突バグ修正", "新規エンティティ生成時に既存ワールド内の同一エンティティIDと重複していないか確認するようにし、ID衝突バグを防ぎます。");
+        reg("entityIDSuppressionWhitelist", "エンティティID抑制ホワイトリスト", "エンティティID抑制を発動させる対象エンティティをカンマ区切りで指定します（例: minecraft:item）。\n#all で全エンティティ対象、#none ですべて無効。");
+        reg("fakePlayerBoatYawFix", "ボット乗船時の視線角度補正無効", "ボットプレイヤーがボートに乗った際、意図せずヨー角（水平向き）が自動補正されてしまう挙動を防ぎます。");
+        reg("fakePlayerBreakLimitPerTick", "ボットの1ティック最大ブロック破壊数", "ボットプレイヤーが1ティックあたりに破壊できるブロック数の上限を設定します（0 で無制限）。playerOperationLimiter をオンにする必要があります。");
+        reg("fakePlayerLoginLogoutNoChatInfo", "ボットの入退室チャットメッセージ非表示", "ボットプレイヤーが召喚・切断された際のログイン／ログアウト通知をチャット欄に表示しないようにします。");
+        reg("fakePlayerMemoryLeakFix", "ボットプレイヤーのメモリリーク修正", "ボットプレイヤーに対して不要なネットワークパケット送信とキュー蓄積が行われることによるサーバーメモリリークを修正します。");
+        reg("fakePlayerNoBreakingCoolDown", "ボットの連続採掘クールダウン無効", "ボットプレイヤーが連続してブロックを採掘する際の待機クールダウンをなくします。");
+        reg("fakePlayerNoCollision", "ボットと他プレイヤーの押し合い無効", "ボットプレイヤーと他のプレイヤーが互いに接触しても押し合わないようにします。");
+        reg("fakePlayerPlaceLimitPerTick", "ボットの1ティック最大ブロック設置数", "ボットプレイヤーが1ティックあたりに設置できるブロック数の上限を設定します（0 で無制限）。playerOperationLimiter をオンにする必要があります。");
+        reg("fastAnvilBreaking", "非フルブロック上での積み上げ金床一括破壊", "落下した金床が松明などの非フルブロックでアイテム化した際、そのY座標から建築高度上限までに積み上がっている金床エンティティ・金床ブロックをまとめて消去・ドロップします。");
+        reg("festiveEasterEgg", "季節イベントのイースターエッグ", "中国や西洋の特定の祝祭日期間中に発動する IGNY Addition のイースターエッグ機能のオン/オフを切り替えます。");
+        reg("fireworksExtra", "ロケット花火レベル8までクラフト拡張", "紙1枚と火薬1〜8個を使って、飛翔時間レベル最大8までのロケット花火をクラフトできるようにします。");
+        reg("fireworksStacking", "エリトラ飛行時のロケット花火加速スタック", "エリトラ飛行中に複数のロケット花火を使った際、加速効果を重ね掛けできる最大数を設定します（デフォルト: 1、-1 で無制限）。");
+        reg("fixnotepitchUpdateBlock", "/fixnotepitch 実行時のブロック更新制御", "/fixnotepitch コマンドで音符ブロックの音高を変更した際、周囲へブロック更新を発生させるかどうかを制御します。");
+        reg("floatingIceWater", "空中氷の融解時水源化", "下にブロックがない空中に浮いている氷が溶けた場合でも、空気ではなく必ず水源ブロックへ変化するようにします。");
+        reg("generateNetherPortal", "火打石・火球によるネザーポータル単体設置", "オーバーワールド／ネザーで黒曜石やポータルブロックに火打石またはファイヤーチャージを使うと、クリック面に対して垂直なネザーポータルブロックを直接設置できます。\nスニーク中はバニラ通り。クリエイティブならエンドでも使用可能です。");
+        reg("ghostEnderPearlFix", "ゴーストエンダーパール重複保存修正 (MC-306936)", "スレッド競合によってエンダーパールが二重に永続化される不具合（MC-306936）を修正します。");
+        reg("globalDaylightDetector", "全ディメンション対応・空光不要の日照センサー", "ネザーやエンド、あるいは地下など空の光が届かない場所でも日照センサーが動作するようにします。\n空光がない場合はオーバーワールドの現在時刻に基づいて明るさとレッドストーン信号強度を計算します。");
+        reg("grapplingFishingRods", "グラップリングフック釣り竿", "投げた釣り竿の浮きが重力と空気抵抗を受けずに真っ直ぐ飛び、ブロックやエンティティに刺さった状態で引き戻すとプレイヤーをその方向へ引っ張り上げます。");
+        reg("honeyBlockSupportsBlocks", "ハチミツブロックのブロック支持修正", "スライムブロック同様にハチミツブロックの上面・側面にも松明やレッドストーン等の支持が必要なブロックを設置できるように修正します（26.4-snapshot-4 移植）。");
+        reg("insaneBehaviors", "ドロッパー・発射物・ピストンの極端ランダム網羅検証", "ドロッパー・発射物・ピストン破壊ドロップのランダム速度や位置を、最も極端な値から順に中点グリッドを高解像度化しながら系統的に総当たりテストします。\n・extreme: 1.19以前のガウス分布最大範囲\n・sensible: 1.19以降の三角分布範囲\n※グローバル反復子で動作し /insanebehaviors で状態管理可能です。");
+        reg("insaneBehaviorsCartYeetingException", "トロッコ投擲検証時の片側ドロップ無効化", "insaneBehaviors でトロッコ投擲（Cart Yeeting）を検証する際、反復子の干渉を防ぐため一方のドロップを無効にします。\n・disableVehicleItem: トロッコ本体ドロップ無効\n・disableContainerContents: コンテナ中身ドロップ無効");
+        reg("insaneBehaviorsIncrement", "insaneBehaviors 反復子の進行モード", "insaneBehaviors の試行カウンター進行方式を設定します。\n・normal: 現在解像度の全地点終了後に解像度アップ\n・loopCurrentResolution: 現在の解像度内で先頭へループ\n・freeze: カウンターと解像度を固定");
+        reg("insaneBehaviorsSkipVisitedPoints", "insaneBehaviors の既訪問地点スキップ", "解像度が上がった際に前の解像度で既にテスト済みの重複座標をスキップし、探索空間を効率よく削減します。");
+        reg("instantFrogEat", "カエルの毎ティック即座捕食", "カエルが毎ゲームティック周囲の捕食対象エンティティ（スライム・マグマキューブ等）をスキャンし、待機なしで即座に捕食できるようにします。");
+        reg("instantPortalTeleport", "ポータル内生成エンティティの即時テレポート", "ポータルブロック内部にスポーン・生成されたエンティティが最初の1ティックを待たずに即座に別ディメンションへ転送されるようにします。");
+        reg("instantSpawnEnderDragon", "エンダードラゴン再召喚の演出スキップ", "エンドクリスタルを4つ並べてエンダードラゴンを再召喚する際、長い復活アニメーションを飛ばして即座に召喚します。");
+        reg("instantSpreadLiquid", "流体の即時伝播計算", "水や溶岩の液体ティックを待たず、配置・更新した瞬間にすべての流動経路を一気に計算・展開します。");
+        reg("instantTrialSpawnerSpawnLoot", "トライアルスポナー報酬排出の即時化", "トライアルスポナーが戦利品を生成する際の排出アニメーションをスキップし、すべての報酬を一括で即座に出現させます。");
+        reg("instantVaultSpawnLoot", "宝物庫 (Vault) 報酬排出の即時化", "宝物庫から戦利品を出す際のアニメーションをスキップし、すべての報酬アイテムを即座に生成します。");
+        reg("invisibleItemFrames", "アイテム入り額縁の透明化", "額縁が透明になる条件を設定します。\n・false: 無効\n・true: アイテムが入っている額縁はすべて透明化\n・任意の文字列: そのカスタム名が付いた額縁にアイテムを入れると透明化");
+        reg("itemFlowTracker", "アイテム流動トラッカー有効化", "ホッパー・チェスト・水流・ドロップ品などを移動するアイテムの経路と軌跡をハイライト追跡する機能を有効にします（itemFlowTrackerFastMark / commandItemFlowTracker 参照）。");
+        reg("itemFlowTrackerFastMark", "オフハンド染料によるアイテム簡易マーク", "itemFlowTracker 有効時、オフハンドに染料を持った状態でメインハンドのアイテムをドロップすると、自動でその染料色の追跡マークを付けます。");
+        reg("itemFlowTrackerMaxSessions", "アイテム追跡の最大同時セッション数", "itemFlowTracker で同時に保持できる追跡セッション数の上限を設定します（上限到達時は古いものから終了、0 で無制限）。");
+        reg("itemFlowTrackerPersistentTrail", "アイテム追跡軌跡の永続表示", "オンにすると、ルールを切るか /itemflowtracker clear を実行するまで軌跡マーカーが消えなくなります（オフ時は200ティックで消滅）。");
+        reg("jukeboxPlaylist", "ジュークボックスの上方コンテナ自動連続再生", "ジュークボックスの真上にチェストや樽などのコンテナがある場合、現在のレコード再生終了後にコンテナ内の次のレコードを自動で再生します（26.4-snapshot-4 移植）。");
+        reg("kelpNeverNaturalGrows", "コンブの自然成長停止", "コンブが時間経過で自然成長しないようにし、骨粉による手動成長のみに制限します。");
+        reg("killFakePlayerRemoveVehicle", "ボット切断時の搭乗ビークル同時削除", "ボットプレイヤーを削除・切断した際、そのボットが乗っていたボートやトロッコも一緒に削除するかを制御します。\n・canBoatTrade: 村人や行商人が同乗していない場合のみ削除");
+        reg("lightQueueBlockedCanLoadLightedChunk", "光照済みチャンクの光照キュー待機バイパス", "すでにライティング計算が完了しているチャンクについて、他の光照キュー処理の完了を待たずに読み込めるようにします。");
+        reg("lightningBoltNoFire", "落雷による着火・炎生成無効", "雷が落ちても周囲に炎ブロックを生成せず、エンティティへ火も付かないようにします。");
+        reg("linkableEnderChest", "同名カスタムエンダーチェストのチャンネル共有", "金床で同じカスタム名を付けたエンダーチェスト同士で共通の共有インベントリ（チャンネル）を使えるようにします（無名はバニラ通り個人用）。\n・only_link: プレイヤー間で共有アクセスのみ\n・true: ホッパー搬入出やコンパレーター読み取りにも対応");
+        reg("liquidNeverSpread", "流体の周囲・下方への拡散停止", "水や溶岩が周囲や下方向へ流れ広がらないようにします。\n・liquid_source: 水源／溶岩源のみ拡散停止\n・true: 源・水流ともに完全に拡散停止");
+        reg("liquidSourceCanDestroy", "水源・溶岩源の直接ターゲット破壊許可", "流体源ブロックに直接照準を合わせて左クリック等で破壊・除去できるようにします。");
+        reg("magmaBlockMelt", "マグマブロック破壊時の溶岩源化", "氷のように、シルクタッチなしでマグマブロックを採掘するとその場に溶岩源を生成し、シルクタッチ付きならそのままアイテムドロップします。");
+        reg("maxEndPortalSize", "エンドポータル最大サイズ設定", "生成可能なエンドポータルの最大サイズを設定します（最小3、-1 でバニラ通り）。");
+        reg("netherPortalsAlwaysOnRoof", "ネザー側ポータルの岩盤上 (Y>=128) 生成固定", "ネザー側へ新規ネザーポータルが自動生成される際、常に最低Y座標128以上（ネザー岩盤上）に生成されるようにします。");
+        reg("noCreativeDestroyAttachmentDrops", "クリエイティブ破壊時の付随ブロックドロップ無効", "クリエイティブモードで土台ブロックを壊した際、その上に付いていた松明・レッドストーン・看板などがアイテムとしてドロップしないようにします。");
+        reg("noDuplicateVillagerEnchants", "司書ガチャの既出エンチャント本重複防止", "村人の取引内容更新（ガチャ）時、既に出たエンチャント本が重複出現しなくなります（以前より安価または高レベルな本の場合は出現許可）。");
+        reg("noLavaWaterBlockGenerate", "溶岩と水の接触ブロック生成無効", "溶岩と水が接触しても丸石・石・黒曜石が生成されないようにします。");
+        reg("noOwnerTntLootingIII", "所有者なしTNT爆発へのドロップ増加III適用", "着火者（owner）が設定されていないTNTの爆発でモブを倒した際、自動的にドロップ増加III（Looting III）の効果を適用します。");
+        reg("noWardenDarkness", "ウォーデンの暗闇効果無効", "ウォーデンの近くにいるプレイヤーへ暗闇（Darkness）ステータス効果が付与されないようにします。");
+        reg("noWitherEffect", "ウィザー効果の付与無効", "ウィザー・ウィザースケルトン・ウィザーローズからプレイヤーへ衰弱（Wither）効果が付与されないようにします。");
+        reg("noZombieReinforcement", "ゾンビの仲間呼び（増援）無効", "ゾンビがダメージを受けた際に周囲へ増援ゾンビを呼び出す処理を無効化します。");
+        reg("noZombifiedPiglinNetherPortalSpawn", "オーバーワールドのポータルからのゾンビピグリン湧き無効", "オーバーワールド側のネザーポータルブロックがランダムティックを受けた際、ゾンビピグリンが自然スポーンしないようにします。");
+        reg("noteBlockNoteUnchanged", "音符ブロック右クリック時の音程固定", "音符ブロックを右クリックしても音高が変化しないようにします（ブロック更新は通常通り発生するため、更新トリガーとして安全に使えます）。");
+        reg("noteBlockSelfCheck", "音符ブロック設置時の即時状態自己チェック", "音符ブロックを設置した瞬間、ピストンのように自身のブロック状態を1回チェックするようにします。");
+        reg("openDecoratedPotGui", "飾り壺の素手GUIアクセス", "手に何も持っていない状態で飾り壺を右クリックすると、中に入っているアイテムをGUIから確認・出し入れできるようにします。");
+        reg("optimizedEntityLimit", "密集エンティティ最適化の発動しきい値", "optimizedEntityList に登録されたモブが何体以上重なったときに移動・衝突計算の最適化を発動するかを指定します（デフォルト: 100）。");
+        reg("optimizedEntityList", "密集最適化の対象エンティティ一覧", "密集時に移動・押し合い計算を省略して軽量化するモブIDをカンマ区切りで指定します（例: minecraft:warden,minecraft:piglin）。#none で無効。");
+        reg("optimizedSpawning", "モブキャップ到達カテゴリの湧き計算スキップ", "ディメンション内でモブキャップ上限に達しているスポーンカテゴリの湧きサイクル計算を即座に打ち切り、TPS負荷を軽減します。");
+        reg("optimizedTNTErrorScopeFix", "optimizedTNT のウィンドチャージ等誤最適化修正", "Carpet 本体の optimizedTNT がオンのとき、ウィンドチャージなどのTNT以外の爆発まで誤って最適化されて挙動が狂う不具合を修正します。");
+        reg("piglinNeutralBehavior", "ピグリンの常時中立化", "金装備の有無にかかわらず、プレイヤーから攻撃しない限りピグリンが敵対しないようにします。");
+        reg("placeComposterCompost", "スニーク設置時のコンポスター初期堆肥レベル", "スニークしながらコンポスターを設置した際、指定した堆肥レベル（0〜8）の状態で即座に設置します（コンパレーター回路の信号強度テストに便利）。");
+        reg("playerHungryValueNoDecrease", "プレイヤーの満腹度減少無効", "ダッシュや採掘などの行動をしてもプレイヤーの満腹度が一切減らないようにします。");
+        reg("playerLevitationFreeShulkerBullet", "シュルカー弾の浮遊効果無効", "シュルカーの弾がプレイヤーに命中しても浮遊（Levitation）効果が付かないようにします。");
+        reg("playerLowHungryValueCanSprint", "低満腹度でのダッシュ許可", "満腹度が6以下（7未満）になってもプレイヤーがダッシュし続けられるようにします。");
+        reg("playerMiningFatigueFreeGuardian", "エルダーガーディアンの採掘速度低下無効", "エルダーガーディアンからの呪い演出による採掘速度低下（Mining Fatigue）効果を無効化します。");
+        reg("playerOperationLimiter", "プレイヤー操作レート制限の有効化", "1ティックあたりのブロック設置・破壊数を制限する機能を有効にします（各上限は realPlayer/fakePlayer の LimitPerTick ルールで設定）。");
+        reg("playersKillDirectlyEnterXp", "モブ撃破時の経験値直接付与", "プレイヤーがモブを倒した際、経験値オーブを地面に落とさずプレイヤーへ直接経験値を加算します。");
+        reg("podzolSpread", "ポドゾルの自然伝播", "草ブロックや菌糸と同じように、ポドゾルが隣接する土ブロックへ時間経過で広がるようにします。");
+        reg("preventWeakLoadingEntityPiling", "弱読み込みチャンク内のスカル・シュルカー弾定期消去", "弱読み込み（Lazy）チャンクに溜まり続けてラグの原因になるウィザースカルとシュルカーの弾を20ゲームティックごとに自動消去します。");
+        reg("prioritizeFlyingUseItem", "飛行・激流中のアイテム使用優先", "エリトラ飛行中や激流トライデント突進中に右クリックした際、ブロックとのインタラクト（チェスト開閉等）より手持ちアイテム（ロケット花火等）の使用を優先します。");
+        reg("projectileDuplicationReintroduced", "1.21.2未満の飛び道具残留ティック複製復元", "Minecraft 1.21.2 未満で可能だった、飛び道具エンティティの残留ティックを利用した複製挙動を再現します。");
+        reg("pureShulkerBoxDispense", "ディスペンサー設置時のシュルカー脱色＆無名化", "ディスペンサーで染色・命名済みのシュルカーボックスを設置すると、中身を保持したまま通常の無色・無名シュルカーボックスに戻します。");
+        reg("quickPlaceLava", "オフハンドのマグマブロックで溶岩設置", "オフハンドにマグマブロックを持った状態で設置操作を行うと、溶岩バケツのように直接溶岩を設置できます。");
+        reg("quickPlaceWater", "オフハンドの氷で水設置", "オフハンドに氷を持った状態で設置操作を行うと、水バケツのように直接水を設置できます。");
+        reg("realPlayerBreakLimitPerTick", "実プレイヤーの1ティック最大破壊数", "実プレイヤーが1ティックあたりに破壊できるブロック数の上限を設定します（0 で無制限）。playerOperationLimiter をオンにする必要があります。");
+        reg("realPlayerPlaceLimitPerTick", "実プレイヤーの1ティック最大設置数", "実プレイヤーが1ティックあたりに設置できるブロック数の上限を設定します（0 で無制限）。playerOperationLimiter をオンにする必要があります。");
+        reg("removeSyncmaticaPermission", "Syncmatica 設計図削除の必要権限", "Syncmatica Mod でサーバー共有設計図を削除するために必要な権限レベルを設定します。");
+        reg("renewableCalcite", "鍾乳石による方解石の再生可能化", "鍾乳石の下にクォーツブロックを置くと、ランダムティックによって方解石（Calcite）へ変化するようにします。");
+        reg("renewableEndGatewayPortal", "ドラゴンエッグによるエンドゲートウェイ生成", "同じ高さで空気ブロックの周囲をドラゴンエッグで囲み中央に着火すると、新たなエンドゲートウェイポータルを生成できるようにします。");
+        reg("respawnBlockNeverExplode", "別ディメンションでのベッド・リスポーンアンカー爆破無効", "ネザーやエンドでベッドを使ったり、オーバーワールドでリスポーンアンカーを使ったりしても爆発しないようにします。");
+        reg("safePlayerDeathDrop", "プレイヤー死亡ドロップの飛散防止", "プレイヤーが死亡した際に落とすインベントリアイテムが周囲へ飛び散らず、その場にまとまって落ちるようにします。");
+        reg("safeSoundSuppression", "無信号時のサウンドサプレッサー安全化", "サウンドサプレッサー（音更新抑制器）にレッドストーン信号が入力されていない間は動作しないようにし、意図しない誤発動を防ぎます。");
+        reg("scalableLuxCompatible", "ScalableLux(StarLight) と光照ルールの互換化", "ScalableLux（StarLight）導入時にチャンク読み込みで光照を再計算しないようにし、TIS Addition の lightUpdates ルールと正常に共存させます。");
+        reg("showClassMixinList", "クラッシュレポートへのMixin一覧表示", "クラッシュレポートのスタックトレース内に、対象クラスへ注入されているすべての Mixin クラス名を表示して原因調査しやすくします。");
+        reg("showRuleChangeHistory", "ルール変更履歴の記録と表示", "Carpet ルールが変更された際、変更者・時刻・変更前後の値を記録し、コマンドのルール詳細画面で確認できるようにします。");
+        reg("showRuleSource", "ルール詳細への登録Mod名表示", "/carpet コマンドでルール詳細を表示した際、そのルールを登録している元 Mod の名前を併記します。");
+        reg("shulkerBoxInShulkerBox", "シュルカーボックスの入れ子収納許可", "シュルカーボックスの中に別のシュルカーボックスをそのまま入れられるようにします（データ肥大・チャンクバンに注意）。");
+        reg("simpleEntityIDSuppression", "特定名ボットによる簡易エンティティID抑制器", "特定の名前でボットを召喚することで、エンティティ生成時の IllegalStateException を利用した更新抑制器を作れます。\n・true: ボット名「eIDSuppression」で発動\n・任意文字列: その名前のボットで発動");
+        reg("simpleSoundSuppression", "特定名調律スカルクセンサーによる簡易音更新抑制器", "調律されたスカルクセンサーへ特定の名前を付けることで、IllegalArgumentException を利用した更新抑制器を作れます。\n・true: 「soundSuppression」または「声音抑制器」で発動\n・任意文字列: その名前のセンサーで発動");
+        reg("skeletonsPickupSwordsReintroduced", "1.21.4未満のスケルトン剣拾得挙動復元", "Minecraft 1.21.4 未満の、スケルトンが地面に落ちている剣を拾って装備できる挙動を復元します。");
+        reg("snowSpawnNoBlockUpdate", "降雪時の積雪ブロック更新無効", "雪が降って地面に雪の層（スノーレイヤー）が積もった際、周囲へブロック更新を発生させないようにします。");
+        reg("spawnMaxCountIgnoresChunkOverlap", "モブキャップの重複チャンク合算（人数比例）", "複数プレイヤーの湧き範囲チャンクが重なっていても重複除外せず、単純なオンラインプレイヤー人数ベースでモブ湧き上限を計算します。");
+        reg("spectatorCanOperateContainer", "スペクテイターでのコンテナ・インベントリ操作許可", "スペクテイターモードのままチェスト等のコンテナや自分のインベントリからアイテムを出し入れしたり、レシピ本やコンテナボタンを操作したりできるようにします。");
+        reg("spectatorClickPortalTeleport", "スペクテイターのポータルクリック転移", "スペクテイターモード中にネザーポータルやエンドポータルをクリックすると、対応するディメンションへ移動できます（26.3-snapshot-4 移植）。");
+        reg("stableTNTExplosion", "TNT爆発レイ強度のランダム固定", "TNT爆発時のブロック破壊計算に使うレイ（光線）強度のランダム係数を固定します。\n・false: バニラ通りのランダム\n・minimum: 0.0 固定 / average: 0.5 固定 / maximum: 1.0 固定");
+        reg("stickyResinBlock", "樹脂ブロックの粘着ブロック化（スライム・ハチミツ非接着）", "樹脂ブロックがスライムブロックやハチミツブロックのように他ブロックと接着してピストン移動でき、かつスライム・ハチミツとはくっつかない第3の粘着ブロックになります。");
+        reg("structureBlockNoBlockUpdate", "ストラクチャー読み込み時のブロック更新無効", "ストラクチャーブロックで構造物を読み込んで配置する際、配置されたブロックから周囲へのブロック更新を一切発生させないようにします。");
+        reg("superEffectLevel", "/effect の最大レベル上限解放 (2147483647)", "/effect コマンドで付与できるポーション効果の最大レベル上限を 2147483647（int最大値）まで引き上げます（デフォルト保存時はワールド再読み込み後に反映）。");
+        reg("survivalFlyNoClip", "サバイバル・アドベンチャー飛行時の壁抜け", "サバイバルまたはアドベンチャーモードで飛行している間（/fly 等）、スペクテイターのようにブロックやエンティティをすり抜けて移動できます。");
+        reg("teleportInheritMinecartsMotionReintroduced", "トロッコ異次元転移時の乗客運動量継承復元", "Minecraft 1.21〜1.21.1 の、乗客を乗せたトロッコがディメンション移動する際にトロッコの運動量を乗客へ引き継ぐ挙動を 1.21.2 以降へ復元します。");
+        reg("theEndCanCreateNetherPortal", "エンドでのネザーポータル作成許可", "エンドディメンション内でも黒曜石フレームに着火してネザーポータルを作成・起動できるようにします。");
+        reg("tntMinecartEmptyDamageSourceFix", "TNTトロッコのダメージ元継承修正（ドロップ増加対応）", "TNT付きトロッコ起爆時にダメージソースが null になる問題を修正し、プレイヤーの攻撃属性（ドロップ増加等）を引き継げるようにします。");
+        reg("transparentNightmarishBlock", "トライアルスポナー・宝物庫・アメジスト母岩のゴースト保護化", "トライアルスポナー・宝物庫・芽生えたアメジスト・アメジストの芽/塊を非プレイヤーやピストン移動ブロックがすり抜けられるようにし、爆発・採掘・ヘッドレスピストンによる破壊からも完全保護します。");
+        reg("trialSpawnerCoolDown", "トライアルスポナーの報酬後クールダウン時間", "トライアルスポナーが報酬を排出した後、再びモンスターを湧かせられるようになるまでのクールダウン（ティック数）を変更します（デフォルト: 36000＝30分）。");
+        reg("trialSpawnerDropKeyProbability", "トライアルスポナーの鍵ドロップ確率", "トライアルスポナーの戦利品からトライアルキーがドロップする確率を変更します（-1 でバニラ通り）。");
+        reg("trialSpawnerLootMultiplier", "トライアルスポナーの報酬倍率", "トライアルスポナーが生成する戦利品の数量倍率を設定します（デフォルト: 1）。");
+        reg("tridentMultipleDamageReintroduced", "投擲トライデントの複数エンティティ連続ヒット復元", "25w44a での仕様変更を戻し、投げた1本のトライデントが複数のエンティティへ繰り返しダメージを与えられる旧挙動を復元します。");
+        reg("twoChangedRuleValueSetDefault", "/carpet 同値再入力時のデフォルトリセット", "/carpet コマンドで現在の値と同じ値をもう一度指定したとき、自動的にそのルールをデフォルト値へリセットします。");
+        reg("uncraftingTable", "作業台・クラフターでのアイテム逆分解（アンクラフト）", "作業台の結果スロットへアイテムを入れると素材へ分解できます。複数レシピがある場合は結果スロット上でドロップキーを押して切替可能です。\nクラフターもレシピ番号（例: 1）に名付けることで自動分解に対応します。");
+        reg("visibleSpectators", "スペクテイタープレイヤーの可視化", "サバイバルやクリエイティブなど非スペクテイターモードのプレイヤーからも、スペクテイターモード中のプレイヤーの姿が見えるようにします。");
+        reg("wardenNeverDig", "ウォーデンの地中潜行（デスポーン）無効", "ウォーデンが周囲に標的がいなくなっても地面へ潜って消えないようにします。");
+        reg("waterCanPushSquid", "水流によるイカの押し流し許可", "イカ（Squid）が水流の力を受けて押し流されるようにします（イカトラップの回収機構向け）。");
+        reg("wetSpongeCanAbsorbLava", "濡れたスポンジによる溶岩吸収", "濡れたスポンジを溶岩の近くに置くと周囲の溶岩を吸い取り、乾いたスポンジへ戻るようにします。");
+        reg("wifiBeacon", "ビーコン効果の連鎖中継 (Wi-Fiビーコン)", "稼働中ビーコンの効果範囲内に別のビーコンを置くと、親ビーコンの効果を引き継いでさらに自身の範囲へ中継・拡張します。");
+        reg("windChargeNoBlockStateChange", "ウィンドチャージによるブロック状態変更＆額縁脱落無効", "ウィンドチャージやウィンドバーストの衝撃波でドア・トラップドア・ボタン等の状態が変わらなくなり、額縁や絵画などの掛け物も落ちないようにします。");
+    }
+
+    private static void initTisAddition() {
+        reg("HUDLoggerUpdateInterval", "HUDロガー更新間隔 (gt)", "Carpet Mod の Tabリスト（HUD）に表示されるロガーの更新間隔（ゲームティック数）を上書きします（デフォルト: 20gt＝1秒）。");
+        reg("antiSpamDisabled", "チャット・クリエイティブドロップのスパム制限無効", "プレイヤーに対する連続チャット送信のクールダウン制限およびクリエイティブモードでの高速アイテムドロップ制限を無効化します。");
+        reg("blockEventPacketRange", "ブロックイベントパケットの送信範囲", "ピストン作動アニメーションなどのブロックイベントパケットをクライアントへ送信する距離上限を設定します（デフォルト: 64.0）。値を小さくすると大量ピストン動作時のクライアント側ラグを軽減できます。");
+        reg("blockPlacementIgnoreEntity", "クリエイティブ時のエンティティ当たり判定無視設置", "クリエイティブモードでブロックを設置する際、エンティティとの衝突チェックを無視してエンティティと重なる位置にもブロックを直接置けるようにします。");
+        reg("breedingCooldownDisabled", "全モブの繁殖クールダウン無効", "動物などのあらゆるモブについて、一度繁殖した後の再繁殖クールダウン時間を完全になくします。");
+        reg("cauldronBlockItemInteractFix", "水入り大釜へのブロック設置修正", "水などの液体が入った大釜に対してブロックをそのまま設置できるようにします（主に Minecraft 1.16.x 以前向けの修正）。");
+        reg("chatMessageLengthLimitUnlocked", "チャット・コマンド入力文字数上限解放 (32000)", "チャット欄から送信できるメッセージやコマンドの文字数制限を256文字から32000文字へ引き上げます（クライアント側にも Carpet TIS Addition が必要）。");
+        reg("chunkTickInEntityTickingChunksBackport", "プレイヤー不要の全強読み込みチャンクティック逆移植", "Minecraft 1.21.5+ の仕様を逆移植し、近くにプレイヤーがいなくてもすべてのエンティティ処理（強読み込み）チャンクでランダムティックや気候処理が実行されるようにします。");
+        reg("chunkTickSpeed", "チャンクティック頻度倍率", "1ゲームティック・1チャンクあたりのチャンクティック実行回数を変更します（デフォルト: 1、0 で停止）。\n落雷・結氷/積雪・ランダムティックに影響し、値 n を設定すると気候処理が n 倍、ランダムティックは n × randomTickSpeed 回実行されます。");
+        reg("chunkUpdatePacketThreshold", "チャンク更新パケット切替しきい値", "1チャンク内で変更されたブロック数がこの値を超えたとき、個別更新ではなくチャンク一括パケットへ切り替えます（主に 1.16 未満向けの最適化ルール）。");
+        reg("clientSettingsLostOnRespawnFix", "リスポーン・エンド帰還時のクライアント設定消失修正", "プレイヤーのリスポーンやエンドポータル帰還時に新しいプレイヤーエンティティへクライアント設定（言語など）が引き継がれない不具合を修正します。");
+        reg("commandLifeTime", "/lifetime モブ生存時間トラッカー許可", "モブトラップの湧き効率や処理速度・デスポーン要因を詳細分析する /lifetime コマンドを有効にします。");
+        reg("commandManipulate", "/manipulate ワールド操作コマンド許可", "ブロック・エンティティ・チャンク・タイルティック等のワールド内部状態を直接操作する実験的な /manipulate コマンドを有効にします。");
+        reg("commandPlayerActionPerTick", "/player コマンドの perTick 動作モード許可", "/player <名前> <動作> で1ティック内に複数回アクションを実行できる「perTick」モードを有効にします（バニラ制限を超えるためデフォルトは無効）。");
+        reg("commandRaid", "/raid 襲撃情報追跡コマンド許可", "現在進行中の襲撃（レイド）の一覧表示や詳細追跡を行う /raid コマンドを有効にします。");
+        reg("commandRaycast", "/raycast 視線・レイキャスト検証コマンド許可", "ブロックやエンティティに対するレイキャスト（視線交差判定）をデバッグ・解析する /raycast コマンドを有効にします。");
+        reg("commandRefresh", "/refresh クライアント再同期コマンド許可", "チャンク・インベントリ・エンティティなどの表示ズレをサーバーと再同期する /refresh コマンドを有効にします。");
+        reg("commandRemoveEntity", "/removeentity エンティティ直接抹消コマンド許可", "死亡演出やドロップを一切発生させずに対象エンティティをワールドから即座に消去する /removeentity コマンドを有効にします。");
+        reg("commandSleep", "/sleep 意図的ラグ発生コマンド許可", "サーバースレッドを指定ミリ秒スリープさせて意図的にラグを発生させ、回路やタイムアウトの挙動検証に使う /sleep コマンドを有効にします。");
+        reg("commandSpeedTest", "/speedtest 通信速度テストコマンド許可", "クライアント・サーバー間のネットワーク帯域を計測する /speedtest コマンドを有効にします（最大サイズ上限は speedTestCommandMaxTestSize で設定）。");
+        reg("creativeHitRemoveEntity", "クリエイティブ攻撃によるエンティティ即消去", "クリエイティブモードでエンティティを左クリック攻撃すると、/removeentity と同様にドロップや死亡演出なしで即座に消去します（剣の範囲攻撃にも対応）。");
+        reg("creativeInstantTame", "クリエイティブでの動物即座懐かせ", "クリエイティブモードでネコ・オオカミ・オウム・ウマ系などの動物に餌や騎乗を行うと、1回で確実に懐くようにします。");
+        reg("creativeNetherWaterPlacement", "クリエイティブでのネザー水バケツ設置許可", "クリエイティブモードであればネザー等の超高温ディメンションでも水バケツで直接水を設置できるようにします。");
+        reg("creativeNoItemCooldown", "クリエイティブでのアイテム使用クールダウン無効", "クリエイティブモード時にエンダーパール（20gt）やコーラスフルーツ、盾などのアイテム使用クールダウンをすべて無効にします。");
+        reg("creativeOpenContainerForcibly", "クリエイティブでの塞がれたコンテナ強制開封", "上にブロックが乗って開かないチェストやシュルカーボックスでも、クリエイティブモードなら強制的に開けるようにします。");
+        reg("debugNbtQueryNoPermission", "F3+I デバッグNBT照会の権限不要化", "クライアントの F3+I でブロックやエンティティのNBT情報をコピーする際、バニラで必要な権限レベル2以上を不要にします（クライアント側にも TIS Addition が必要）。");
+        reg("deobfuscateCrashReportStackTrace", "クラッシュレポートの難読化解除", "クラッシュレポート内のスタックトレースを人間が読める名前へ自動で逆難読化（マッピング復元）して出力します。");
+        reg("dispenserNoItemCost", "ディスペンサー・ドロッパーのアイテム消費無効", "ディスペンサーおよびドロッパーが作動しても内部のアイテムが減らないようにします（ドロッパーによる他コンテナへのアイテム移送時は通常通り消費します）。");
+        reg("dispensersFireDragonBreath", "ディスペンサーによるドラゴンブレス雲生成", "ドラゴンブレス入りのガラス瓶をディスペンサーから発射すると、正面にドラゴンブレスの残留効果雲を発生させます。");
+        reg("dustTrapdoorReintroduced", "レッドストーン粉＋トラップドア瞬時更新ループ復元", "以下の2点を復元し、旧式の粉＋トラップドア瞬時更新ループ構造を復活させます。\n1. 開いたトラップドアがレッドストーン粉を接続しない（1.20以前の挙動）\n2. レッドストーン粉が下方からの状態更新を無視する（1.20.3以前の挙動）");
+        reg("elytraFireworkBoostOnBlockBackport", "エリトラ飛行中のブロック向け花火加速逆移植", "Minecraft 1.21.6+ の仕様を逆移植し、エリトラ飛行中にブロックへ向けてロケット花火を右クリックしても花火を置かず自分の加速ブーストとして発動させます。");
+        reg("enchantCommandNoRestriction", "/enchant コマンドの制約全解除", "/enchant コマンド実行時の対象アイテム適性・競合エンチャント・最大レベル制限などの制約チェックをすべて解除します。");
+        reg("endPortalOpenedSoundDisabled", "エンドポータル開通時の全体効果音無効", "エンドポータルが開通した際にワールド全体に鳴り響く効果音を無効化します。");
+        reg("entityBrainMemoryUnfreedFix", "削除モブの脳メモリ未解放リーク修正 (MC-260605)", "ワールドから削除された生物エンティティの Brain 記憶参照が解放されずメモリリークする不具合（MC-260605）を修正します。");
+        reg("entityChunkSectionIndexXOverflowFix", "遠方チャンクでのエンティティ検索オーバーフロー修正", "エンティティの範囲検索が特定座標 (chunkX + 1) % 2^22 == 2^21 を含む際に IllegalArgumentException が発生する不具合を修正します。");
+        reg("entityIdCounterLoggerSamplingDuration", "エンティティIDカウンターロガーの計測期間 (gt)", "entityIdCounter ロガーでエンティティIDの増加速度を算出する際のサンプリングウィンドウ長（ゲームティック数）を設定します（デフォルト: 100）。");
+        reg("entityInstantDeathRemoval", "モブ死亡後の20gt待機時間削除（即消滅）", "生物エンティティが倒れて赤く傾く20gtの死亡演出待機をなくし、HPが0になった瞬間に即座にワールドから消去します。");
+        reg("entityMomentumLoss", "チャンク読込時の超高速エンティティ減速制御", "false にすると、チャンク読み込み時に各軸 10m/gt を超える超高速エンティティ（エンダーパールキャノン等）の速度が強制リセットされるバニラ挙動を無効化します。");
+        reg("entityPathNavigationStuckDetectionUseRealTimeReintroduced", "経路探索スタック判定の実時間化復元 (1.19.3以前)", "モブの経路探索タイムアウト判定をゲーム内時間ではなく現実時間ベースに戻します（1.19.3 以前のラグ検知・TPS検知回路などの再現用）。");
+        reg("entityPlacementIgnoreCollision", "防具立て・クリスタル・ボートの衝突無視設置", "防具立て・エンドクリスタル・各種ボートをアイテムから設置する際、他ブロックやエンティティとの当たり判定チェックを無視します（スポーンエッグは対象外）。");
+        reg("entityTrackerDistance", "エンティティ同期距離上限（チャンク単位）", "サーバーがクライアントへエンティティ情報を同期する最大水平チェビシェフ距離（チャンク数）を上書きします（サーバー描画距離が上限、0以下でバニラ通り。チャンク再読込で反映）。");
+        reg("entityTrackerInterval", "エンティティ同期更新間隔 (gt)", "サーバーがクライアントへエンティティ位置などを同期する間隔（ゲームティック数）を上書きします。1 にすると毎ティック同期され表示ズレが減ります（0以下でバニラ通り。チャンク再読込で反映）。");
+        reg("explosionNoEntityInfluence", "爆発によるエンティティへのダメージ・ノックバック無効", "あらゆる爆発が発生しても、エンティティに対してダメージや吹き飛ばし（加速）などの影響を一切与えないようにします。");
+        reg("explosionPacketRange", "爆発パケットのクライアント通知範囲", "爆発発生時にクライアントへ爆発エフェクト・衝撃パケットをブロードキャストする距離上限を変更します（デフォルト: 64.0）。");
+        reg("failSoftBlockStateParsing", "/setblock 等での無効なブロック状態プロパティ無視", "/setblock コマンド等のブロック状態引数に存在しないプロパティ名や値が含まれていてもエラーにせず無視して実行します（別バージョン間の Litematica 貼り付け等に便利）。");
+        reg("fakePlayerNamePrefix", "ボット名の自動接頭辞 (TIS)", "/player コマンドで召喚するボット名の先頭に自動で付けるプレフィックスを設定します（#none で無効）。不適切な名前防止や一覧整理に役立ちます。");
+        reg("fakePlayerNameSuffix", "ボット名の自動接尾辞 (TIS)", "/player コマンドで召喚するボット名の末尾に自動で付けるサフィックスを設定します（#none で無効）。");
+        reg("fakePlayerRemoteSpawning", "ボットの遠隔召喚権限", "プレイヤーから16ブロック以上離れた場所や別ディメンションへ /player でボットを遠隔召喚するために必要な権限を設定します。");
+        reg("fakePlayerTicksLikeRealPlayer", "ボットのティック実行フェーズを実プレイヤーに一致", "ボットのエンティティ処理（Entity→Networkフェーズ）および /player アクション処理（Entity→AsyncTaskフェーズ）の実行タイミングを調整し、実プレイヤーとほぼ同じ挙動にします。");
+        reg("farmlandTrampledDisabled", "耕地の踏み荒らし無効", "プレイヤーやモブがジャンプ・落下しても耕地が土に戻らないようにします。");
+        reg("fillCommandModeEnhance", "/fill コマンドのモード拡張 (softreplace)", "/fill コマンドに元のブロック状態（階段の向きやハーフブロックの上下等）を保ったままブロック種別だけ置き換える softreplace モードなどを追加します。");
+        reg("flattenTriangularDistribution", "三角分布ランダムの一様分布化", "Minecraft 内の三角分布乱数をすべて一様分布へ変更し、極端な外れ値（エッジケース）が検証時に発生しやすくなるようにします。");
+        reg("fluidDestructionDisabled", "水流・溶岩によるブロック破壊無効", "流体の流れがレッドストーン回路や松明などの非フルブロックに当たっても破壊せず手前で止まるようにします（クリエイティブ検証時の水没事故防止）。");
+        reg("fortressNetherBricksPackSpawningFix", "ネザー要塞のネザーレンガ湧き隔離バグ修正", "1.18.2〜1.21.4 で発生していた、ネザー要塞の内側判定でネザーレンガと非ネザーレンガを跨ぐパック湧きが失敗する不具合を修正します（ウィザスケトラップ効率回復）。");
+        reg("gazeDisguiseEquipmentExtended", "モブの頭装備による視線カモフラージュ拡張", "くり抜かれたカボチャだけでなく、ドラゴンの頭・プレイヤーの頭・各種モブの頭を装備してもエンダーマンと目が合わず、クリーキングの動きも止めない効果を得られます。");
+        reg("hopperCountersUnlimitedSpeed", "ホッパーカウンターの無限速度吸引・移送", "Carpet 本体の hopperCounters 有効時、羊毛ブロックに向けたホッパーがクールダウンなしの無限速度でアイテムを吸い込み・カウントできるようにします。");
+        reg("hopperNoItemCost", "羊毛下ホッパーの無限アイテム出力 (/scounter)", "真上に羊毛ブロックが置かれたホッパーが中身を減らさず無限にアイテムを出力できるようにします。/scounter コマンドや scounter ロガーで出力数を集計できます。");
+        reg("hopperXpCounters", "ホッパーカウンターでの経験値集計 (/xcounter)", "ホッパーカウンターが経験値オーブも吸収して経験値量を色別に集計できるようにします。/xcounter コマンドや xcounter ロガーで確認できます。");
+        reg("instantBlockUpdaterReintroduced", "1.19以前の即時ブロック更新ロジック復元", "Minecraft 1.19 で導入されたキュー方式ではなく 1.19 以前の再帰的な即時ブロック更新へ戻します。更新抑制や microTiming の明快な解析が可能になりますが、一部 1.19+ 回路が壊れる場合があるため注意が必要です。");
+        reg("instantCommandBlock", "レッドストーン鉱石上のコマンドブロック即時実行", "レッドストーン鉱石の上に置いた通常のコマンドブロックが、1gt のスケジュール遅延を挟まず動力受信と同時に即時実行されるようにします。");
+        reg("itemEntitySkipMovementDisabled", "地上アイテムエンティティの移動省略無効 (1.13以前)", "地面上の低速アイテムエンティティが4gtに1回しか移動計算しない最適化を無効にし、1.13以前のように毎ティック移動計算させます（一部ワイヤレスレッドストーン回路は動作しなくなります）。");
+        reg("keepMobInLazyChunks", "弱読み込みチャンク内モブのデスポーン防止", "弱読み込み（Lazy）チャンクにいるモブがデスポーンしないようにします（主に 1.15〜1.16 向けの機能）。");
+        reg("largeBarrel", "ラージ樽（2連大型バレル）", "2つの樽の底面同士を向かい合わせて隣接配置すると、ラージチェストと同様に大容量の「ラージ樽」として連結できるようにします。");
+        reg("lifeTimeTrackerConsidersMobcap", "Lifetimeトラッカーのモブキャップ対象外モブ扱い", "/lifetime 計測時、アイテムを拾うなどしてモブキャップ対象外になったモブの扱いを切り替えます。\n・true: 対象外時点で処理完了とみなす（トラップ設計向け）\n・false: 実際に消滅するまで全モブを追跡（レイド検証等向け）");
+        reg("lightQueueLoggerSamplingDuration", "光照キューロガーのサンプリング期間 (gt)", "lightQueue ロガーで光照処理レートを集計するサンプリング期間（ゲームティック数）を設定します（デフォルト: 60）。");
+        reg("lightUpdates", "光照（ライティング）更新の制御・抑制", "ワールドのライティング更新挙動を制御します。\n・on: 通常動作\n・suppressed: 更新実行を停止（ライトサプレッサー再現）\n・ignored: 更新スケジュールを無視（光照バグ生成用）\n・off: スケジュール・実行ともに停止\n※suppressed / off では新規チャンク読み込みが停止しサーバーがフリーズする危険があります。");
+        reg("loggerMovement", "移動ロガー (movement) の利用権限", "エンティティの移動を詳細記録する TIS Addition の movement ロガーの有効化・必要権限レベルを設定します。");
+        reg("manipulateBlockLimit", "/manipulate block の最大処理ブロック数", "/manipulate block 系コマンドで一度に操作できるブロック数の上限を設定します（デフォルト: 1000000）。");
+        reg("microTiming", "マイクロタイミングロガー (microTiming) 有効化", "レッドストーン素子・ブロック更新・実行順序をティック内フェーズ単位で可視化する microTiming 機能を有効にします（/log microTiming で購読、染料マーカーで対象指定。オン時は負荷が増えます）。");
+        reg("microTimingDyeMarker", "染料によるマイクロタイミング対象マーク", "染料を持ってブロックを右クリックすると microTiming の監視対象に登録できます（同じ染料再クリックでブロック更新監視モード、もう1回で解除、スライムボールでピストン追従化、clear で全消去）。");
+        reg("microTimingTarget", "マイクロタイミングの記録対象方式", "microTiming ロガーがどのブロックのイベントを記録するかを設定します（染料マーカーは常に記録）。\n・marker_only: 染料マーカーのみ（推奨）\n・labelled / in_range / all: 旧方式（非推奨）");
+        reg("microTimingTickDivision", "マイクロタイミングのティック境界区切り位置", "microTiming ログで1ゲームティックの区切りをどこに置くかを指定します。\n・world_timer: オーバーワールドの時刻更新時\n・player_action: プレイヤーアクション開始時");
+        reg("minecartFullDropBackport", "1.19+仕様の機能付きトロッコ一体ドロップ逆移植", "チェスト付き・ホッパー付き等のトロッコを破壊した際、分解せずそのまま1つのアイテムとしてドロップする 1.19+ 仕様を逆移植します（1.19未満向け）。");
+        reg("minecartPlaceableOnGround", "レールなし地面へのトロッコ直接設置", "ボートと同じように、レールが敷かれていない通常の地面の上にも直接トロッコを設置できるようにします。");
+        reg("minecartTakePassengerMinVelocity", "トロッコが周囲モブを乗せる最低水平速度 (m/gt)", "トロッコが近くのモブを自動で乗客として拾うために必要な最低水平速度を設定します（デフォルト: 0.1）。\n0 にすると静止中でもボートのように常時乗車させ、NaN にすると一切乗せなくなります。");
+        reg("mobcapsDisplayIgnoreMisc", "モブキャップ表示から misc カテゴリ除外", "mobcaps ロガーや /spawn mobcap 表示から、自然スポーンに関係しない「misc」カテゴリを非表示にして見やすくします。");
+        reg("moveableReinforcedDeepslate", "強化された深層岩のピストン移動許可", "古代都市にある強化された深層岩（Reinforced Deepslate）をピストンで押したり引いたりできるようにします。");
+        reg("naturalSpawningUse13Heightmap", "1.13以前仕様の自然スポーンハイトマップ復元", "自然スポーンの初期Y座標上限に、現在の高度図ではなく「そのXZで最も高い遮光ブロック」を使う 1.13 以前の仕様を復元します（湧き処理負荷がわずかに増加します）。");
+        reg("naturalSpawningUse13HeightmapExtra", "1.13高度図計算時のピストン・スライム・ハチミツ無視", "naturalSpawningUse13Heightmap 有効時の高度図計算において、ピストン・スライムブロック・ハチミツブロックを無視して 1.13 以前の挙動へ近づけます。");
+        reg("netherPortalMaxSize", "ネザーポータル最大サイズ上限", "作成可能なネザーポータルの最大1辺サイズを変更します（デフォルト: 21）。極端に大きな値にすると負荷が増大するため注意してください。");
+        reg("oakBalloonPercent", "オークの巨木 (Fancy Oak) 生成確率 (%)", "オークの苗木が枝分かれした巨木（バルーンオーク）に成長する確率を 0〜100% で指定します（-1 でバニラ通りの 10%）。");
+        reg("observerNoDetection", "オブザーバーの検知機能無効化", "オブザーバーが状態更新を受けてもタイルティックを予約しないようにし、検知・出力動作を完全に停止します。");
+        reg("opPlayerNoCheat", "OPプレイヤーの誤チートコマンド防止", "OP権限を持つプレイヤーがうっかりチート系コマンド（/gamemode・/tp・/teleport・/give・/setblock・/summon）を実行できないように一時ブロックします。");
+        reg("optimizedFastEntityMovement", "高速移動エンティティの衝突計算最適化", "高速で移動するエンティティのブロック衝突判定を現在の移動軸方向のみに限定して高速化します。\noptimizedTNT と併用すると TNTキャノンやパールキャノンの負荷を劇的に下げられます。");
+        reg("optimizedHardHitBoxEntityCollision", "ボート・シュルカー等の硬い当たり判定衝突最適化", "ボートやシュルカーのような硬い衝突箱を持つエンティティを別リストで管理し、移動時の不要な総当たり判定を削減します（チャンク読み込み前に有効化が必要。ポータルトラップ等で約20%高速化）。");
+        reg("optimizedTNTHighPriority", "optimizedTNT のMixin優先度引き上げ (Lithium上書き)", "Carpet 本体の optimizedTNT の Mixin 注入優先度を高くし、Lithium の爆発最適化より Carpet の最適化を優先適用させます（optimizedTNT オン時のみ有効）。");
+        reg("overspawningReintroduced", "1.16以前仕様の過剰湧き (Overspawning) 復元", "モブキャップ確認を自然スポーンフェーズの開始時のみに行う旧仕様を復元し、1ゲームティック内の全湧き試行でモブキャップを超えて湧かせる高速トラップを可能にします。");
+        reg("persistentLoggerSubscription", "サーバー再起動後の /log 購読状態記憶", "プレイヤーが購読している /log ロガーとオプションを config/carpettisaddition/logger_subscriptions.json に保存し、再起動後も自動で復元します。");
+        reg("poiUpdates", "ブロック変更時のPOI (ベッド・職業ブロック等) 更新", "ブロックの設置・破壊時に村人用POI（Point of Interest）情報を更新するかどうかを制御します。false でPOI更新を停止できます。");
+        reg("preciseEntityPlacement", "カーソル正確な座標へのエンティティ設置", "スポーンエッグ・防具立て・エンドクリスタルでエンティティを配置する際、ブロック中央ではなくプレイヤーの照準カーソルが指した正確な小数座標に配置します。");
+        reg("redstoneDustRandomUpdateOrder", "レッドストーン粉の更新順序ランダム化（座標依存検証）", "レッドストーンダストが周囲へブロック更新を送る順序を毎回ランダムにします。製作した回路に座標依存性（Locationality）がないかテストするのに最適です（fastRedstoneDust とは併用不可）。");
+        reg("redstoneDustRepeaterComparatorIgnoreUpwardsStateUpdate", "粉・リピーター・コンパレーターの下方状態更新無視", "23w35a (1.20.2) での変更を戻し、レッドストーン粉・リピーター・コンパレーターが真下からの状態更新を無視するようにします（浮遊コンパレーター作成などに利用可能）。");
+        reg("renewableDragonEgg", "ドラゴンブレスによるドラゴンエッグ再生可能化", "ドラゴンエッグがドラゴンブレスの効果雲の中にあるとき、確率で雲を吸収して新しいドラゴンエッグを生成します（dispensersFireDragonBreath との併用が便利）。");
+        reg("renewableDragonHead", "帯電クリーパーによるドラゴンの頭ドロップ", "エンダードラゴンを帯電クリーパーの爆発で倒した際、ドラゴンの頭をドロップするようにします。");
+        reg("renewableElytra", "シュルカーによるファントム撃破時のエリトラドロップ率", "ファントムがシュルカーに倒された際にエリトラをドロップする確率（0.0〜1.0）を設定します（0 で無効）。");
+        reg("repeaterHalfDelay", "レッドストーン鉱石上のリピーター遅延半減", "レッドストーン鉱石の上に置いたリピーターの遅延を半分にします（通常の 2/4/6/8gt → 1/2/3/4gt の奇数ティック遅延が作成可能）。");
+        reg("sandDupingFix", "エンドポータル重力ブロック無限増殖の修正", "エンドポータルを利用した砂・金床・ドラゴンエッグなどの落下ブロック増殖機（サンドデューパー）を無効化し、通常通り別ディメンションへ転送されるだけになるよう修正します。");
+        reg("shulkerBoxCCEReintroduced", "シュルカーボックスCCE更新抑制器 (MagicBox) 復元", "非インベントリ系のブロックエンティティを持つシュルカーボックスからコンパレーターで信号を読み取ることで ClassCastException を起こす更新抑制器を復元します。");
+        reg("snowMeltMinLightLevel", "雪が融解する最小明るさレベル", "ランダムティックで雪が溶け始める最小明るさレベルを設定します（デフォルト: 12）。\n0 にすると全積雪を溶かせ、10 にすると雪が積もらない境界の湧き潰し／防雪テストに使えます。");
+        reg("soundSuppressionSimulator", "ラピスラズリ鉱石＋スカルクセンサーによる音更新抑制シミュレーター", "ラピスラズリ鉱石の上に置いたスカルクセンサー／調律スカルクセンサーが振動を受けた直前に IllegalArgumentException を発生させ、サウンドサプレッサーを簡易再現します。");
+        reg("spawnBabyProbably", "モブスポーン時の子供個体生成確率", "子供が存在するモブがスポーンする際、子供個体になる確率を 0.0〜1.0 で上書きします（-1 でバニラ通り）。");
+        reg("spawnJockeyProbably", "モブスポーン時のジョッキー生成確率", "チキンジョッキー・スパイダージョッキー・ストライダージョッキーなど騎乗個体が生成される確率を 0.0〜1.0 で上書きします（-1 でバニラ通り）。");
+        reg("spawnLeaderZombieProbably", "リーダーゾンビ（増援・ドア破壊持ち）生成確率", "ゾンビがスポーンする際、高HP・ドア破壊・仲間呼び能力を持つリーダーゾンビになる確率を 0.0〜1.0 で上書きします（-1 でバニラ通り）。");
+        reg("speedTestCommandMaxTestSize", "/speedtest の最大テストデータ量 (MiB)", "/speedtest 通信速度テストコマンドで使用できる最大データサイズ（MiB単位）を設定します（デフォルト: 10）。");
+        reg("stopCommandDoubleConfirmation", "/stop サーバー停止コマンドの2段階確認", "プレイヤーが /stop を誤って打ってサーバーを落としてしまうのを防ぐため、1分以内に2回 /stop を入力しないと停止しないようにします。");
+        reg("structureBlockDoNotPreserveFluid", "ストラクチャー配置時の既存流体保持無効", "ストラクチャーブロックで含水可能ブロックを配置する際、もともとあった水などの流体を勝手に含水として引き継がないようにします（MC-130584 抑止の副次効果あり）。");
+        reg("syncServerMsptMetricsData", "F3+ALT グラフへのサーバーMSPTデータ同期", "サーバーの MSPT 計測データをクライアントへ同期し、マルチプレイ中でも F3+ALT（デバッググラフ）上でサーバー負荷グラフを表示できるようにします（クライアント側にも TIS Addition が必要）。");
+        reg("synchronizedLightThread", "ライティングスレッドとサーバースレッドの同期", "毎ティック開始時に光照計算タスクの完了を待つことで、/tick warp 等の高速処理中に光照スレッドが遅れてライティングバグや意図しない光照抑制が起きるのを防ぎます。");
+        reg("tickCommandCarpetfied", "1.20.3以前の Carpet 式 /tick コマンド一括復元", "このルールをオンにするだけで、MC 1.20.3 以前の Carpet Mod の /tick コマンド仕様を一括復元します。\n（tickCommandEnhance / Permission=2 / FreezeToggleable / FreezeDeep / Profiler / WarpAlias を同時適用）");
+        reg("tickCommandEnhance", "/tick コマンドの旧Carpet拡張機能復元", "/tick sprint status（旧 /tick warp status）など、MC 1.20.3 以前の Carpet Mod にあった /tick コマンドの便利な拡張機能を有効にします。");
+        reg("tickCommandPermission", "/tick コマンドの必要権限レベル上書き", "バニラ /tick コマンドを実行するために必要な権限レベルを変更します（デフォルト: 3）。2 や ops にするとコマンドブロック等からも実行しやすくなります。");
+        reg("tickFreezeCommandToggleable", "/tick freeze のトグル切替化", "すでに時間停止中に再度 /tick freeze を入力したとき、旧 Carpet と同様に自動で停止解除（unfreeze）されるようにします。");
+        reg("tickFreezeDeepCommand", "/tick freeze deep サブコマンド復元", "通常の /tick freeze に加え、チャンクチケットの有効期限カウントダウンまで完全停止する /tick freeze deep サブコマンドを復元します。");
+        reg("tickProfilerCommandsReintroduced", "/tick health および /tick entities 復元", "旧 Carpet Mod の /tick health と /tick entities サブコマンドを復活させます（現行の /profile health / entities と同等の機能）。");
+        reg("tickWarpCommandAsAnAlias", "/tick warp を /tick sprint の別名として復元", "使い慣れた /tick warp コマンドをバニラの /tick sprint コマンドのエイリアス（別名）として使えるようにします。");
+        reg("tileTickLimit", "1ゲームティックあたりのタイルティック実行上限", "1ゲームティック内に実行できるスケジュール済みブロック更新（タイルティック）の最大件数を変更します（デフォルト: 65536）。");
+        reg("tiscmNetworkProtocol", "TISCM ネットワークプロトコル有効化", "Carpet TIS Addition のサーバー・クライアント間専用拡張通信プロトコル（TISCM）を有効にします。");
+        reg("tntDupingFix", "TNT・カーペット・一部レール増殖機の修正", "ブロック更新やレッドストーン更新を利用した TNT・カーペット・一部レールの無限増殖バグ（デューパー）を無効化します。");
+        reg("tntFuseDuration", "TNT着火から爆発までの信管時間 (gt)", "着火されたTNTのデフォルト爆発待機時間（ゲームティック数）を変更します（デフォルト: 80gt＝4秒）。誘爆TNTの信管時間にも影響する場合があります。");
+        reg("tntIgnoreRedstoneSignal", "TNTのレッドストーン信号による着火無効", "TNTブロックがレッドストーン動力に反応して着火しないようにします（爆発による誘爆や火打石での着火は引き続き可能です）。");
+        reg("tooledTNT", "TNT爆発ドロップへの手持ちツール・エンチャント適用", "プレイヤー等が引き起こした爆発でブロックが破壊される際、原因エンティティのメインハンド装備（シルクタッチやハサミ等）をドロップ計算に適用します。");
+        reg("totallyNoBlockUpdate", "全ブロック更新＆状態更新の完全停止", "ワールド内のすべてのブロック更新（NC更新）およびブロック状態更新（PP更新）の実行を完全に停止します。");
+        reg("toughWitherRose", "ウィザーローズの任意ブロック上設置許可", "ウィザーローズの設置条件をすべて撤廃し、土やネザーラック以外のあらゆるブロックの上にも直接植えられるようにします（更新抑制ウィザーローズの検証用）。");
+        reg("turtleEggTrampledDisabled", "カメの卵の踏み潰し破壊無効", "ゾンビやプレイヤーなどのエンティティが上に乗ったり踏みつけたりしても、カメの卵が割れないようにします。");
+        reg("ultraSecretSetting", "隠しジョーク設定 (TIS Addition)", "Carpet TIS Addition 内蔵の暗号化メッセージ付き隠しイースターエッグ設定です。通常プレイや検証ではオフ（false）のままで問題ありません。");
+        reg("undeadDontBurnInSunlight", "アンデッド系モブの日光炎上無効", "ゾンビやスケルトンなどのアンデッド系モブが昼間の太陽光の下でも燃えないようにします（装備しているヘルメットの耐久減少は残ります）。");
+        reg("updateSkippingSimulator", "深層ラピスラズリ鉱石＋レールによる更新スキップシミュレーター", "深層ラピスラズリ鉱石上のアクティベーター／パワードレールがオフになる直前、更新カウンターを最大値にして更新スキップ（Update Skipping）を簡易再現します。");
+        reg("updateSuppressionSimulator", "ラピスラズリ鉱石＋レールによる更新抑制シミュレーター", "ラピスラズリ鉱石上のアクティベーター／パワードレールがオフになる直前に指定例外を発生させ、更新抑制器を簡易再現します。\n・true: StackOverflowError / その他: 指定した例外クラス（ClassCastException 等）を送出");
+        reg("vaultBlacklistDisabled", "宝物庫 (Vault) の開封済みプレイヤー制限解除", "宝物庫の開封済みプレイヤーブラックリスト機能を無効化し、同じプレイヤーが何度でも宝物庫を開けられるようにします。");
+        reg("violentNetherPortalCreation", "ネザーポータル枠内ブロック無視の強制開通", "黒曜石フレームの内側に既存ブロックがあっても無視してブロック更新なしで強制的にポータルを開通します。\n・replaceable: 液体や草などの置換可能ブロックのみ無視\n・all: 黒曜石以外の全ブロックを無視して上書き開通");
+        reg("visualizeProjectileLoggerEnabled", "飛び道具軌道可視化ロガー有効化", "/log projectiles visualize によってエンダーパールや矢、TNT等の飛翔軌道をゲーム内で視覚化する機能を有効にします。");
+        reg("voidDamageAmount", "奈落ダメージ量の上書き", "奈落（Void）に落下した際に受けるダメージ量を変更します（デフォルト: 4.0、0 でダメージ無効）。");
+        reg("voidDamageIgnorePlayer", "プレイヤーの奈落ダメージ無効化", "プレイヤーが奈落ダメージを受けないようにします。\n・true: 全ゲームモードで無効\n・creative / spectator / creative,spectator: 指定したゲームモードのみ無効");
+        reg("voidRelatedAltitude", "奈落ダメージ発生の相対高度", "ワールド最下層から何ブロック下で奈落ダメージが発生するかを変更します（デフォルト: -64.0）。");
+        reg("wetExplosionReintroduced", "水中爆発のドロップ・額縁非破壊 (水爆) 復元", "MC 1.21.2〜1.21.5 の仕様を復元し、着火済みTNT等の爆発源が水に触れている場合、アイテムエンティティ・防具立て・額縁・絵画などの装飾エンティティにダメージを与えないようにします。");
+        reg("witherSpawnedSoundDisabled", "ウィザー召喚時の全体効果音無効", "ウィザーを召喚して体力が満タンになった際にワールド全プレイヤーへ鳴り響く効果音を無効化します。");
+        reg("xpTrackingDistance", "経験値オーブのプレイヤー追尾距離", "経験値オーブがプレイヤーを検知して吸い寄せられる最大距離を変更します（デフォルト: 8.0、0 で追尾無効）。");
+        reg("yeetAsyncTaskExecutionDelay", "サーバー非同期タスクの実行遅延解消", "/tick warp 中にバニラで最大4ティック先送りされる MinecraftServer の非同期タスクを、最も近い非同期フェーズで遅延なく実行されるようにします。");
+        reg("yeetIdleMspt", "アイドル時MSPT（待機負荷）の抑制", "チャンクアンロードやPOI保存などが余裕時間（50ms未満かつワープ外）に引き起こすアイドルMSPTの増加を抑え、MSPT計測値を安定・低減させます。");
+        reg("yeetOutOfOrderChatKick", "順不同チャットパケットによるキック防止", "「Out-of-order chat packet received...」エラーによってプレイヤーがサーバーから強制キックされるのを防ぎます。");
+        reg("yeetUpdateSuppressionCrash", "更新抑制例外によるサーバークラッシュ防止", "更新抑制（StackOverflowError / OutOfMemoryError / ClassCastException / IllegalArgumentException）によるサーバークラッシュを安全に捕捉して防ぎます。\nupdateSuppressedCrashes ロガーを購読すると抑止通知も確認できます。");
     }
 
-    private boolean isOpenKey(int keyCode, int scanCode) {
-        if (this.client == null || this.client.options == null) return false;
-        for (KeyBinding kb : this.client.options.allKeys) {
-            if (kb == null) continue;
-            String tk = kb.getTranslationKey().toLowerCase(Locale.ROOT);
-            String cat = kb.getCategory().toLowerCase(Locale.ROOT);
-            if ((tk.contains("carpet") || cat.contains("carpet")) && kb.matchesKey(keyCode, scanCode)) return true;
-        }
-        return false;
-    }
-
-    @Override
-    public boolean charTyped(char chr, int modifiers) {
-        if (searchField != null && !searchField.isFocused()
-                && (valueEditField == null || !valueEditField.isFocused())
-                && !Character.isISOControl(chr)) {
-            this.setFocused(searchField);
-            searchField.setFocused(true);
-            return searchField.charTyped(chr, modifiers);
-        }
-        return super.charTyped(chr, modifiers);
-    }
-
-    @Override
-    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (keyCode == GLFW.GLFW_KEY_ESCAPE) return super.keyPressed(keyCode, scanCode, modifiers);
-
-        boolean typingInField = (searchField != null && searchField.isFocused())
-                || (valueEditField != null && valueEditField.isFocused());
-
-        if (typingInField && (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER)) {
-            clearTextFieldFocus();
-            return true;
-        }
-        if (!typingInField && isOpenKey(keyCode, scanCode)) {
-            this.close();
-            return true;
-        }
-        if (keyCode == GLFW.GLFW_KEY_LEFT || keyCode == GLFW.GLFW_KEY_RIGHT) {
-            if (selectedRule != null && !currentRuleIsBoolean && currentRuleOptions.isEmpty()
-                    && (searchField == null || !searchField.isFocused())) {
-                stepNumericValue(keyCode == GLFW.GLFW_KEY_RIGHT ? 1 : -1);
-                return true;
-            }
-        }
-        if (searchField != null && !searchField.isFocused()
-                && (valueEditField == null || !valueEditField.isFocused())
-                && keyCode != GLFW.GLFW_KEY_UP && keyCode != GLFW.GLFW_KEY_DOWN
-                && keyCode != GLFW.GLFW_KEY_LEFT && keyCode != GLFW.GLFW_KEY_RIGHT
-                && keyCode != GLFW.GLFW_KEY_TAB && keyCode != GLFW.GLFW_KEY_ENTER) {
-            this.setFocused(searchField);
-            searchField.setFocused(true);
-        }
-        return super.keyPressed(keyCode, scanCode, modifiers);
-    }
-
-    @Override
-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (button == 1) {
-            boolean clickedValueBox = valueEditField != null && valueEditField.visible
-                    && isInside(mouseX, mouseY, editFieldX, editFieldY, editFieldW, editFieldH);
-            if (valueEditField != null && (valueEditField.isFocused() || clickedValueBox)) {
-                valueEditField.setText("");
-            }
-            if (searchField != null && !searchField.getText().isEmpty()) {
-                searchField.setText("");
-                this.scrollOffset = 0;
-                updateFilteredRules();
-            }
-            clearTextFieldFocus();
-            playUiSound(0.8f, 0.18f);
-            return true;
-        }
-
-        boolean clickedSearchBox = searchField != null
-                && mouseX >= searchField.getX() - 2 && mouseX <= searchField.getX() + searchField.getWidth() + 2
-                && mouseY >= 0 && mouseY <= TOP_BAR_HEIGHT;
-        boolean clickedSearchIcon = mouseY >= 0 && mouseY <= TOP_BAR_HEIGHT && mouseX >= getSearchIconX() - 2;
-        boolean clickedValueBox = valueEditField != null && valueEditField.visible
-                && isInside(mouseX, mouseY, editFieldX, editFieldY, editFieldW, editFieldH);
-
-        if (!clickedSearchBox && !clickedSearchIcon && !clickedValueBox) {
-            clearTextFieldFocus();
-        }
-
-        if (button == 0) {
-            if (isInside(mouseX, mouseY, soundBtnX, soundBtnY, soundBtnSize, soundBtnSize)) {
-                soundEnabled = !soundEnabled;
-                saveUiSettingsToDisk();
-                if (soundEnabled) playUiSound(1.25f, 0.22f);
-                return true;
-            }
-            if (isInside(mouseX, mouseY, themeBtnX, themeBtnY, themeBtnSize, themeBtnSize)) {
-                themeIndex = (themeIndex + 1) % THEME_ACTIVE_BG.length;
-                saveUiSettingsToDisk();
-                playUiSound(1.1f, 0.22f);
-                return true;
-            }
-
-            if (searchField != null && !searchField.getText().isEmpty()
-                    && mouseY >= 0 && mouseY <= TOP_BAR_HEIGHT
-                    && mouseX >= getSearchClearX() - 2 && mouseX < getSearchIconX() - 1) {
-                searchField.setText("");
-                clearTextFieldFocus();
-                this.scrollOffset = 0;
-                updateFilteredRules();
-                playUiSound(0.85f, 0.18f);
-                return true;
-            }
-            if (isInside(mouseX, mouseY, presetAreaX, presetToggleY, presetAreaW, presetToggleH)) {
-                this.presetMenuOpen = !this.presetMenuOpen;
-                playUiSound(this.presetMenuOpen ? 1.15f : 0.9f, 0.20f);
-                return true;
-            }
-            if (presetMenuOpen) {
-                int gap = 2;
-                int slotW = (presetAreaW - gap * 2) / 3;
-                for (int s = 1; s <= 3; s++) {
-                    int sx = presetAreaX + (s - 1) * (slotW + gap);
-                    int sw = (s == 3) ? (presetAreaX + presetAreaW - sx) : slotW;
-                    if (isInside(mouseX, mouseY, sx, presetSlotsY, sw, presetSlotsH)) {
-                        this.selectedPresetSlot = s;
-                        playUiSound(1.05f, 0.18f);
-                        return true;
-                    }
-                }
-                int actW = (presetAreaW - gap) / 2;
-                int applyX = presetAreaX + actW + gap;
-                int applyW = presetAreaX + presetAreaW - applyX;
-                if (isInside(mouseX, mouseY, presetAreaX, presetActionsY, actW, presetActionsH)) {
-                    saveCurrentToPreset(selectedPresetSlot);
-                    this.presetMenuOpen = false;
-                    return true;
-                }
-                if (isInside(mouseX, mouseY, applyX, presetActionsY, applyW, presetActionsH)) {
-                    applyPresetSlot(selectedPresetSlot);
-                    this.presetMenuOpen = false;
-                    return true;
-                }
-            }
-            if (isInside(mouseX, mouseY, modeBtnX, modeBtnY, modeBtnW, modeBtnH)) {
-                this.permanentMode = !this.permanentMode;
-                playUiSound(this.permanentMode ? 1.15f : 0.95f, 0.20f);
-                return true;
-            }
-            if (isInside(mouseX, mouseY, cancelBtnX, cancelBtnY, cancelBtnW, cancelBtnH)) {
-                playUiSound(0.85f, 0.20f);
-                this.close();
-                return true;
-            }
-            if (isInside(mouseX, mouseY, saveBtnX, saveBtnY, saveBtnW, saveBtnH)) {
-                playUiSound(1.4f, 0.25f);
-                applyChanges();
-                this.close();
-                return true;
-            }
-        }
-
-        if (mouseY >= 0 && mouseY <= TOP_BAR_HEIGHT && mouseX >= 0 && mouseX < getFavIconWidth()) {
-            this.selectedTab = TAB_FAVORITES;
-            this.scrollOffset = 0;
-            updateFilteredRules();
-            playUiSound(1.1f, 0.18f);
-            return true;
-        }
-        if (clickedSearchIcon && searchField != null) {
-            if (valueEditField != null) valueEditField.setFocused(false);
-            this.setFocused(searchField);
-            searchField.setFocused(true);
-            return true;
-        }
-        if (!currentRuleOptions.isEmpty() && selectedRule != null && button == 0) {
-            for (OptionRect rect : optionRects) {
-                if (isInside(mouseX, mouseY, rect.x, rect.y, rect.w, rect.h)) {
-                    setPendingRuleValue(selectedRule, rect.option);
-                    playUiSound(1.15f, 0.20f);
-                    return true;
-                }
-            }
-        }
-        if (sliderActive && button == 0
-                && mouseX >= sliderX && mouseX <= sliderX + sliderWidth
-                && mouseY >= sliderY - 4 && mouseY <= sliderY + SLIDER_HEIGHT + 4) {
-            this.draggingSlider = true;
-            updateValueFromMouseSlider(mouseX);
-            return true;
-        }
-
-        int startX = getTabAreaStartX();
-        int areaWidth = getTabAreaWidth();
-        if (mouseY >= 0 && mouseY <= TOP_BAR_HEIGHT && mouseX >= startX && mouseX <= startX + areaWidth) {
-            List<String> normalTabs = new ArrayList<>();
-            for (String t : tabs) {
-                if (!TAB_FAVORITES.equals(t)) normalTabs.add(t);
-            }
-            int tabWidth = areaWidth / Math.max(1, normalTabs.size());
-            int clickedIndex = (int) ((mouseX - startX) / Math.max(1, tabWidth));
-            if (clickedIndex >= 0 && clickedIndex < normalTabs.size()) {
-                this.selectedTab = normalTabs.get(clickedIndex);
-                this.scrollOffset = 0;
-                updateFilteredRules();
-                playUiSound(1.05f, 0.18f);
-                return true;
-            }
-        }
-
-        int listTop = 26;
-        int listBottom = this.height - 6;
-        int listWidth = (int) (this.width * 0.62);
-        int cardRight = listWidth - 10;
-
-        int contentH = filteredRules.size() * ROW_HEIGHT;
-        int viewH = listBottom - listTop;
-        if (button == 0 && contentH > viewH && mouseX >= listWidth - 9 && mouseX <= listWidth
-                && mouseY >= listTop && mouseY <= listBottom) {
-            int trackTop = listTop + 2;
-            int trackH = viewH - 4;
-            int maxScroll = Math.max(1, contentH - viewH);
-            int thumbH = Math.max(18, (int) Math.round((double) trackH * viewH / contentH));
-            int thumbY = trackTop + (int) Math.round((double) scrollOffset / maxScroll * (trackH - thumbH));
-
-            this.draggingScrollbar = true;
-            if (mouseY >= thumbY && mouseY <= thumbY + thumbH) {
-                this.scrollbarDragOffsetY = mouseY - thumbY;
-            } else {
-                this.scrollbarDragOffsetY = thumbH / 2.0;
-                updateScrollFromMouseY(mouseY);
-            }
-            return true;
-        }
-
-        if (mouseX >= 4 && mouseX <= cardRight && mouseY >= listTop && mouseY <= listBottom) {
-            int clickedRow = (int) ((mouseY - listTop + scrollOffset) / ROW_HEIGHT);
-            if (clickedRow >= 0 && clickedRow < filteredRules.size()) {
-                CarpetRule<?> rule = filteredRules.get(clickedRow);
-                int resetSepX = cardRight - 19;
-                int boxH = ROW_HEIGHT - 2;
-                int rowY = listTop + (clickedRow * ROW_HEIGHT) - scrollOffset;
-
-                if (mouseX >= 4 && mouseX <= 20) {
-                    toggleRuleFavorite(rule.name());
-                    playUiSound(isRuleFavorite(rule.name()) ? 1.3f : 0.85f, 0.20f);
-                    if (TAB_FAVORITES.equals(selectedTab)) updateFilteredRules();
-                    return true;
-                }
-                if (mouseX >= resetSepX && mouseX <= cardRight) {
-                    String defVal = RuleHelper.toRuleString(rule.defaultValue());
-                    if (defVal.equals(RuleHelper.toRuleString(rule.value()))) pendingChanges.remove(rule.name());
-                    else pendingChanges.put(rule.name(), defVal);
-                    playUiSound(0.75f, 0.20f);
-                    if (this.selectedRule == rule) {
-                        configureControlsForRule(rule);
-                        syncValueEditField();
-                    }
-                    if (TAB_MODIFIED.equals(selectedTab)) updateFilteredRules();
-                    return true;
-                }
-
-                selectRule(rule);
-
-                String currentVal = pendingChanges.getOrDefault(rule.name(), RuleHelper.toRuleString(rule.value()));
-                if (isBooleanValue(currentVal)) {
-                    int toggleRight = resetSepX - 6;
-                    int toggleLeft = toggleRight - TOGGLE_DRAW_W;
-                    int toggleTop = rowY + (boxH - TOGGLE_DRAW_H) / 2;
-                    int toggleBottom = toggleTop + TOGGLE_DRAW_H;
-                    if (mouseX >= toggleLeft - 2 && mouseX <= toggleRight + 2
-                            && mouseY >= toggleTop - 2 && mouseY <= toggleBottom + 2) {
-                        toggleRuleValue(rule);
-                        return true;
-                    }
-                }
-                playUiSound(1.0f, 0.14f);
-                return true;
-            }
-        }
-
-        return super.mouseClicked(mouseX, mouseY, button);
-    }
-
-    @Override
-    public boolean mouseDragged(double mouseX, double mouseY, int button, double deltaX, double deltaY) {
-        if (this.draggingScrollbar && button == 0) {
-            updateScrollFromMouseY(mouseY);
-            return true;
-        }
-        if (this.draggingSlider && button == 0) {
-            updateValueFromMouseSlider(mouseX);
-            return true;
-        }
-        return super.mouseDragged(mouseX, mouseY, button, deltaX, deltaY);
-    }
-
-    @Override
-    public boolean mouseReleased(double mouseX, double mouseY, int button) {
-        if (this.draggingScrollbar) {
-            this.draggingScrollbar = false;
-            return true;
-        }
-        if (this.draggingSlider) {
-            this.draggingSlider = false;
-            return true;
-        }
-        return super.mouseReleased(mouseX, mouseY, button);
-    }
-
-    private void toggleRuleValue(CarpetRule<?> rule) {
-        String current = pendingChanges.getOrDefault(rule.name(), RuleHelper.toRuleString(rule.value()));
-        String next = null;
-        if ("true".equalsIgnoreCase(current.trim())) next = "false";
-        else if ("false".equalsIgnoreCase(current.trim())) next = "true";
-        if (next != null) {
-            if (next.equals(RuleHelper.toRuleString(rule.value()))) pendingChanges.remove(rule.name());
-            else pendingChanges.put(rule.name(), next);
-            playUiSound("true".equals(next) ? 1.25f : 0.85f, 0.22f);
-            configureControlsForRule(rule);
-            syncValueEditField();
-        }
-    }
-
-    @Override
-    public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
-        int listWidth = (int) (this.width * 0.62);
-        if (mouseX <= listWidth) {
-            int maxScroll = getMaxScrollOffset();
-            this.scrollOffset = (int) Math.max(0, Math.min(maxScroll, this.scrollOffset - verticalAmount * 24));
-            return true;
-        } else if (this.detailMaxScroll > 0) {
-            this.detailScrollOffset = (int) Math.max(0, Math.min(this.detailMaxScroll, this.detailScrollOffset - verticalAmount * 16));
-            return true;
-        }
-        return super.mouseScrolled(mouseX, mouseY, horizontalAmount, verticalAmount);
-    }
-
-    @Override
-    public boolean shouldPause() {
-        return false;
-    }
 }

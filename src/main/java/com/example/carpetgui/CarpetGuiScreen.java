@@ -44,7 +44,8 @@ public class CarpetGuiScreen extends Screen {
     private static final String TAB_ALL = "すべて";
     private static final String TAB_MODIFIED = "変更済み";
     private static final String TAB_CCA = "Crystal";
-    private static final int TOP_BAR_HEIGHT = 22;
+    private static final int TOP_BAR_HEIGHT = 24;
+    private static final int CONTENT_TOP = 28;
     private static final int SEARCH_INPUT_W = 54;
     private static final int SEARCH_GAP_FROM_ICON = 14;
 
@@ -55,8 +56,9 @@ public class CarpetGuiScreen extends Screen {
     private static final int TOGGLE_TEX_H = TOGGLE_DRAW_H * TEX_SCALE;
     private static final int KNOB_TEX_SIZE = TOGGLE_DRAW_H * TEX_SCALE;
 
-    private static final int STAR_DRAW_SIZE = 10;
-    private static final int STAR_TEX_SIZE = STAR_DRAW_SIZE * TEX_SCALE;
+    private static final int STAR_LIST_SIZE = 10;
+    private static final int STAR_TAB_SIZE = 11;
+    private static final int STAR_TEX_SIZE = 64;
 
     private static final int ROUND_TEX_SIZE = 64;
     private static final int ROUND_TEX_CORNER = 24;
@@ -92,7 +94,7 @@ public class CarpetGuiScreen extends Screen {
     private static final int TXT_SUB = 0xFFC0CAD8;
     private static final int TXT_DIM = 0xFF8490A2;
     private static final int ACCENT_SKY = 0xFF9FD0FF;
-    private static final int ACCENT_GOLD = 0xFFFFE08A;
+    private static final int ACCENT_GOLD = 0xFFFFD966;
     private static final int ACCENT_OK = 0xFF6EE7A0;
     private static final int SLIDER_FILL = 0xCC5E81AC;
 
@@ -557,7 +559,7 @@ public class CarpetGuiScreen extends Screen {
     private static NativeImage buildStarImage(int size, boolean filled) {
         NativeImage img = new NativeImage(size, size, true);
         double outerR = size * 0.44;
-        double innerR = outerR * 0.44;
+        double innerR = outerR * 0.39;
         double cx = (size - 1.0) / 2.0;
         double cy = (size - 1.0) / 2.0 + outerR * 0.095;
 
@@ -570,8 +572,14 @@ public class CarpetGuiScreen extends Screen {
             vy[i] = cy + r * Math.sin(angle);
         }
 
-        double strokeW = 4.6;
+        double roundR = size * 0.022;
+        double strokeW = size * 0.088;
+        double aa = 1.6;
+
         for (int y = 0; y < size; y++) {
+            double ny = y / (double) (size - 1);
+            double gloss = filled ? (1.0 - ny * 0.14) : 1.0;
+            int lum = (int) Math.round(clamp01(gloss) * 255.0);
             for (int x = 0; x < size; x++) {
                 double minDist = Double.MAX_VALUE;
                 boolean inside = false;
@@ -583,17 +591,17 @@ public class CarpetGuiScreen extends Screen {
                         inside = !inside;
                     }
                 }
-                double sd = inside ? -minDist : minDist;
+                double sd = (inside ? -minDist : minDist) - roundR;
                 double cov;
                 if (filled) {
-                    cov = clamp01(0.5 - sd / 1.5);
+                    cov = clamp01(0.5 - sd / aa);
                 } else {
-                    double outerCov = clamp01(0.5 - sd / 1.5);
-                    double innerCov = clamp01(0.5 - (sd + strokeW) / 1.5);
+                    double outerCov = clamp01(0.5 - sd / aa);
+                    double innerCov = clamp01(0.5 - (sd + strokeW) / aa);
                     cov = clamp01(outerCov - innerCov);
                 }
                 int a = (int) Math.round(255.0 * cov);
-                img.setColorArgb(x, y, (a << 24) | 0x00FFFFFF);
+                img.setColorArgb(x, y, (a << 24) | (lum << 16) | (lum << 8) | lum);
             }
         }
         return img;
@@ -807,7 +815,7 @@ public class CarpetGuiScreen extends Screen {
         this.rightPanelWidth = Math.max(80, this.width - this.rightPanelX - 10);
 
         int searchInputX = getSearchInputX();
-        this.searchField = new TextFieldWidget(this.textRenderer, searchInputX, 7, SEARCH_INPUT_W, 12, Text.literal(""));
+        this.searchField = new TextFieldWidget(this.textRenderer, searchInputX, 8, SEARCH_INPUT_W, 12, Text.literal(""));
         this.searchField.setDrawsBackground(false);
         this.searchField.setMaxLength(16);
         this.searchField.setChangedListener(text -> {
@@ -1120,9 +1128,8 @@ public class CarpetGuiScreen extends Screen {
     }
 
     private int getMaxScrollOffset() {
-        int listTop = 26;
         int listBottom = this.height - 6;
-        int viewH = Math.max(1, listBottom - listTop);
+        int viewH = Math.max(1, listBottom - CONTENT_TOP);
         return Math.max(0, (filteredRules.size() * ROW_HEIGHT) - viewH);
     }
 
@@ -1297,8 +1304,6 @@ public class CarpetGuiScreen extends Screen {
     private void drawStarIcon(DrawContext context, int x, int y, int size, boolean filled, int color) {
         ensureUiTextures();
         Identifier tex = filled ? TEX_STAR_ON : TEX_STAR_OFF;
-        context.drawTexture(RenderLayer::getGuiTextured, tex, x + 1, y + 1, 0.0f, 0.0f,
-                size, size, STAR_TEX_SIZE, STAR_TEX_SIZE, STAR_TEX_SIZE, STAR_TEX_SIZE, 0x48000000);
         context.drawTexture(RenderLayer::getGuiTextured, tex, x, y, 0.0f, 0.0f,
                 size, size, STAR_TEX_SIZE, STAR_TEX_SIZE, STAR_TEX_SIZE, STAR_TEX_SIZE, color);
     }
@@ -1307,13 +1312,13 @@ public class CarpetGuiScreen extends Screen {
         tabRects.clear();
 
         int barY = 3;
-        int barH = 16;
+        int barH = 19;
         int startX = 4;
         int maxRight = getSearchInputX() - 6;
         int availW = Math.max(80, maxRight - startX);
 
-        float utilScale = 0.72f;
-        float modScale = 0.82f;
+        float utilScale = 0.85f;
+        float modScale = 0.94f;
 
         int count = tabs.size();
         if (count > 0) {
@@ -1322,19 +1327,19 @@ public class CarpetGuiScreen extends Screen {
             for (int i = 0; i < count; i++) {
                 String name = tabs.get(i);
                 if (TAB_FAVORITES.equals(name)) {
-                    idealWidths[i] = 18;
+                    idealWidths[i] = 22;
                 } else if (TAB_ALL.equals(name) || TAB_MODIFIED.equals(name)) {
                     int scaledW = (int) Math.ceil(this.textRenderer.getWidth(name) * utilScale);
-                    idealWidths[i] = Math.max(20, scaledW + 8);
+                    idealWidths[i] = Math.max(24, scaledW + 10);
                 } else {
                     int scaledW = (int) Math.ceil(this.textRenderer.getWidth(name) * modScale);
-                    idealWidths[i] = Math.max(22, scaledW + 10);
+                    idealWidths[i] = Math.max(28, scaledW + 14);
                 }
                 totalIdeal += idealWidths[i];
             }
 
             int barW = Math.min(availW, totalIdeal + 4);
-            drawGlassBox(context, startX, barY, barW, barH, 7, 0x48161C26, 0x52DCE8F8);
+            drawGlassBox(context, startX, barY, barW, barH, 8, 0x48161C26, 0x52DCE8F8);
 
             int innerX = startX + 2;
             int innerW = Math.max(20, barW - 4);
@@ -1352,7 +1357,7 @@ public class CarpetGuiScreen extends Screen {
                 } else if (fitsFull) {
                     w = idealWidths[i];
                 } else {
-                    w = Math.max(14, (int) Math.round((double) innerW * idealWidths[i] / Math.max(1, totalIdeal)));
+                    w = Math.max(16, (int) Math.round((double) innerW * idealWidths[i] / Math.max(1, totalIdeal)));
                 }
                 tabRects.add(new TabRect(name, curX, w));
                 if (name.equals(selectedTab)) selectedIdx = i;
@@ -1372,22 +1377,22 @@ public class CarpetGuiScreen extends Screen {
                 float baseScale = isUtil ? utilScale : modScale;
 
                 if (i > 0 && !isSelected && !isHovered && (i - 1) != selectedIdx && (i - 1) != hoveredIdx) {
-                    int sepColor = TAB_MODIFIED.equals(tabRects.get(i - 1).name) ? 0x44FFFFFF : 0x26FFFFFF;
+                    int sepColor = TAB_MODIFIED.equals(tabRects.get(i - 1).name) ? 0x48FFFFFF : 0x28FFFFFF;
                     context.fill(tr.x, barY + 4, tr.x + 1, barY + barH - 4, sepColor);
                 }
 
                 if (isSelected) {
-                    drawGlassBox(context, tr.x, barY + 1, tr.w, barH - 2, 6, SURFACE_CARD_ACTIVE, BORDER_ACTIVE);
+                    drawGlassBox(context, tr.x, barY + 1, tr.w, barH - 2, 7, SURFACE_CARD_ACTIVE, BORDER_ACTIVE);
                     int accentColor = isFav ? ACCENT_GOLD : ACCENT_SKY;
-                    int barLineW = isFav ? 8 : Math.max(8, Math.min(tr.w - 8, (int) (this.textRenderer.getWidth(tr.name) * baseScale)));
+                    int barLineW = isFav ? 9 : Math.max(10, Math.min(tr.w - 8, (int) (this.textRenderer.getWidth(tr.name) * baseScale)));
                     int barLineX = tr.x + (tr.w - barLineW) / 2;
                     context.fill(barLineX, barY + barH - 2, barLineX + barLineW, barY + barH - 1, accentColor);
                 } else if (isHovered) {
-                    drawNineSlice(context, TEX_GLASS_FILL, tr.x, barY + 1, tr.w, barH - 2, 6, 0x36FFFFFF);
+                    drawNineSlice(context, TEX_GLASS_FILL, tr.x, barY + 1, tr.w, barH - 2, 7, 0x36FFFFFF);
                 }
 
                 if (isFav) {
-                    int starSize = Math.min(STAR_DRAW_SIZE, Math.max(8, tr.w - 4));
+                    int starSize = Math.min(STAR_TAB_SIZE, Math.max(9, tr.w - 6));
                     int starX = tr.x + (tr.w - starSize) / 2;
                     int starY = barY + (barH - starSize) / 2;
                     int starColor = isSelected ? ACCENT_GOLD : (isHovered ? TXT_MAIN : TXT_SUB);
@@ -1396,7 +1401,7 @@ public class CarpetGuiScreen extends Screen {
                     int textColor = isSelected ? TXT_MAIN : (isHovered ? 0xFFE6EDF7 : TXT_SUB);
                     int rawW = this.textRenderer.getWidth(tr.name);
                     float scale = baseScale;
-                    int maxW = Math.max(10, tr.w - 4);
+                    int maxW = Math.max(12, tr.w - 6);
                     if (rawW * scale > maxW) {
                         scale = (float) maxW / (float) Math.max(1, rawW);
                     }
@@ -1414,10 +1419,10 @@ public class CarpetGuiScreen extends Screen {
         if (!qText.isEmpty()) {
             int clearX = getSearchClearX();
             boolean clearHover = mouseX >= clearX - 2 && mouseX < getSearchIconX() - 1 && mouseY >= 0 && mouseY <= TOP_BAR_HEIGHT;
-            context.drawCenteredTextWithShadow(this.textRenderer, "×", clearX + 3, 7, clearHover ? TXT_MAIN : TXT_SUB);
+            context.drawCenteredTextWithShadow(this.textRenderer, "×", clearX + 3, 8, clearHover ? TXT_MAIN : TXT_SUB);
         }
         int lensColor = (searchFocused || !qText.isEmpty()) ? ACCENT_SKY : TXT_MAIN;
-        context.drawCenteredTextWithShadow(this.textRenderer, "🔍", getSearchIconX() + 8, 7, lensColor);
+        context.drawCenteredTextWithShadow(this.textRenderer, "🔍", getSearchIconX() + 8, 8, lensColor);
     }
 
     private void drawToggleSwitch(DrawContext context, String ruleKey, int rightX, int centerY, boolean isOn) {
@@ -1436,23 +1441,22 @@ public class CarpetGuiScreen extends Screen {
     }
 
     private void renderRuleList(DrawContext context, int mouseX, int mouseY) {
-        int listTop = 26;
         int listBottom = this.height - 6;
         int listWidth = (int) (this.width * 0.62);
         int cardRight = listWidth - 10;
 
-        context.enableScissor(0, listTop, listWidth, listBottom);
+        context.enableScissor(0, CONTENT_TOP, listWidth, listBottom);
 
         if (filteredRules.isEmpty()) {
             String emptyMsg = TAB_FAVORITES.equals(selectedTab)
-                    ? "お気に入り登録されたルールはありません（左端の ☆ で追加）"
+                    ? "お気に入り登録されたルールはありません（左端の星で追加）"
                     : (TAB_MODIFIED.equals(selectedTab) ? "変更されたルールはありません" : "該当するルールが見つかりません");
-            context.drawCenteredTextWithShadow(this.textRenderer, emptyMsg, cardRight / 2, listTop + 30, TXT_DIM);
+            context.drawCenteredTextWithShadow(this.textRenderer, emptyMsg, cardRight / 2, CONTENT_TOP + 30, TXT_DIM);
         }
 
         for (int i = 0; i < filteredRules.size(); i++) {
-            int y = listTop + (i * ROW_HEIGHT) - scrollOffset;
-            if (y + ROW_HEIGHT < listTop || y > listBottom) continue;
+            int y = CONTENT_TOP + (i * ROW_HEIGHT) - scrollOffset;
+            if (y + ROW_HEIGHT < CONTENT_TOP || y > listBottom) continue;
 
             CarpetRule<?> rule = filteredRules.get(i);
             boolean isSelected = rule == selectedRule;
@@ -1465,7 +1469,9 @@ public class CarpetGuiScreen extends Screen {
             drawGlassBox(context, 4, y, cardRight - 4, boxH, 8, bg, border);
 
             boolean fav = isRuleFavorite(rule.name());
-            drawStarIcon(context, 8, y + (boxH - STAR_DRAW_SIZE) / 2, STAR_DRAW_SIZE, fav, fav ? ACCENT_GOLD : TXT_DIM);
+            boolean starHover = isHovered && mouseX <= 20;
+            int starColor = fav ? ACCENT_GOLD : (starHover ? TXT_SUB : TXT_DIM);
+            drawStarIcon(context, 8, y + (boxH - STAR_LIST_SIZE) / 2, STAR_LIST_SIZE, fav, starColor);
 
             int resetSepX = cardRight - 19;
             String currentVal = pendingChanges.getOrDefault(rule.name(), RuleHelper.toRuleString(rule.value()));
@@ -1515,11 +1521,11 @@ public class CarpetGuiScreen extends Screen {
         context.disableScissor();
 
         int contentH = filteredRules.size() * ROW_HEIGHT;
-        int viewH = listBottom - listTop;
+        int viewH = listBottom - CONTENT_TOP;
         if (contentH > viewH && viewH > 20) {
             int barX = listWidth - 6;
             int barW = 4;
-            int trackTop = listTop + 2;
+            int trackTop = CONTENT_TOP + 2;
             int trackH = viewH - 4;
             int maxScroll = Math.max(1, contentH - viewH);
             int thumbH = Math.max(18, (int) Math.round((double) trackH * viewH / contentH));
@@ -1543,7 +1549,7 @@ public class CarpetGuiScreen extends Screen {
         optionRects.clear();
 
         int panelX = (int) (this.width * 0.62) + 4;
-        int panelY = 26;
+        int panelY = CONTENT_TOP;
         int panelWidth = this.width - panelX - 8;
 
         int topOfBottomControls;
@@ -1765,13 +1771,12 @@ public class CarpetGuiScreen extends Screen {
     }
 
     private void updateScrollFromMouseY(double mouseY) {
-        int listTop = 26;
         int listBottom = this.height - 6;
-        int viewH = listBottom - listTop;
+        int viewH = listBottom - CONTENT_TOP;
         int contentH = filteredRules.size() * ROW_HEIGHT;
         if (contentH <= viewH) return;
 
-        int trackTop = listTop + 2;
+        int trackTop = CONTENT_TOP + 2;
         int trackH = viewH - 4;
         int thumbH = Math.max(18, (int) Math.round((double) trackH * viewH / contentH));
         int scrollableTrack = Math.max(1, trackH - thumbH);
@@ -1950,16 +1955,15 @@ public class CarpetGuiScreen extends Screen {
             }
         }
 
-        int listTop = 26;
         int listBottom = this.height - 6;
         int listWidth = (int) (this.width * 0.62);
         int cardRight = listWidth - 10;
 
         int contentH = filteredRules.size() * ROW_HEIGHT;
-        int viewH = listBottom - listTop;
+        int viewH = listBottom - CONTENT_TOP;
         if (button == 0 && contentH > viewH && mouseX >= listWidth - 9 && mouseX <= listWidth
-                && mouseY >= listTop && mouseY <= listBottom) {
-            int trackTop = listTop + 2;
+                && mouseY >= CONTENT_TOP && mouseY <= listBottom) {
+            int trackTop = CONTENT_TOP + 2;
             int trackH = viewH - 4;
             int maxScroll = Math.max(1, contentH - viewH);
             int thumbH = Math.max(18, (int) Math.round((double) trackH * viewH / contentH));
@@ -1975,13 +1979,13 @@ public class CarpetGuiScreen extends Screen {
             return true;
         }
 
-        if (mouseX >= 4 && mouseX <= cardRight && mouseY >= listTop && mouseY <= listBottom) {
-            int clickedRow = (int) ((mouseY - listTop + scrollOffset) / ROW_HEIGHT);
+        if (mouseX >= 4 && mouseX <= cardRight && mouseY >= CONTENT_TOP && mouseY <= listBottom) {
+            int clickedRow = (int) ((mouseY - CONTENT_TOP + scrollOffset) / ROW_HEIGHT);
             if (clickedRow >= 0 && clickedRow < filteredRules.size()) {
                 CarpetRule<?> rule = filteredRules.get(clickedRow);
                 int resetSepX = cardRight - 19;
                 int boxH = ROW_HEIGHT - 2;
-                int rowY = listTop + (clickedRow * ROW_HEIGHT) - scrollOffset;
+                int rowY = CONTENT_TOP + (clickedRow * ROW_HEIGHT) - scrollOffset;
 
                 if (mouseX >= 4 && mouseX <= 20) {
                     toggleRuleFavorite(rule.name());

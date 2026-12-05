@@ -7,6 +7,7 @@ import carpet.api.settings.SettingsManager;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
 import net.minecraft.client.MinecraftClient;
@@ -18,7 +19,6 @@ import net.minecraft.client.render.RenderLayer;
 import net.minecraft.client.resource.language.I18n;
 import net.minecraft.client.texture.NativeImage;
 import net.minecraft.client.texture.NativeImageBackedTexture;
-import net.minecraft.network.message.ChatVisibility;
 import net.minecraft.text.OrderedText;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
@@ -69,6 +69,10 @@ public class CarpetGuiScreen extends Screen {
     private static final Identifier TEX_STAR_OFF = Identifier.of("carpetgui", "dynamic/star_off");
     private static final Identifier TEX_STAR_ON = Identifier.of("carpetgui", "dynamic/star_on");
     private static boolean uiTexturesReady = false;
+
+    // プリセット適用時のチャット通知ブロック用
+    private static volatile long suppressGameMsgUntilMs = 0L;
+    private static boolean chatFilterRegistered = false;
 
     // ガラス風カラーパレット
     private static final int BACKDROP_TOP = 0x5206080E;
@@ -131,9 +135,6 @@ public class CarpetGuiScreen extends Screen {
 
     private int detailScrollOffset = 0;
     private int detailMaxScroll = 0;
-
-    private ChatVisibility savedChatVisibility = null;
-    private long suppressChatUntilMs = 0L;
 
     private TextFieldWidget searchField;
     private TextFieldWidget valueEditField;
@@ -199,46 +200,26 @@ public class CarpetGuiScreen extends Screen {
 
     public CarpetGuiScreen() {
         super(Text.literal("Carpet Mod GUI"));
+        ensureChatFilterRegistered();
         ensureFavoritesLoaded();
         ensurePresetsLoaded();
         ensureModLangsLoaded();
     }
 
-    private void beginChatSuppression(long durationMs) {
-        if (this.client == null || this.client.options == null) return;
-        if (this.savedChatVisibility == null) {
-            this.savedChatVisibility = this.client.options.getChatVisibility().getValue();
-        }
-        this.client.options.getChatVisibility().setValue(ChatVisibility.HIDDEN);
-        this.suppressChatUntilMs = System.currentTimeMillis() + durationMs;
-    }
-
-    private void updateChatSuppression() {
-        if (this.savedChatVisibility != null && System.currentTimeMillis() >= this.suppressChatUntilMs) {
-            restoreChatVisibility();
-        }
-    }
-
-    private void restoreChatVisibility() {
-        if (this.savedChatVisibility != null) {
-            if (this.client != null && this.client.options != null) {
-                this.client.options.getChatVisibility().setValue(this.savedChatVisibility);
+    private static synchronized void ensureChatFilterRegistered() {
+        if (chatFilterRegistered) return;
+        chatFilterRegistered = true;
+        ClientReceiveMessageEvents.ALLOW_GAME.register((message, overlay) -> {
+            if (!overlay && System.currentTimeMillis() < suppressGameMsgUntilMs) {
+                return false;
             }
-            this.savedChatVisibility = null;
-            this.suppressChatUntilMs = 0L;
-        }
+            return true;
+        });
     }
 
-    @Override
-    public void tick() {
-        super.tick();
-        updateChatSuppression();
-    }
-
-    @Override
-    public void removed() {
-        restoreChatVisibility();
-        super.removed();
+    private static void beginChatSuppression(long durationMs) {
+        ensureChatFilterRegistered();
+        suppressGameMsgUntilMs = Math.max(suppressGameMsgUntilMs, System.currentTimeMillis() + durationMs);
     }
 
     private static synchronized void ensureModLangsLoaded() {
@@ -779,8 +760,11 @@ public class CarpetGuiScreen extends Screen {
                 applied++;
             }
         }
-        beginChatSuppression(900L);
-        applyChanges();
+        int sentCount = pendingChanges.size();
+        if (sentCount > 0) {
+            beginChatSuppression(Math.min(4000L, 1200L + sentCount * 40L));
+            applyChanges();
+        }
         if (selectedRule != null) {
             configureControlsForRule(selectedRule);
             syncValueEditField();
@@ -811,6 +795,7 @@ public class CarpetGuiScreen extends Screen {
     @Override
     protected void init() {
         super.init();
+        ensureChatFilterRegistered();
         ensureUiTextures();
         lastTimeNs = System.nanoTime();
         ensureFavoritesLoaded();
@@ -1258,8 +1243,6 @@ public class CarpetGuiScreen extends Screen {
 
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
-        updateChatSuppression();
-
         long now = System.nanoTime();
         dt = lastTimeNs == 0 ? 0.016f : Math.min(0.1f, (now - lastTimeNs) / 1e9f);
         lastTimeNs = now;

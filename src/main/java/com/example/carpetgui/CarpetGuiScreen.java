@@ -105,6 +105,8 @@ public class CarpetGuiScreen extends Screen {
     // クローズ崩壊演出パラメータ
     private static final float CLOSE_DURATION_SEC = 0.58f;
     private static final int MAX_SHARDS = 180;
+    private static final int DISSOLVE_TILE_SIZE = 16;
+    private static final int DISSOLVE_MAX_DIM = 2560;
 
     private static final Set<String> GLOBAL_FAVORITES = new LinkedHashSet<>();
     private static boolean favoritesLoaded = false;
@@ -184,15 +186,19 @@ public class CarpetGuiScreen extends Screen {
     private String presetStatusMsg = "";
     private long presetStatusExpireMs = 0L;
 
-    // 崩壊クローズ演出用ステート
+    // 崩壊クローズ演出用ステート（ネイティブ等倍＋タイル最適化）
     private boolean closing = false;
     private boolean capturePending = false;
     private float closeProgress = 0.0f;
     private int dissolveW = 0;
     private int dissolveH = 0;
+    private int dissolveTileCols = 0;
+    private int dissolveTileRows = 0;
     private int[] capturedRgb = null;
     private byte[] dissolveMask = null;
-    private float[] dissolveField = null;
+    private short[] dissolveField = null;
+    private short[] tileMinField = null;
+    private short[] tileMaxField = null;
     private NativeImage dissolveImage = null;
     private NativeImageBackedTexture dissolveTexture = null;
     private final List<UiMaskRect> capturedUiRects = new ArrayList<>();
@@ -685,7 +691,7 @@ public class CarpetGuiScreen extends Screen {
         return next;
     }
 
-    // --- 崩壊ディゾルブ演出ロジック ---
+    // --- 崩壊ディゾルブ演出ロジック（ネイティブ等倍・文字ボヤケなし） ---
 
     @Override
     public void close() {
@@ -722,6 +728,8 @@ public class CarpetGuiScreen extends Screen {
         this.capturedRgb = null;
         this.dissolveMask = null;
         this.dissolveField = null;
+        this.tileMinField = null;
+        this.tileMaxField = null;
         this.dissolveShards.clear();
         super.removed();
     }
@@ -779,17 +787,23 @@ public class CarpetGuiScreen extends Screen {
         double r = Math.min(rect.radius * Math.min(sx, sy), Math.min(halfW, halfH));
         double bx = Math.max(0.0, halfW - r);
         double by = Math.max(0.0, halfH - r);
+        boolean fastInterior = r >= 1.0;
 
         for (int y = py0; y <= py1; y++) {
             double dy = Math.max(0.0, Math.abs((y + 0.5) - cy) - by);
             int row = y * tw;
             for (int x = px0; x <= px1; x++) {
                 double dx = Math.max(0.0, Math.abs((x + 0.5) - cx) - bx);
-                double dist = Math.sqrt(dx * dx + dy * dy) - r;
-                double cov = clamp01(0.5 - dist);
-                int a = (int) Math.round(255.0 * cov);
-                if (a > (mask[row + x] & 0xFF)) {
-                    mask[row + x] = (byte) a;
+                if (fastInterior && dx == 0.0 && dy == 0.0) {
+                    mask[row + x] = (byte) 255;
+                } else {
+                    double dist = Math.sqrt(dx * dx + dy * dy) - r;
+                    if (dist < 0.5) {
+                        int a = (int) Math.round(255.0 * clamp01(0.5 - dist));
+                        if (a > (mask[row + x] & 0xFF)) {
+                            mask[row + x] = (byte) a;
+                        }
+                    }
                 }
             }
         }
@@ -812,32 +826,90 @@ public class CarpetGuiScreen extends Screen {
             GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT, 1);
             GL11.glReadPixels(0, 0, fbW, fbH, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, buf);
 
-            this.dissolveW = Math.max(64, Math.min(fbW, Math.min(this.width, 760)));
-            this.dissolveH = Math.max(36, (int) Math.round((double) this.dissolveW * this.height / Math.max(1, this.width)));
+            // フレームバッファ等倍（最大2560pxまで縮小なしで文字鮮明度を完全保持）
+            if (fbW <= DISSOLVE_MAX_DIM && fbH <= DISSOLVE_MAX_DIM) {
+                this.dissolveW = fbW;
+                this.dissolveH = fbH;
+            } else {
+                double scale = Math.min((double) DISSOLVE_MAX_DIM / fbW, (double) DISSOLVE_MAX_DIM / fbH);
+                this.dissolveW = Math.max(64, (int) Math.round(fbW * scale));
+                this.dissolveH = Math.max(36, (int) Math.round(fbH * scale));
+            }
+            boolean exactSize = (this.dissolveW == fbW && this.dissolveH == fbH);
 
-            int total = this.dissolveW * this.dissolveH;
+            int w = this.dissolveW;
+            int h = this.dissolveH;
+            int total = w * h;
+
             this.capturedRgb = new int[total];
             this.dissolveMask = new byte[total];
-            this.dissolveField = new float[total];
+            this.dissolveField = new short[total];
 
             for (UiMaskRect rect : this.capturedUiRects) {
-                fillRoundedMask(this.dissolveMask, this.dissolveW, this.dissolveH, rect);
+                fillRoundedMask(this.dissolveMask, w, h, rect);
             }
 
-            NativeImage img = new NativeImage(this.dissolveW, this.dissolveH, true);
+            // ノイズ場は中解像度グリッドで事前生成して高速化
             int seed1 = this.shardRng.nextInt(100000);
             int seed2 = seed1 + 7919;
             int seed3 = seed2 + 15485;
-            float aspect = (float) this.dissolveH / Math.max(1.0f, (float) this.dissolveW);
+            int noiseW = Math.max(64, Math.min(480, w / 3));
+            int noiseH = Math.max(36, Math.min(270, h / 3));
+            float[] noiseGrid = new float[noiseW * noiseH];
+            float aspect = (float) h / Math.max(1.0f, (float) w);
+            float minN = Float.MAX_VALUE;
+            float maxN = -Float.MAX_VALUE;
 
-            float minF = Float.MAX_VALUE;
-            float maxF = -Float.MAX_VALUE;
+            for (int ny = 0; ny < noiseH; ny++) {
+                float v = (ny + 0.5f) / noiseH;
+                int nRow = ny * noiseW;
+                for (int nx = 0; nx < noiseW; nx++) {
+                    float u = (nx + 0.5f) / noiseW;
+                    float n1 = valueNoise(u * 12.0f, v * 12.0f * aspect, seed1);
+                    float n2 = valueNoise(u * 26.0f, v * 26.0f * aspect, seed2);
+                    float n3 = valueNoise(u * 56.0f, v * 56.0f * aspect, seed3);
+                    float fbm = n1 * 0.54f + n2 * 0.30f + n3 * 0.16f;
+                    float dir = u * 0.22f + v * 0.44f;
+                    float f = fbm * 0.68f + dir * 0.52f;
+                    noiseGrid[nRow + nx] = f;
+                    if (f < minN) minN = f;
+                    if (f > maxN) maxN = f;
+                }
+            }
+            float nRange = Math.max(0.001f, maxN - minN);
+            for (int i = 0; i < noiseGrid.length; i++) {
+                noiseGrid[i] = (noiseGrid[i] - minN) / nRange;
+            }
 
-            for (int y = 0; y < this.dissolveH; y++) {
-                float v = (y + 0.5f) / this.dissolveH;
-                int srcY = Math.max(0, Math.min(fbH - 1, fbH - 1 - (int) (v * fbH)));
-                int row = y * this.dissolveW;
-                for (int x = 0; x < this.dissolveW; x++) {
+            this.dissolveTileCols = (w + DISSOLVE_TILE_SIZE - 1) / DISSOLVE_TILE_SIZE;
+            this.dissolveTileRows = (h + DISSOLVE_TILE_SIZE - 1) / DISSOLVE_TILE_SIZE;
+            int tileCount = this.dissolveTileCols * this.dissolveTileRows;
+            this.tileMinField = new short[tileCount];
+            this.tileMaxField = new short[tileCount];
+            Arrays.fill(this.tileMinField, (short) 10001);
+            Arrays.fill(this.tileMaxField, (short) -1);
+
+            NativeImage img = new NativeImage(w, h, true);
+            float scaleNoiseX = (float) (noiseW - 1) / Math.max(1, w - 1);
+            float scaleNoiseY = (float) (noiseH - 1) / Math.max(1, h - 1);
+
+            for (int y = 0; y < h; y++) {
+                int srcY = exactSize
+                        ? (fbH - 1 - y)
+                        : Math.max(0, Math.min(fbH - 1, fbH - 1 - (int) (((y + 0.5f) / h) * fbH)));
+                int srcRowOff = srcY * fbW;
+                int row = y * w;
+                int ty = y / DISSOLVE_TILE_SIZE;
+                int tileRowOff = ty * this.dissolveTileCols;
+
+                float gfy = y * scaleNoiseY;
+                int gy0 = Math.min(noiseH - 2, Math.max(0, (int) gfy));
+                int gy1 = gy0 + 1;
+                float fy = gfy - gy0;
+                int gRow0 = gy0 * noiseW;
+                int gRow1 = gy1 * noiseW;
+
+                for (int x = 0; x < w; x++) {
                     int idx = row + x;
                     int maskA = this.dissolveMask[idx] & 0xFF;
                     if (maskA == 0) {
@@ -845,9 +917,10 @@ public class CarpetGuiScreen extends Screen {
                         continue;
                     }
 
-                    float u = (x + 0.5f) / this.dissolveW;
-                    int srcX = Math.max(0, Math.min(fbW - 1, (int) (u * fbW)));
-                    int off = (srcY * fbW + srcX) * 4;
+                    int srcX = exactSize
+                            ? x
+                            : Math.max(0, Math.min(fbW - 1, (int) (((x + 0.5f) / w) * fbW)));
+                    int off = (srcRowOff + srcX) * 4;
                     int r = buf.get(off) & 0xFF;
                     int g = buf.get(off + 1) & 0xFF;
                     int b = buf.get(off + 2) & 0xFF;
@@ -855,27 +928,23 @@ public class CarpetGuiScreen extends Screen {
                     this.capturedRgb[idx] = rgb;
                     img.setColorArgb(x, y, (maskA << 24) | rgb);
 
-                    float n1 = valueNoise(u * 12.0f, v * 12.0f * aspect, seed1);
-                    float n2 = valueNoise(u * 26.0f, v * 26.0f * aspect, seed2);
-                    float n3 = valueNoise(u * 56.0f, v * 56.0f * aspect, seed3);
-                    float fbm = n1 * 0.54f + n2 * 0.30f + n3 * 0.16f;
-                    float dir = u * 0.22f + v * 0.44f;
-                    float f = fbm * 0.68f + dir * 0.52f;
-                    this.dissolveField[idx] = f;
-                    if (f < minF) minF = f;
-                    if (f > maxF) maxF = f;
-                }
-            }
+                    float gfx = x * scaleNoiseX;
+                    int gx0 = Math.min(noiseW - 2, Math.max(0, (int) gfx));
+                    float fx = gfx - gx0;
+                    float a0 = noiseGrid[gRow0 + gx0] + (noiseGrid[gRow0 + gx0 + 1] - noiseGrid[gRow0 + gx0]) * fx;
+                    float a1 = noiseGrid[gRow1 + gx0] + (noiseGrid[gRow1 + gx0 + 1] - noiseGrid[gRow1 + gx0]) * fx;
+                    short fieldVal = (short) Math.max(0, Math.min(10000, Math.round((a0 + (a1 - a0) * fy) * 10000.0f)));
+                    this.dissolveField[idx] = fieldVal;
 
-            float range = Math.max(0.001f, maxF - minF);
-            for (int i = 0; i < total; i++) {
-                if ((this.dissolveMask[i] & 0xFF) != 0) {
-                    this.dissolveField[i] = (this.dissolveField[i] - minF) / range;
+                    int tIdx = tileRowOff + (x / DISSOLVE_TILE_SIZE);
+                    if (fieldVal < this.tileMinField[tIdx]) this.tileMinField[tIdx] = fieldVal;
+                    if (fieldVal > this.tileMaxField[tIdx]) this.tileMaxField[tIdx] = fieldVal;
                 }
             }
 
             NativeImageBackedTexture tex = new NativeImageBackedTexture(img);
-            tex.setFilter(true, false);
+            // 等倍時は線形補間をオフにして文字のボヤケを完全に防ぐ
+            tex.setFilter(!exactSize, false);
             this.client.getTextureManager().registerTexture(TEX_DISSOLVE, tex);
             this.dissolveImage = img;
             this.dissolveTexture = tex;
@@ -899,7 +968,8 @@ public class CarpetGuiScreen extends Screen {
 
     private void renderClosingDissolve(DrawContext context) {
         if (this.dissolveImage == null || this.dissolveTexture == null
-                || this.dissolveMask == null || this.dissolveField == null || this.capturedRgb == null) {
+                || this.dissolveMask == null || this.dissolveField == null
+                || this.capturedRgb == null || this.tileMinField == null || this.tileMaxField == null) {
             super.close();
             return;
         }
@@ -921,58 +991,86 @@ public class CarpetGuiScreen extends Screen {
         }
 
         float eased = (float) Math.pow(p, 1.08);
-        float threshold = eased * 1.14f - 0.04f;
-        float whiteBand = 0.024f;
-        float glowBand = 0.068f;
-        float sinkY = p * p * 7.0f;
+        int threshold = Math.round((eased * 1.14f - 0.04f) * 10000.0f);
+        int whiteBand = 190;
+        int glowBand = 560;
+        int threshPlusGlow = threshold + glowBand;
+        int sinkY = Math.round(p * p * 7.0f);
 
         boolean dirty = false;
         int w = this.dissolveW;
         int h = this.dissolveH;
         float toGuiX = (float) this.width / Math.max(1, w);
         float toGuiY = (float) this.height / Math.max(1, h);
+        int shardDivisor = Math.max(340, (w * h) / 680);
 
-        for (int y = 0; y < h; y++) {
-            int row = y * w;
-            for (int x = 0; x < w; x++) {
-                int idx = row + x;
-                int maskA = this.dissolveMask[idx] & 0xFF;
-                if (maskA == 0) continue;
+        for (int ty = 0; ty < this.dissolveTileRows; ty++) {
+            int tileRowOff = ty * this.dissolveTileCols;
+            int y0 = ty * DISSOLVE_TILE_SIZE;
+            int y1 = Math.min(h, y0 + DISSOLVE_TILE_SIZE);
 
-                float d = this.dissolveField[idx] - threshold;
-                if (d >= glowBand) continue;
+            for (int tx = 0; tx < this.dissolveTileCols; tx++) {
+                int tIdx = tileRowOff + tx;
+                if (this.tileMaxField[tIdx] < 0 || this.tileMinField[tIdx] > threshPlusGlow) {
+                    continue;
+                }
 
-                dirty = true;
-                if (d <= 0.0f) {
-                    this.dissolveImage.setColorArgb(x, y, 0);
-                    this.dissolveMask[idx] = 0;
+                int x0 = tx * DISSOLVE_TILE_SIZE;
+                int x1 = Math.min(w, x0 + DISSOLVE_TILE_SIZE);
+                boolean anyRemaining = false;
 
-                    if (this.dissolveShards.size() < MAX_SHARDS && (nextFastRand() % 340) == 0) {
-                        float gx = x * toGuiX;
-                        float gy = y * toGuiY + sinkY;
-                        float vx = ((nextFastRand() % 100) / 100.0f - 0.5f) * 28.0f;
-                        float vy = 16.0f + (nextFastRand() % 40);
-                        float maxLife = 0.22f + (nextFastRand() % 20) * 0.01f;
-                        int sz = (nextFastRand() % 3 == 0) ? 2 : 1;
-                        int shardRgb = (nextFastRand() % 2 == 0) ? 0xE6F6FF : this.capturedRgb[idx];
-                        this.dissolveShards.add(new DissolveShard(gx, gy, vx, vy, maxLife, sz, shardRgb));
+                for (int y = y0; y < y1; y++) {
+                    int row = y * w;
+                    for (int x = x0; x < x1; x++) {
+                        int idx = row + x;
+                        int maskA = this.dissolveMask[idx] & 0xFF;
+                        if (maskA == 0) continue;
+
+                        int d = this.dissolveField[idx] - threshold;
+                        if (d >= glowBand) {
+                            anyRemaining = true;
+                            continue;
+                        }
+
+                        dirty = true;
+                        if (d <= 0) {
+                            this.dissolveImage.setColorArgb(x, y, 0);
+                            this.dissolveMask[idx] = 0;
+
+                            if (this.dissolveShards.size() < MAX_SHARDS && (nextFastRand() % shardDivisor) == 0) {
+                                float gx = x * toGuiX;
+                                float gy = y * toGuiY + sinkY;
+                                float vx = ((nextFastRand() % 100) / 100.0f - 0.5f) * 28.0f;
+                                float vy = 16.0f + (nextFastRand() % 40);
+                                float maxLife = 0.22f + (nextFastRand() % 20) * 0.01f;
+                                int sz = (nextFastRand() % 3 == 0) ? 2 : 1;
+                                int shardRgb = (nextFastRand() % 2 == 0) ? 0xE6F6FF : this.capturedRgb[idx];
+                                this.dissolveShards.add(new DissolveShard(gx, gy, vx, vy, maxLife, sz, shardRgb));
+                            }
+                        } else if (d < whiteBand) {
+                            anyRemaining = true;
+                            float edgeFade = Math.min(1.0f, d / 75.0f);
+                            int a = Math.round(maskA * edgeFade);
+                            this.dissolveImage.setColorArgb(x, y, (a << 24) | 0x00FFFFFF);
+                        } else {
+                            anyRemaining = true;
+                            float t = 1.0f - (float) (d - whiteBand) / (float) (glowBand - whiteBand);
+                            float glowT = t * t;
+                            int rgb = this.capturedRgb[idx];
+                            int r = (rgb >>> 16) & 0xFF;
+                            int g = (rgb >>> 8) & 0xFF;
+                            int b = rgb & 0xFF;
+
+                            int nr = Math.min(255, (int) (r + (205 - r) * glowT + 50 * glowT * glowT));
+                            int ng = Math.min(255, (int) (g + (235 - g) * glowT + 20 * glowT * glowT));
+                            int nb = Math.min(255, (int) (b + (255 - b) * glowT));
+                            this.dissolveImage.setColorArgb(x, y, (maskA << 24) | (nr << 16) | (ng << 8) | nb);
+                        }
                     }
-                } else if (d < whiteBand) {
-                    float edgeFade = Math.min(1.0f, d / 0.008f);
-                    int a = (int) Math.round(maskA * edgeFade);
-                    this.dissolveImage.setColorArgb(x, y, (a << 24) | 0x00FFFFFF);
-                } else {
-                    float t = 1.0f - (d - whiteBand) / (glowBand - whiteBand);
-                    float glowT = t * t;
-                    int rgb = this.capturedRgb[idx];
-                    int r = (rgb >>> 16) & 0xFF;
-                    int g = (rgb >>> 8) & 0xFF;
-                    int b = rgb & 0xFF;
+                }
 
-                    int nr = Math.min(255, (int) (r + (205 - r) * glowT + 50 * glowT * glowT));
-                    int ng = Math.min(255, (int) (g + (235 - g) * glowT + 20 * glowT * glowT));
-                    int nb = Math.min(255, (int) (b + (255 - b) * glowT));
-                    this.dissolveImage.setColorArgb(x, y, (maskA << 24) | (nr << 16) | (ng << 8) | nb);
+                if (!anyRemaining) {
+                    this.tileMaxField[tIdx] = -1;
                 }
             }
         }
@@ -982,7 +1080,7 @@ public class CarpetGuiScreen extends Screen {
         }
 
         context.drawTexture(RenderLayer::getGuiTextured, TEX_DISSOLVE,
-                0, Math.round(sinkY), 0.0f, 0.0f,
+                0, sinkY, 0.0f, 0.0f,
                 this.width, this.height,
                 this.dissolveW, this.dissolveH,
                 this.dissolveW, this.dissolveH, 0xFFFFFFFF);

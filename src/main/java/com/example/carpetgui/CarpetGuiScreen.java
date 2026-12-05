@@ -76,7 +76,7 @@ public class CarpetGuiScreen extends Screen {
     private static final Identifier TEX_DISSOLVE = Identifier.of("carpetgui", "dynamic/dissolve_frame");
     private static boolean uiTexturesReady = false;
 
-    // プリセット適用時のチャット通知ブロック用
+    // ルール変更・プリセット適用時のチャット通知ブロック用
     private static volatile long suppressGameMsgUntilMs = 0L;
     private static boolean chatFilterRegistered = false;
 
@@ -1244,9 +1244,7 @@ public class CarpetGuiScreen extends Screen {
                 applied++;
             }
         }
-        int sentCount = pendingChanges.size();
-        if (sentCount > 0) {
-            beginChatSuppression(Math.min(4000L, 1200L + sentCount * 40L));
+        if (!pendingChanges.isEmpty()) {
             applyChanges();
         }
         if (selectedRule != null) {
@@ -1703,7 +1701,10 @@ public class CarpetGuiScreen extends Screen {
     }
 
     private void applyChanges() {
-        if (this.client == null || this.client.player == null) return;
+        if (this.client == null || this.client.player == null || pendingChanges.isEmpty()) return;
+
+        beginChatSuppression(Math.min(4000L, 1200L + pendingChanges.size() * 40L));
+
         Map<String, CarpetRule<?>> byName = new HashMap<>();
         for (CarpetRule<?> r : allRules) byName.put(r.name(), r);
 

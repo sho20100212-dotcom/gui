@@ -4,6 +4,9 @@ import carpet.CarpetServer;
 import carpet.api.settings.CarpetRule;
 import carpet.api.settings.RuleHelper;
 import carpet.api.settings.SettingsManager;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
 import net.minecraft.client.MinecraftClient;
@@ -13,8 +16,11 @@ import net.minecraft.client.gui.widget.TextFieldWidget;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.render.RenderLayer;
 import net.minecraft.client.resource.language.I18n;
+import net.minecraft.client.sound.PositionedSoundInstance;
 import net.minecraft.client.texture.NativeImage;
 import net.minecraft.client.texture.NativeImageBackedTexture;
+import net.minecraft.network.message.ChatVisibility;
+import net.minecraft.sound.SoundEvents;
 import net.minecraft.text.OrderedText;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
@@ -61,31 +67,49 @@ public class CarpetGuiScreen extends Screen {
     private static final Identifier TEX_GLASS_BORDER = Identifier.of("carpetgui", "dynamic/glass_border");
     private static boolean uiTexturesReady = false;
 
+    // ベースカラー
     private static final int BACKDROP_TOP = 0x5206080E;
     private static final int BACKDROP_BOTTOM = 0x8204060A;
     private static final int SURFACE_CARD = 0x6E2A313D;
     private static final int SURFACE_CARD_HOVER = 0x8C3A4454;
-    private static final int SURFACE_CARD_ACTIVE = 0x9C2D4668;
     private static final int SURFACE_PANEL = 0x68202630;
     private static final int SURFACE_CTRL = 0x7A2A3240;
 
     private static final int BORDER_CARD = 0x9AE8EFF8;
     private static final int BORDER_HOVER = 0xDDFFFFFF;
-    private static final int BORDER_ACTIVE = 0xFF7CC4FF;
     private static final int BORDER_MODIFIED = 0xFFFFDF80;
 
     private static final int TXT_MAIN = 0xFFF7F9FC;
     private static final int TXT_SUB = 0xFFC0CAD8;
     private static final int TXT_DIM = 0xFF8490A2;
-    private static final int ACCENT_SKY = 0xFF9FD0FF;
     private static final int ACCENT_GOLD = 0xFFFFE08A;
     private static final int ACCENT_OK = 0xFF6EE7A0;
+
+    // カラーテーマ定義（ブルー / エメラルド / パープル / アンバー / モノトーン）
+    private static final int[] THEME_ACTIVE_BG = {0x9C2D4668, 0x9C235946, 0x9C4B346E, 0x9C6B4B22, 0x9C4E5560};
+    private static final int[] THEME_ACTIVE_BORDER = {0xFF7CC4FF, 0xFF6EE7B7, 0xFFC4A1FF, 0xFFFFCC70, 0xFFE6ECF5};
+    private static final int[] THEME_ACCENT = {0xFF9FD0FF, 0xFF86EFAC, 0xFFD8B4FE, 0xFFFDE08A, 0xFFE2E8F0};
+    private static final int[] THEME_SLIDER = {0xCC5E81AC, 0xCC34A876, 0xCC8E64C7, 0xCCD69E3B, 0xCC9AA5B4};
+
+    private static boolean soundEnabled = true;
+    private static int themeIndex = 0;
+    private static boolean uiSettingsLoaded = false;
 
     private static final Set<String> GLOBAL_FAVORITES = new LinkedHashSet<>();
     private static boolean favoritesLoaded = false;
 
     private static final Map<Integer, Map<String, String>> GLOBAL_PRESETS = new LinkedHashMap<>();
     private static boolean presetsLoaded = false;
+
+    // Mod内蔵の公式説明文キャッシュ＆ダンプ済みフラグ
+    private static final Map<String, String> MOD_DESC_JA = new HashMap<>();
+    private static final Map<String, String> MOD_DESC_EN = new HashMap<>();
+    private static final Map<String, String> MOD_DESC_ZH = new HashMap<>();
+    private static final Map<String, List<String>> MOD_EXTRA_JA = new HashMap<>();
+    private static final Map<String, List<String>> MOD_EXTRA_EN = new HashMap<>();
+    private static final Map<String, List<String>> MOD_EXTRA_ZH = new HashMap<>();
+    private static boolean modLangsLoaded = false;
+    private static boolean rulesDumpedThisSession = false;
 
     private final List<String> tabs = new ArrayList<>();
     private String selectedTab = TAB_ALL;
@@ -107,6 +131,14 @@ public class CarpetGuiScreen extends Screen {
     private static final int ROW_HEIGHT = 28;
     private boolean draggingScrollbar = false;
     private double scrollbarDragOffsetY = 0.0;
+
+    // 右詳細パネルのスクロール状態
+    private int detailScrollOffset = 0;
+    private int detailMaxScroll = 0;
+
+    // プリセット適用時のチャットログ抑制用
+    private ChatVisibility savedChatVisibility = null;
+    private long suppressChatUntilMs = 0L;
 
     private TextFieldWidget searchField;
     private TextFieldWidget valueEditField;
@@ -137,6 +169,10 @@ public class CarpetGuiScreen extends Screen {
     private int cancelBtnX, cancelBtnY, cancelBtnW, cancelBtnH;
     private int saveBtnX, saveBtnY, saveBtnW, saveBtnH;
 
+    // サウンド・テーマ切替ミニボタン座標
+    private int soundBtnX, soundBtnY, soundBtnSize = 14;
+    private int themeBtnX, themeBtnY, themeBtnSize = 14;
+
     private boolean presetMenuOpen = false;
     private int selectedPresetSlot = 1;
     private int presetAreaX, presetAreaW;
@@ -161,8 +197,406 @@ public class CarpetGuiScreen extends Screen {
 
     public CarpetGuiScreen() {
         super(Text.literal("Carpet Mod GUI"));
+        ensureUiSettingsLoaded();
         ensureFavoritesLoaded();
         ensurePresetsLoaded();
+        ensureModLangsLoaded();
+    }
+
+    private int themeActiveBg() {
+        return THEME_ACTIVE_BG[Math.floorMod(themeIndex, THEME_ACTIVE_BG.length)];
+    }
+
+    private int themeActiveBorder() {
+        return THEME_ACTIVE_BORDER[Math.floorMod(themeIndex, THEME_ACTIVE_BORDER.length)];
+    }
+
+    private int themeAccent() {
+        return THEME_ACCENT[Math.floorMod(themeIndex, THEME_ACCENT.length)];
+    }
+
+    private int themeSlider() {
+        return THEME_SLIDER[Math.floorMod(themeIndex, THEME_SLIDER.length)];
+    }
+
+    private void playUiSound(float pitch, float volume) {
+        if (!soundEnabled || this.client == null) return;
+        this.client.getSoundManager().play(
+                PositionedSoundInstance.master(SoundEvents.UI_BUTTON_CLICK.value(), pitch, volume)
+        );
+    }
+
+    private void beginChatSuppression(long durationMs) {
+        if (this.client == null || this.client.options == null) return;
+        if (this.savedChatVisibility == null) {
+            this.savedChatVisibility = this.client.options.getChatVisibility().getValue();
+        }
+        this.client.options.getChatVisibility().setValue(ChatVisibility.HIDDEN);
+        this.suppressChatUntilMs = System.currentTimeMillis() + durationMs;
+    }
+
+    private void updateChatSuppression() {
+        if (this.savedChatVisibility != null && System.currentTimeMillis() >= this.suppressChatUntilMs) {
+            restoreChatVisibility();
+        }
+    }
+
+    private void restoreChatVisibility() {
+        if (this.savedChatVisibility != null) {
+            if (this.client != null && this.client.options != null) {
+                this.client.options.getChatVisibility().setValue(this.savedChatVisibility);
+            }
+            this.savedChatVisibility = null;
+            this.suppressChatUntilMs = 0L;
+        }
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        updateChatSuppression();
+    }
+
+    @Override
+    public void removed() {
+        restoreChatVisibility();
+        super.removed();
+    }
+
+    // --- Mod内蔵言語ファイル読み込み＆全ルールダンプ ---
+
+    private static synchronized void ensureModLangsLoaded() {
+        if (modLangsLoaded) return;
+        modLangsLoaded = true;
+        try {
+            for (ModContainer mod : FabricLoader.getInstance().getAllMods()) {
+                String modId = mod.getMetadata().getId().toLowerCase(Locale.ROOT);
+                if (modId.equals("minecraft") || modId.equals("java") || modId.equals("fabricloader")
+                        || modId.equals("mixinextras") || (modId.startsWith("fabric-") && !modId.contains("carpet"))) {
+                    continue;
+                }
+                for (Path root : mod.getRootPaths()) {
+                    Path assetsDir = root.resolve("assets");
+                    if (!Files.isDirectory(assetsDir)) continue;
+                    try (var walk = Files.walk(assetsDir, 6)) {
+                        walk.filter(Files::isRegularFile).forEach(p -> {
+                            String rel = assetsDir.relativize(p).toString().replace('\\', '/').toLowerCase(Locale.ROOT);
+                            if (!rel.contains("/lang/")) return;
+                            boolean isJa = rel.endsWith("/ja_jp.json") || rel.endsWith("/ja_jp.yml");
+                            boolean isEn = rel.endsWith("/en_us.json") || rel.endsWith("/en_us.yml");
+                            boolean isZh = rel.endsWith("/zh_cn.json") || rel.endsWith("/zh_cn.yml");
+                            if (!isJa && !isEn && !isZh) return;
+
+                            try {
+                                String content = Files.readString(p, StandardCharsets.UTF_8);
+                                if (!content.toLowerCase(Locale.ROOT).contains("rule")) return;
+                                Map<String, String> flat = new LinkedHashMap<>();
+                                if (rel.endsWith(".json")) {
+                                    JsonElement elem = JsonParser.parseString(content);
+                                    collectJsonStrings("", elem, flat);
+                                } else {
+                                    collectYmlStrings(content, flat);
+                                }
+                                if (isJa) indexLangEntries(flat, MOD_DESC_JA, MOD_EXTRA_JA);
+                                else if (isEn) indexLangEntries(flat, MOD_DESC_EN, MOD_EXTRA_EN);
+                                else indexLangEntries(flat, MOD_DESC_ZH, MOD_EXTRA_ZH);
+                            } catch (Throwable ignored) {
+                            }
+                        });
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void collectJsonStrings(String prefix, JsonElement elem, Map<String, String> out) {
+        if (elem == null || elem.isJsonNull()) return;
+        if (elem.isJsonObject()) {
+            JsonObject obj = elem.getAsJsonObject();
+            for (Map.Entry<String, JsonElement> e : obj.entrySet()) {
+                String key = prefix.isEmpty() ? e.getKey() : (prefix + "." + e.getKey());
+                collectJsonStrings(key, e.getValue(), out);
+            }
+        } else if (elem.isJsonArray()) {
+            int idx = 0;
+            for (JsonElement item : elem.getAsJsonArray()) {
+                collectJsonStrings(prefix + "." + idx, item, out);
+                idx++;
+            }
+        } else if (elem.isJsonPrimitive() && elem.getAsJsonPrimitive().isString()) {
+            out.put(prefix, elem.getAsString());
+        }
+    }
+
+    private static void collectYmlStrings(String content, Map<String, String> out) {
+        Deque<Integer> indentStack = new ArrayDeque<>();
+        Deque<String> keyStack = new ArrayDeque<>();
+        int listIdx = 0;
+        for (String rawLine : content.split("\r?\n")) {
+            String trimmed = rawLine.trim();
+            if (trimmed.isEmpty() || trimmed.startsWith("#")) continue;
+            int indent = 0;
+            while (indent < rawLine.length() && rawLine.charAt(indent) == ' ') indent++;
+
+            if (trimmed.startsWith("- ") && !keyStack.isEmpty()) {
+                while (!indentStack.isEmpty() && indentStack.peek() > indent) {
+                    indentStack.pop();
+                    keyStack.pop();
+                }
+                String itemVal = stripQuotes(trimmed.substring(2).trim());
+                if (!itemVal.isEmpty()) {
+                    String prefix = joinStack(keyStack);
+                    out.put(prefix + "." + (listIdx++), itemVal.replace("\\n", "\n"));
+                }
+                continue;
+            }
+
+            int colon = trimmed.indexOf(':');
+            if (colon <= 0) continue;
+            String key = stripQuotes(trimmed.substring(0, colon).trim());
+            String val = trimmed.substring(colon + 1).trim();
+
+            while (!indentStack.isEmpty() && indentStack.peek() >= indent) {
+                indentStack.pop();
+                keyStack.pop();
+            }
+            listIdx = 0;
+            if (val.isEmpty()) {
+                indentStack.push(indent);
+                keyStack.push(key);
+            } else {
+                String prefix = joinStack(keyStack);
+                String fullKey = prefix.isEmpty() ? key : (prefix + "." + key);
+                out.put(fullKey, stripQuotes(val).replace("\\n", "\n"));
+            }
+        }
+    }
+
+    private static String stripQuotes(String s) {
+        if (s.length() >= 2 && ((s.startsWith("\"") && s.endsWith("\"")) || (s.startsWith("'") && s.endsWith("'")))) {
+            return s.substring(1, s.length() - 1);
+        }
+        return s;
+    }
+
+    private static String joinStack(Deque<String> stack) {
+        StringBuilder sb = new StringBuilder();
+        Iterator<String> it = stack.descendingIterator();
+        while (it.hasNext()) {
+            if (sb.length() > 0) sb.append('.');
+            sb.append(it.next());
+        }
+        return sb.toString();
+    }
+
+    private static void indexLangEntries(Map<String, String> flat,
+                                         Map<String, String> targetDesc,
+                                         Map<String, List<String>> targetExtra) {
+        for (Map.Entry<String, String> e : flat.entrySet()) {
+            String val = e.getValue();
+            if (val == null || val.isBlank()) continue;
+            String rawKey = e.getKey();
+            String lower = rawKey.toLowerCase(Locale.ROOT);
+            String rest;
+            if (lower.startsWith("rule.")) {
+                rest = rawKey.substring(5);
+            } else {
+                int idx = lower.lastIndexOf(".rule.");
+                if (idx < 0) continue;
+                rest = rawKey.substring(idx + 6);
+            }
+            int dot = rest.indexOf('.');
+            if (dot <= 0) continue;
+            String rName = rest.substring(0, dot).toLowerCase(Locale.ROOT);
+            String field = rest.substring(dot + 1).toLowerCase(Locale.ROOT);
+
+            if (field.equals("desc") || field.equals("description")) {
+                targetDesc.putIfAbsent(rName, val.trim());
+            } else if (field.equals("extra") || field.startsWith("extra.")) {
+                List<String> list = targetExtra.computeIfAbsent(rName, k -> new ArrayList<>());
+                String clean = val.trim();
+                if (!list.contains(clean)) list.add(clean);
+            }
+        }
+    }
+
+    private String getRuntimeCarpetDesc(CarpetRule<?> rule) {
+        try {
+            Method m = RuleHelper.class.getMethod("translatedDescription", CarpetRule.class);
+            Object res = m.invoke(null, rule);
+            if (res instanceof String s && !s.isBlank() && !s.equals(rule.name())) {
+                return s.trim();
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            Class<?> trClass = Class.forName("carpet.utils.Translations");
+            Method trOrNull = trClass.getMethod("trOrNull", String.class);
+            Object res = trOrNull.invoke(null, "carpet.rule." + rule.name() + ".desc");
+            if (res instanceof String s && !s.isBlank()) {
+                return s.trim();
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    private List<String> getRuntimeCarpetExtras(CarpetRule<?> rule) {
+        List<String> extras = new ArrayList<>();
+        try {
+            Method m = rule.getClass().getMethod("extraInfo");
+            Object res = m.invoke(rule);
+            if (res instanceof Collection<?> col) {
+                for (Object item : col) {
+                    String s = (item instanceof Text t) ? t.getString() : String.valueOf(item);
+                    if (s != null && !s.isBlank()) extras.add(s.trim());
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        if (extras.isEmpty()) {
+            try {
+                Class<?> trClass = Class.forName("carpet.utils.Translations");
+                Method trOrNull = trClass.getMethod("trOrNull", String.class);
+                for (int i = 0; i < 10; i++) {
+                    Object res = trOrNull.invoke(null, "carpet.rule." + rule.name() + ".extra." + i);
+                    if (res instanceof String s && !s.isBlank()) extras.add(s.trim());
+                    else break;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return extras;
+    }
+
+    private String getRuleSuggestionsStr(CarpetRule<?> rule) {
+        try {
+            Method m = rule.getClass().getMethod("suggestions");
+            Object res = m.invoke(rule);
+            if (res instanceof Collection<?> col && !col.isEmpty()) {
+                return col.stream().map(String::valueOf).collect(Collectors.joining(", "));
+            }
+        } catch (Throwable ignored) {
+        }
+        return "";
+    }
+
+    private static boolean isGenericAutoDesc(String text) {
+        if (text == null || text.isBlank()) return true;
+        return text.endsWith("に関する挙動を制御・調整します。") || text.endsWith("を制御・調整します。");
+    }
+
+    private void dumpAllRulesToFileIfNeeded() {
+        if (rulesDumpedThisSession || allRules.isEmpty()) return;
+        rulesDumpedThisSession = true;
+        ensureModLangsLoaded();
+
+        Path dumpFile = FabricLoader.getInstance().getConfigDir().resolve("carpetgui-rules-dump.txt");
+        try {
+            if (dumpFile.getParent() != null) Files.createDirectories(dumpFile.getParent());
+
+            StringBuilder sb = new StringBuilder();
+            sb.append("=== INSTALLED CARPET-RELATED MODS ===\n");
+            for (ModContainer mod : FabricLoader.getInstance().getAllMods()) {
+                String id = mod.getMetadata().getId();
+                String name = mod.getMetadata().getName();
+                String lower = (id + " " + name).toLowerCase(Locale.ROOT);
+                if (lower.contains("carpet") || lower.contains("cca") || lower.contains("crystal")
+                        || lower.contains("tis") || lower.contains("igny") || lower.contains("gca")
+                        || lower.contains("gugle") || lower.contains("ams") || lower.contains("pca")) {
+                    sb.append("- ").append(id).append(" (").append(name).append(") v")
+                            .append(mod.getMetadata().getVersion().getFriendlyString()).append("\n");
+                }
+            }
+
+            List<CarpetRule<?>> sorted = new ArrayList<>(allRules);
+            sorted.sort(Comparator.comparing(this::detectModSource).thenComparing(CarpetRule::name));
+
+            int needDescCount = 0;
+            for (CarpetRule<?> rule : sorted) {
+                if (isGenericAutoDesc(CarpetGuiTranslations.getDescription(rule.name()))) needDescCount++;
+            }
+
+            sb.append("\n=== ALL RULES (Total: ").append(sorted.size())
+                    .append(", Need Detailed JP Desc: ").append(needDescCount).append(") ===\n");
+
+            for (CarpetRule<?> rule : sorted) {
+                String name = rule.name();
+                String keyLower = name.toLowerCase(Locale.ROOT);
+                String modSource = detectModSource(rule);
+                String defVal = RuleHelper.toRuleString(rule.defaultValue());
+                String cats = rule.categories() != null ? String.join(",", rule.categories()) : "";
+                String sugg = getRuleSuggestionsStr(rule);
+                String curTrans = CarpetGuiTranslations.getDescription(name);
+                boolean needDesc = isGenericAutoDesc(curTrans);
+
+                sb.append("\n[").append(modSource).append("] ").append(name)
+                        .append(" | default=").append(defVal);
+                if (!cats.isEmpty()) sb.append(" | cat=").append(cats);
+                if (!sugg.isEmpty()) sb.append(" | opts=").append(sugg);
+                if (needDesc) sb.append(" | [NEED_DESC]");
+                sb.append("\n");
+
+                if (!needDesc) {
+                    sb.append("  CUR_JP: ").append(curTrans.replace("\n", " / ")).append("\n");
+                }
+                String rtDesc = getRuntimeCarpetDesc(rule);
+                if (rtDesc != null) {
+                    sb.append("  RT: ").append(rtDesc.replace("\n", " / ")).append("\n");
+                }
+                String dJa = MOD_DESC_JA.get(keyLower);
+                if (dJa != null) sb.append("  JA: ").append(dJa.replace("\n", " / ")).append("\n");
+                String dEn = MOD_DESC_EN.get(keyLower);
+                if (dEn != null) sb.append("  EN: ").append(dEn.replace("\n", " / ")).append("\n");
+                String dZh = MOD_DESC_ZH.get(keyLower);
+                if (dZh != null) sb.append("  ZH: ").append(dZh.replace("\n", " / ")).append("\n");
+
+                List<String> extras = new ArrayList<>();
+                if (MOD_EXTRA_JA.containsKey(keyLower)) extras.addAll(MOD_EXTRA_JA.get(keyLower));
+                else if (MOD_EXTRA_EN.containsKey(keyLower)) extras.addAll(MOD_EXTRA_EN.get(keyLower));
+                else if (MOD_EXTRA_ZH.containsKey(keyLower)) extras.addAll(MOD_EXTRA_ZH.get(keyLower));
+                else extras.addAll(getRuntimeCarpetExtras(rule));
+
+                if (!extras.isEmpty()) {
+                    sb.append("  EXTRA: ").append(String.join(" / ", extras).replace("\n", " / ")).append("\n");
+                }
+            }
+
+            Files.writeString(dumpFile, sb.toString(), StandardCharsets.UTF_8);
+            showPresetStatus("ルール一覧出力完了 (" + sorted.size() + "件)");
+        } catch (IOException ignored) {
+        }
+    }
+
+    private static Path getUiSettingsFile() {
+        return FabricLoader.getInstance().getConfigDir().resolve("carpetgui-settings.json");
+    }
+
+    private static synchronized void ensureUiSettingsLoaded() {
+        if (uiSettingsLoaded) return;
+        uiSettingsLoaded = true;
+        Path file = getUiSettingsFile();
+        if (!Files.exists(file)) return;
+        try {
+            String content = Files.readString(file, StandardCharsets.UTF_8);
+            Matcher sm = Pattern.compile("\"sound\"\\s*:\\s*(true|false)").matcher(content);
+            if (sm.find()) soundEnabled = Boolean.parseBoolean(sm.group(1));
+            Matcher tm = Pattern.compile("\"theme\"\\s*:\\s*(\\d+)").matcher(content);
+            if (tm.find()) themeIndex = Integer.parseInt(tm.group(1)) % THEME_ACTIVE_BG.length;
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static synchronized void saveUiSettingsToDisk() {
+        Path file = getUiSettingsFile();
+        try {
+            if (file.getParent() != null) Files.createDirectories(file.getParent());
+            String json = "{\n  \"sound\": " + soundEnabled + ",\n  \"theme\": " + themeIndex + "\n}\n";
+            Files.writeString(file, json, StandardCharsets.UTF_8);
+        } catch (IOException ignored) {
+        }
     }
 
     private static void ensureUiTextures() {
@@ -417,6 +851,7 @@ public class CarpetGuiScreen extends Screen {
         }
         GLOBAL_PRESETS.put(slot, snapshot);
         savePresetsToDisk();
+        playUiSound(1.35f, 0.25f);
         showPresetStatus("P" + slot + " 保存 (" + snapshot.size() + "件)");
     }
 
@@ -424,6 +859,7 @@ public class CarpetGuiScreen extends Screen {
         ensurePresetsLoaded();
         Map<String, String> saved = GLOBAL_PRESETS.getOrDefault(slot, Collections.emptyMap());
         if (saved.isEmpty()) {
+            playUiSound(0.65f, 0.20f);
             showPresetStatus("P" + slot + " は空です");
             return;
         }
@@ -440,18 +876,20 @@ public class CarpetGuiScreen extends Screen {
                 applied++;
             }
         }
+        beginChatSuppression(900L);
         applyChanges();
         if (selectedRule != null) {
             configureControlsForRule(selectedRule);
             syncValueEditField();
         }
         if (TAB_MODIFIED.equals(selectedTab)) updateFilteredRules();
+        playUiSound(1.45f, 0.25f);
         showPresetStatus("P" + slot + " 適用 (" + applied + "件)");
     }
 
     private void showPresetStatus(String msg) {
         this.presetStatusMsg = msg;
-        this.presetStatusExpireMs = System.currentTimeMillis() + 2500L;
+        this.presetStatusExpireMs = System.currentTimeMillis() + 3000L;
     }
 
     private void clearTextFieldFocus() {
@@ -473,12 +911,22 @@ public class CarpetGuiScreen extends Screen {
         super.init();
         ensureUiTextures();
         lastTimeNs = System.nanoTime();
+        ensureUiSettingsLoaded();
         ensureFavoritesLoaded();
         ensurePresetsLoaded();
+        ensureModLangsLoaded();
         loadRulesFromCarpet();
+        dumpAllRulesToFileIfNeeded();
 
         this.rightPanelX = (int) (this.width * 0.62) + 8;
         this.rightPanelWidth = Math.max(80, this.width - this.rightPanelX - 10);
+
+        int panelX = (int) (this.width * 0.62) + 4;
+        int panelWidth = this.width - panelX - 8;
+        this.themeBtnX = panelX + panelWidth - 4 - this.themeBtnSize;
+        this.themeBtnY = 30;
+        this.soundBtnX = this.themeBtnX - 3 - this.soundBtnSize;
+        this.soundBtnY = 30;
 
         int searchInputX = getSearchInputX();
         this.searchField = new TextFieldWidget(this.textRenderer, searchInputX, 7, SEARCH_INPUT_W, 12, Text.literal(""));
@@ -698,8 +1146,29 @@ public class CarpetGuiScreen extends Screen {
 
     private String getLocalizedDescription(CarpetRule<?> rule) {
         String name = rule.name();
+        String keyLower = name.toLowerCase(Locale.ROOT);
         String translated = CarpetGuiTranslations.getDescription(name);
-        if (translated != null && !translated.isEmpty()) return translated;
+        if (!isGenericAutoDesc(translated)) {
+            return translated;
+        }
+
+        // Mod内蔵の公式説明文（JA -> ランタイム -> I18n -> EN -> ZH）を優先取得
+        StringBuilder official = new StringBuilder();
+        if (MOD_DESC_JA.containsKey(keyLower)) {
+            official.append(MOD_DESC_JA.get(keyLower));
+            if (MOD_EXTRA_JA.containsKey(keyLower)) {
+                for (String ex : MOD_EXTRA_JA.get(keyLower)) official.append("\n").append(ex);
+            }
+            return official.toString();
+        }
+
+        String rtDesc = getRuntimeCarpetDesc(rule);
+        if (rtDesc != null && !rtDesc.isBlank()) {
+            official.append(rtDesc);
+            for (String ex : getRuntimeCarpetExtras(rule)) official.append("\n").append(ex);
+            return official.toString();
+        }
+
         String[] candidateKeys = new String[]{
                 "carpet.rule." + name + ".desc",
                 "carpettisaddition.rule." + name + ".desc",
@@ -710,6 +1179,23 @@ public class CarpetGuiScreen extends Screen {
         for (String key : candidateKeys) {
             if (I18n.hasTranslation(key)) return I18n.translate(key);
         }
+
+        if (MOD_DESC_EN.containsKey(keyLower)) {
+            official.append(MOD_DESC_EN.get(keyLower));
+            if (MOD_EXTRA_EN.containsKey(keyLower)) {
+                for (String ex : MOD_EXTRA_EN.get(keyLower)) official.append("\n").append(ex);
+            }
+            return official.toString();
+        }
+        if (MOD_DESC_ZH.containsKey(keyLower)) {
+            official.append(MOD_DESC_ZH.get(keyLower));
+            if (MOD_EXTRA_ZH.containsKey(keyLower)) {
+                for (String ex : MOD_EXTRA_ZH.get(keyLower)) official.append("\n").append(ex);
+            }
+            return official.toString();
+        }
+
+        if (translated != null && !translated.isEmpty()) return translated;
         return CarpetGuiTranslations.getRuleName(name);
     }
 
@@ -766,6 +1252,7 @@ public class CarpetGuiScreen extends Screen {
 
     private void selectRule(CarpetRule<?> rule) {
         this.selectedRule = rule;
+        this.detailScrollOffset = 0;
         configureControlsForRule(rule);
         syncValueEditField();
     }
@@ -880,6 +1367,8 @@ public class CarpetGuiScreen extends Screen {
 
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+        updateChatSuppression();
+
         long now = System.nanoTime();
         dt = lastTimeNs == 0 ? 0.016f : Math.min(0.1f, (now - lastTimeNs) / 1e9f);
         lastTimeNs = now;
@@ -964,8 +1453,8 @@ public class CarpetGuiScreen extends Screen {
             boolean isSelected = tabName.equals(selectedTab);
 
             drawGlassBox(context, x, 2, w, TOP_BAR_HEIGHT - 4, 6,
-                    isSelected ? SURFACE_CARD_ACTIVE : SURFACE_PANEL,
-                    isSelected ? BORDER_ACTIVE : BORDER_CARD);
+                    isSelected ? themeActiveBg() : SURFACE_PANEL,
+                    isSelected ? themeActiveBorder() : BORDER_CARD);
 
             int textColor = isSelected ? TXT_MAIN : TXT_SUB;
             int rawTextWidth = this.textRenderer.getWidth(tabName);
@@ -989,7 +1478,7 @@ public class CarpetGuiScreen extends Screen {
             boolean clearHover = mouseX >= clearX - 2 && mouseX < getSearchIconX() - 1 && mouseY >= 0 && mouseY <= TOP_BAR_HEIGHT;
             context.drawCenteredTextWithShadow(this.textRenderer, "×", clearX + 3, 7, clearHover ? TXT_MAIN : TXT_SUB);
         }
-        int lensColor = (searchFocused || !qText.isEmpty()) ? ACCENT_SKY : TXT_MAIN;
+        int lensColor = (searchFocused || !qText.isEmpty()) ? themeAccent() : TXT_MAIN;
         context.drawCenteredTextWithShadow(this.textRenderer, "🔍", getSearchIconX() + 8, 7, lensColor);
     }
 
@@ -1033,8 +1522,8 @@ public class CarpetGuiScreen extends Screen {
             int boxH = ROW_HEIGHT - 2;
             boolean isHovered = mouseX >= 4 && mouseX <= cardRight && mouseY >= y && mouseY < y + boxH;
 
-            int bg = isSelected ? SURFACE_CARD_ACTIVE : (isHovered ? SURFACE_CARD_HOVER : SURFACE_CARD);
-            int border = isSelected ? BORDER_ACTIVE : (isModified ? BORDER_MODIFIED : (isHovered ? BORDER_HOVER : BORDER_CARD));
+            int bg = isSelected ? themeActiveBg() : (isHovered ? SURFACE_CARD_HOVER : SURFACE_CARD);
+            int border = isSelected ? themeActiveBorder() : (isModified ? BORDER_MODIFIED : (isHovered ? BORDER_HOVER : BORDER_CARD));
             drawGlassBox(context, 4, y, cardRight - 4, boxH, 8, bg, border);
 
             boolean fav = isRuleFavorite(rule.name());
@@ -1131,31 +1620,82 @@ public class CarpetGuiScreen extends Screen {
 
         drawGlassBox(context, panelX, panelY, panelWidth, panelHeight, 8, SURFACE_PANEL, BORDER_CARD);
 
+        int contentTop = panelY + 6;
+        int contentBottom = panelY + panelHeight - 6;
+        int contentViewH = Math.max(10, contentBottom - contentTop);
+
         if (selectedRule != null) {
-            int curY = panelY + 8;
             String titleStr = CarpetGuiTranslations.getRuleName(selectedRule.name());
             List<OrderedText> titleLines = this.textRenderer.wrapLines(
-                    Text.literal(titleStr).formatted(Formatting.BOLD), panelWidth - 16);
+                    Text.literal(titleStr).formatted(Formatting.BOLD), Math.max(40, panelWidth - 46));
+            String modTag = "[" + detectModSource(selectedRule) + "]  デフォルト: " + RuleHelper.toRuleString(selectedRule.defaultValue());
+            String desc = getLocalizedDescription(selectedRule);
+            List<OrderedText> descLines = new ArrayList<>();
+            for (String para : desc.split("\r?\n")) {
+                if (para.isEmpty()) {
+                    descLines.add(OrderedText.EMPTY);
+                } else {
+                    descLines.addAll(this.textRenderer.wrapLines(Text.literal(para), panelWidth - 20));
+                }
+            }
+
+            int totalContentH = 2 + (titleLines.size() * 11) + 2 + 14 + (descLines.size() * 11);
+            this.detailMaxScroll = Math.max(0, totalContentH - contentViewH);
+            this.detailScrollOffset = Math.max(0, Math.min(this.detailMaxScroll, this.detailScrollOffset));
+
+            context.enableScissor(panelX + 2, contentTop, panelX + panelWidth - 2, contentBottom);
+
+            int curY = panelY + 8 - this.detailScrollOffset;
             for (OrderedText tLine : titleLines) {
-                if (curY + 11 > panelY + panelHeight - 6) break;
-                context.drawTextWithShadow(this.textRenderer, tLine, panelX + 8, curY, TXT_MAIN);
+                if (curY + 11 >= contentTop && curY <= contentBottom) {
+                    context.drawTextWithShadow(this.textRenderer, tLine, panelX + 8, curY, TXT_MAIN);
+                }
                 curY += 11;
             }
 
             curY += 2;
-            if (curY + 11 <= panelY + panelHeight - 6) {
-                String modTag = "[" + detectModSource(selectedRule) + "]  デフォルト: " + RuleHelper.toRuleString(selectedRule.defaultValue());
-                context.drawTextWithShadow(this.textRenderer, this.textRenderer.trimToWidth(modTag, panelWidth - 16), panelX + 8, curY, ACCENT_SKY);
-                curY += 14;
+            if (curY + 11 >= contentTop && curY <= contentBottom) {
+                context.drawTextWithShadow(this.textRenderer, this.textRenderer.trimToWidth(modTag, panelWidth - 20), panelX + 8, curY, themeAccent());
             }
+            curY += 14;
 
-            String desc = getLocalizedDescription(selectedRule);
-            for (OrderedText line : this.textRenderer.wrapLines(Text.literal(desc), panelWidth - 16)) {
-                if (curY + 11 > panelY + panelHeight - 6) break;
-                context.drawTextWithShadow(this.textRenderer, line, panelX + 8, curY, TXT_SUB);
+            for (OrderedText line : descLines) {
+                if (curY + 11 >= contentTop && curY <= contentBottom) {
+                    context.drawTextWithShadow(this.textRenderer, line, panelX + 8, curY, TXT_SUB);
+                }
                 curY += 11;
             }
+
+            context.disableScissor();
+
+            if (this.detailMaxScroll > 0 && contentViewH > 24) {
+                int barX = panelX + panelWidth - 5;
+                int barW = 3;
+                int trackTop = contentTop + 14;
+                int trackH = Math.max(12, contentBottom - trackTop);
+                int thumbH = Math.max(12, (int) Math.round((double) trackH * contentViewH / totalContentH));
+                int thumbY = trackTop + (int) Math.round((double) this.detailScrollOffset / this.detailMaxScroll * (trackH - thumbH));
+                drawNineSlice(context, TEX_GLASS_FILL, barX, trackTop, barW, trackH, 1, 0x28FFFFFF);
+                drawNineSlice(context, TEX_GLASS_FILL, barX, thumbY, barW, thumbH, 1, 0x99DCE4F0);
+            }
+        } else {
+            this.detailMaxScroll = 0;
+            this.detailScrollOffset = 0;
         }
+
+        // 右上のミニボタン（サウンド ♪ / テーマカラー ◆）
+        boolean soundHov = isInside(mouseX, mouseY, soundBtnX, soundBtnY, soundBtnSize, soundBtnSize);
+        drawGlassBox(context, soundBtnX, soundBtnY, soundBtnSize, soundBtnSize, 5,
+                soundHov ? SURFACE_CARD_HOVER : SURFACE_CTRL,
+                soundEnabled ? themeActiveBorder() : BORDER_CARD);
+        context.drawCenteredTextWithShadow(this.textRenderer, "♪", soundBtnX + soundBtnSize / 2, soundBtnY + 3,
+                soundEnabled ? themeAccent() : TXT_DIM);
+
+        boolean themeHov = isInside(mouseX, mouseY, themeBtnX, themeBtnY, themeBtnSize, themeBtnSize);
+        drawGlassBox(context, themeBtnX, themeBtnY, themeBtnSize, themeBtnSize, 5,
+                themeHov ? SURFACE_CARD_HOVER : SURFACE_CTRL,
+                themeHov ? BORDER_HOVER : themeActiveBorder());
+        context.drawCenteredTextWithShadow(this.textRenderer, "◆", themeBtnX + themeBtnSize / 2, themeBtnY + 3, themeAccent());
 
         if (!currentRuleOptions.isEmpty() && selectedRule != null) {
             renderOptionButtons(context, panelX);
@@ -1163,14 +1703,14 @@ public class CarpetGuiScreen extends Screen {
             if (sliderActive && selectedRule != null) renderSleekSlider(context, mouseX, mouseY);
             if (!currentRuleIsBoolean && selectedRule != null) {
                 boolean focused = valueEditField != null && valueEditField.isFocused();
-                drawGlassBox(context, editFieldX, editFieldY, editFieldW, editFieldH, 6, SURFACE_CTRL, focused ? BORDER_ACTIVE : BORDER_CARD);
+                drawGlassBox(context, editFieldX, editFieldY, editFieldW, editFieldH, 6, SURFACE_CTRL, focused ? themeActiveBorder() : BORDER_CARD);
             }
         }
 
         renderPresetControls(context, mouseX, mouseY);
 
         String modeLabel = permanentMode ? "永続的" : "一時";
-        drawBtn(context, modeBtnX, modeBtnY, modeBtnW, modeBtnH, modeLabel, permanentMode ? ACCENT_GOLD : ACCENT_SKY, mouseX, mouseY, false);
+        drawBtn(context, modeBtnX, modeBtnY, modeBtnW, modeBtnH, modeLabel, permanentMode ? ACCENT_GOLD : themeAccent(), mouseX, mouseY, false);
         drawBtn(context, cancelBtnX, cancelBtnY, cancelBtnW, cancelBtnH, "キャンセル", TXT_MAIN, mouseX, mouseY, false);
         drawBtn(context, saveBtnX, saveBtnY, saveBtnW, saveBtnH, "変更を保存", ACCENT_OK, mouseX, mouseY, true);
     }
@@ -1188,9 +1728,9 @@ public class CarpetGuiScreen extends Screen {
                 boolean hasData = !GLOBAL_PRESETS.getOrDefault(s, Collections.emptyMap()).isEmpty();
                 boolean hov = isInside(mouseX, mouseY, sx, presetSlotsY, sw, presetSlotsH);
 
-                int bg = isSel ? SURFACE_CARD_ACTIVE : (hov ? SURFACE_CARD_HOVER : SURFACE_CTRL);
-                int border = isSel ? BORDER_ACTIVE : (hov ? BORDER_HOVER : BORDER_CARD);
-                int txtCol = isSel ? TXT_MAIN : (hasData ? ACCENT_SKY : TXT_DIM);
+                int bg = isSel ? themeActiveBg() : (hov ? SURFACE_CARD_HOVER : SURFACE_CTRL);
+                int border = isSel ? themeActiveBorder() : (hov ? BORDER_HOVER : BORDER_CARD);
+                int txtCol = isSel ? TXT_MAIN : (hasData ? themeAccent() : TXT_DIM);
                 drawGlassBox(context, sx, presetSlotsY, sw, presetSlotsH, 6, bg, border);
                 context.drawCenteredTextWithShadow(this.textRenderer, String.valueOf(s), sx + sw / 2, presetSlotsY + 3, txtCol);
             }
@@ -1199,7 +1739,7 @@ public class CarpetGuiScreen extends Screen {
             int applyX = presetAreaX + actW + gap;
             int applyW = presetAreaX + presetAreaW - applyX;
             drawBtn(context, presetAreaX, presetActionsY, actW, presetActionsH, "保存", ACCENT_GOLD, mouseX, mouseY, false);
-            drawBtn(context, applyX, presetActionsY, applyW, presetActionsH, "適用", ACCENT_SKY, mouseX, mouseY, false);
+            drawBtn(context, applyX, presetActionsY, applyW, presetActionsH, "適用", themeAccent(), mouseX, mouseY, false);
         } else if (System.currentTimeMillis() < presetStatusExpireMs && !presetStatusMsg.isEmpty()) {
             int maxW = Math.max(20, this.cancelBtnX - this.presetAreaX - 4);
             context.drawTextWithShadow(this.textRenderer, this.textRenderer.trimToWidth(presetStatusMsg, maxW), presetAreaX + 2, presetSlotsY + 3, ACCENT_OK);
@@ -1258,11 +1798,11 @@ public class CarpetGuiScreen extends Screen {
                 && mouseY >= sliderY - 4 && mouseY <= sliderY + SLIDER_HEIGHT + 4;
 
         context.fill(sliderX, sliderY, sliderX + sliderWidth, sliderY + SLIDER_HEIGHT, 0x78242933);
-        context.drawBorder(sliderX, sliderY, sliderWidth, SLIDER_HEIGHT, hovered ? ACCENT_SKY : BORDER_CARD);
+        context.drawBorder(sliderX, sliderY, sliderWidth, SLIDER_HEIGHT, hovered ? themeAccent() : BORDER_CARD);
 
         int fillW = (int) Math.round(ratio * sliderWidth);
         if (fillW > 0) {
-            context.fill(sliderX + 1, sliderY + 1, sliderX + Math.min(sliderWidth - 1, fillW), sliderY + SLIDER_HEIGHT - 1, 0xCC5E81AC);
+            context.fill(sliderX + 1, sliderY + 1, sliderX + Math.min(sliderWidth - 1, fillW), sliderY + SLIDER_HEIGHT - 1, themeSlider());
         }
         int markerX = sliderX + (int) Math.round(ratio * Math.max(0, sliderWidth - 3));
         context.fill(markerX, sliderY - 2, markerX + 3, sliderY + SLIDER_HEIGHT + 2, TXT_MAIN);
@@ -1289,6 +1829,7 @@ public class CarpetGuiScreen extends Screen {
                     ? Double.toString(Math.round((currentNum + direction * 0.1) * 100.0) / 100.0)
                     : Long.toString(Math.round(currentNum) + direction);
             setPendingRuleValue(selectedRule, nextStr);
+            playUiSound(direction > 0 ? 1.15f : 0.9f, 0.15f);
         } catch (NumberFormatException ignored) {
         }
     }
@@ -1373,7 +1914,6 @@ public class CarpetGuiScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        // 画面のどこで右クリックしても全削除＆フォーカス解除
         if (button == 1) {
             boolean clickedValueBox = valueEditField != null && valueEditField.visible
                     && isInside(mouseX, mouseY, editFieldX, editFieldY, editFieldW, editFieldH);
@@ -1386,6 +1926,7 @@ public class CarpetGuiScreen extends Screen {
                 updateFilteredRules();
             }
             clearTextFieldFocus();
+            playUiSound(0.8f, 0.18f);
             return true;
         }
 
@@ -1401,6 +1942,19 @@ public class CarpetGuiScreen extends Screen {
         }
 
         if (button == 0) {
+            if (isInside(mouseX, mouseY, soundBtnX, soundBtnY, soundBtnSize, soundBtnSize)) {
+                soundEnabled = !soundEnabled;
+                saveUiSettingsToDisk();
+                if (soundEnabled) playUiSound(1.25f, 0.22f);
+                return true;
+            }
+            if (isInside(mouseX, mouseY, themeBtnX, themeBtnY, themeBtnSize, themeBtnSize)) {
+                themeIndex = (themeIndex + 1) % THEME_ACTIVE_BG.length;
+                saveUiSettingsToDisk();
+                playUiSound(1.1f, 0.22f);
+                return true;
+            }
+
             if (searchField != null && !searchField.getText().isEmpty()
                     && mouseY >= 0 && mouseY <= TOP_BAR_HEIGHT
                     && mouseX >= getSearchClearX() - 2 && mouseX < getSearchIconX() - 1) {
@@ -1408,10 +1962,12 @@ public class CarpetGuiScreen extends Screen {
                 clearTextFieldFocus();
                 this.scrollOffset = 0;
                 updateFilteredRules();
+                playUiSound(0.85f, 0.18f);
                 return true;
             }
             if (isInside(mouseX, mouseY, presetAreaX, presetToggleY, presetAreaW, presetToggleH)) {
                 this.presetMenuOpen = !this.presetMenuOpen;
+                playUiSound(this.presetMenuOpen ? 1.15f : 0.9f, 0.20f);
                 return true;
             }
             if (presetMenuOpen) {
@@ -1422,6 +1978,7 @@ public class CarpetGuiScreen extends Screen {
                     int sw = (s == 3) ? (presetAreaX + presetAreaW - sx) : slotW;
                     if (isInside(mouseX, mouseY, sx, presetSlotsY, sw, presetSlotsH)) {
                         this.selectedPresetSlot = s;
+                        playUiSound(1.05f, 0.18f);
                         return true;
                     }
                 }
@@ -1441,13 +1998,16 @@ public class CarpetGuiScreen extends Screen {
             }
             if (isInside(mouseX, mouseY, modeBtnX, modeBtnY, modeBtnW, modeBtnH)) {
                 this.permanentMode = !this.permanentMode;
+                playUiSound(this.permanentMode ? 1.15f : 0.95f, 0.20f);
                 return true;
             }
             if (isInside(mouseX, mouseY, cancelBtnX, cancelBtnY, cancelBtnW, cancelBtnH)) {
+                playUiSound(0.85f, 0.20f);
                 this.close();
                 return true;
             }
             if (isInside(mouseX, mouseY, saveBtnX, saveBtnY, saveBtnW, saveBtnH)) {
+                playUiSound(1.4f, 0.25f);
                 applyChanges();
                 this.close();
                 return true;
@@ -1458,6 +2018,7 @@ public class CarpetGuiScreen extends Screen {
             this.selectedTab = TAB_FAVORITES;
             this.scrollOffset = 0;
             updateFilteredRules();
+            playUiSound(1.1f, 0.18f);
             return true;
         }
         if (clickedSearchIcon && searchField != null) {
@@ -1470,6 +2031,7 @@ public class CarpetGuiScreen extends Screen {
             for (OptionRect rect : optionRects) {
                 if (isInside(mouseX, mouseY, rect.x, rect.y, rect.w, rect.h)) {
                     setPendingRuleValue(selectedRule, rect.option);
+                    playUiSound(1.15f, 0.20f);
                     return true;
                 }
             }
@@ -1495,6 +2057,7 @@ public class CarpetGuiScreen extends Screen {
                 this.selectedTab = normalTabs.get(clickedIndex);
                 this.scrollOffset = 0;
                 updateFilteredRules();
+                playUiSound(1.05f, 0.18f);
                 return true;
             }
         }
@@ -1534,6 +2097,7 @@ public class CarpetGuiScreen extends Screen {
 
                 if (mouseX >= 4 && mouseX <= 20) {
                     toggleRuleFavorite(rule.name());
+                    playUiSound(isRuleFavorite(rule.name()) ? 1.3f : 0.85f, 0.20f);
                     if (TAB_FAVORITES.equals(selectedTab)) updateFilteredRules();
                     return true;
                 }
@@ -1541,6 +2105,7 @@ public class CarpetGuiScreen extends Screen {
                     String defVal = RuleHelper.toRuleString(rule.defaultValue());
                     if (defVal.equals(RuleHelper.toRuleString(rule.value()))) pendingChanges.remove(rule.name());
                     else pendingChanges.put(rule.name(), defVal);
+                    playUiSound(0.75f, 0.20f);
                     if (this.selectedRule == rule) {
                         configureControlsForRule(rule);
                         syncValueEditField();
@@ -1560,8 +2125,10 @@ public class CarpetGuiScreen extends Screen {
                     if (mouseX >= toggleLeft - 2 && mouseX <= toggleRight + 2
                             && mouseY >= toggleTop - 2 && mouseY <= toggleBottom + 2) {
                         toggleRuleValue(rule);
+                        return true;
                     }
                 }
+                playUiSound(1.0f, 0.14f);
                 return true;
             }
         }
@@ -1603,6 +2170,7 @@ public class CarpetGuiScreen extends Screen {
         if (next != null) {
             if (next.equals(RuleHelper.toRuleString(rule.value()))) pendingChanges.remove(rule.name());
             else pendingChanges.put(rule.name(), next);
+            playUiSound("true".equals(next) ? 1.25f : 0.85f, 0.22f);
             configureControlsForRule(rule);
             syncValueEditField();
         }
@@ -1614,6 +2182,9 @@ public class CarpetGuiScreen extends Screen {
         if (mouseX <= listWidth) {
             int maxScroll = getMaxScrollOffset();
             this.scrollOffset = (int) Math.max(0, Math.min(maxScroll, this.scrollOffset - verticalAmount * 24));
+            return true;
+        } else if (this.detailMaxScroll > 0) {
+            this.detailScrollOffset = (int) Math.max(0, Math.min(this.detailMaxScroll, this.detailScrollOffset - verticalAmount * 16));
             return true;
         }
         return super.mouseScrolled(mouseX, mouseY, horizontalAmount, verticalAmount);

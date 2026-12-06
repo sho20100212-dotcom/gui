@@ -214,10 +214,8 @@ public class CarpetGuiScreen extends Screen {
 
     private enum UiSfx {
         TAP,
-        TOGGLE_ON,
-        TOGGLE_OFF,
+        TOGGLE,
         STAR,
-        SAVE,
         BACK,
         CLOSE
     }
@@ -248,10 +246,8 @@ public class CarpetGuiScreen extends Screen {
             initialized = true;
             try {
                 BANK.put(UiSfx.TAP, synthTap());
-                BANK.put(UiSfx.TOGGLE_ON, synthToggle(true));
-                BANK.put(UiSfx.TOGGLE_OFF, synthToggle(false));
+                BANK.put(UiSfx.TOGGLE, synthToggleOn());
                 BANK.put(UiSfx.STAR, synthStar());
-                BANK.put(UiSfx.SAVE, synthSave());
                 BANK.put(UiSfx.BACK, synthBack());
                 BANK.put(UiSfx.CLOSE, synthClose());
 
@@ -389,11 +385,11 @@ public class CarpetGuiScreen extends Screen {
             return buf;
         }
 
-        // 2段メカニカルスイッチ「カチッ／コトン」
-        private static float[] synthToggle(boolean on) {
+        // 2段メカニカルスイッチ音（ON・OFF共通）
+        private static float[] synthToggleOn() {
             int n = (int) (SAMPLE_RATE * 0.072f);
             float[] buf = new float[n];
-            Random rng = new Random(on ? 202 : 203);
+            Random rng = new Random(202);
             double p1 = 0.0;
             double p2 = 0.0;
             double lp = 0.0;
@@ -405,22 +401,18 @@ public class CarpetGuiScreen extends Screen {
                 hp += (lp - hp) * 0.16;
                 double snapNoise = lp - hp;
 
-                // 1段目: 押し込みラッチ音
                 double f1 = 140.0 + 180.0 * Math.exp(-t * 260.0);
                 p1 += 2.0 * Math.PI * f1 / SAMPLE_RATE;
                 double env1 = Math.min(1.0, t / 0.001) * Math.exp(-t * 240.0);
                 double s = snapNoise * Math.exp(-t * 1050.0) * 0.34 + Math.sin(p1) * env1 * 0.28;
 
-                // 2段目: スイッチ着地音（ONは明るく軽快、OFFは低く落ち着き）
                 double t2 = t - 0.017;
                 if (t2 > 0.0) {
-                    double f2 = on
-                            ? (300.0 + 260.0 * Math.exp(-t2 * 165.0))
-                            : (110.0 + 170.0 * Math.exp(-t2 * 145.0));
+                    double f2 = 300.0 + 260.0 * Math.exp(-t2 * 165.0);
                     p2 += 2.0 * Math.PI * f2 / SAMPLE_RATE;
-                    double env2 = Math.min(1.0, t2 / 0.0012) * Math.exp(-t2 * (on ? 105.0 : 115.0));
-                    double click2 = snapNoise * Math.exp(-t2 * 820.0) * (on ? 0.34 : 0.22);
-                    double tone2 = (Math.sin(p2) * 0.85 + Math.sin(p2 * 2.0) * (on ? 0.15 : 0.06)) * env2 * 0.50;
+                    double env2 = Math.min(1.0, t2 / 0.0012) * Math.exp(-t2 * 105.0);
+                    double click2 = snapNoise * Math.exp(-t2 * 820.0) * 0.34;
+                    double tone2 = (Math.sin(p2) * 0.85 + Math.sin(p2 * 2.0) * 0.15) * env2 * 0.50;
                     s += click2 + tone2;
                 }
                 buf[i] = (float) (s * 0.66);
@@ -457,34 +449,7 @@ public class CarpetGuiScreen extends Screen {
             return buf;
         }
 
-        // ウッドマリンバ系の歯切れ良い3音確定サウンド
-        private static float[] synthSave() {
-            int n = (int) (SAMPLE_RATE * 0.185f);
-            float[] buf = new float[n];
-            double[] freqs = {523.25, 659.25, 783.99}; // C5 -> E5 -> G5
-            double[] starts = {0.0, 0.026, 0.052};
-            double[] phases = new double[3];
-            for (int i = 0; i < n; i++) {
-                double t = i / (double) SAMPLE_RATE;
-                double s = 0.0;
-                for (int k = 0; k < 3; k++) {
-                    double tk = t - starts[k];
-                    if (tk > 0.0) {
-                        double fk = freqs[k] + 14.0 * Math.exp(-tk * 190.0);
-                        phases[k] += 2.0 * Math.PI * fk / SAMPLE_RATE;
-                        double env = Math.min(1.0, tk / 0.0022) * Math.exp(-tk * 30.0);
-                        double wood = Math.sin(phases[k]) * 0.82
-                                + Math.sin(phases[k] * 2.0) * 0.12 * Math.exp(-tk * 85.0)
-                                + Math.sin(phases[k] * 3.98) * 0.06 * Math.exp(-tk * 140.0);
-                        s += wood * env;
-                    }
-                }
-                buf[i] = (float) (s * 0.28);
-            }
-            return buf;
-        }
-
-        // 低めで控えめな「ポトッ」戻り音
+        // 低めで控えめな「ポトッ」音（キャンセル・保存・戻り共通）
         private static float[] synthBack() {
             int n = (int) (SAMPLE_RATE * 0.044f);
             float[] buf = new float[n];
@@ -520,13 +485,11 @@ public class CarpetGuiScreen extends Screen {
                 double t = i / (double) SAMPLE_RATE;
                 double white = rng.nextDouble() * 2.0 - 1.0;
 
-                // 柔らかく抜けるローパス風スウッシュ
                 double alpha = 0.035 + 0.22 * Math.exp(-t * 6.5);
                 lpAir += (white - lpAir) * alpha;
                 hpAir += (lpAir - hpAir) * 0.015;
                 double air = (lpAir - hpAir) * Math.min(1.0, t / 0.035) * Math.exp(-t * 8.2) * 0.32;
 
-                // 崩れ落ちる微細な砂粒・破片のパラパラ感
                 if (i >= nextGrainAt && t > 0.015 && t < 0.26) {
                     grainEnv = 0.22 + rng.nextDouble() * 0.22;
                     nextGrainAt = i + 220 + rng.nextInt(520);
@@ -1561,7 +1524,7 @@ public class CarpetGuiScreen extends Screen {
         }
         GLOBAL_PRESETS.put(slot, snapshot);
         savePresetsToDisk();
-        playSfx(UiSfx.SAVE);
+        playSfx(UiSfx.BACK);
         showPresetStatus("P" + slot + " 保存 (" + snapshot.size() + "件)");
     }
 
@@ -1594,7 +1557,7 @@ public class CarpetGuiScreen extends Screen {
             syncValueEditField();
         }
         if (TAB_MODIFIED.equals(selectedTab)) updateFilteredRules();
-        playSfx(UiSfx.SAVE);
+        playSfx(UiSfx.BACK);
         showPresetStatus("P" + slot + " 適用 (" + applied + "件)");
     }
 
@@ -2789,7 +2752,7 @@ public class CarpetGuiScreen extends Screen {
             }
             if (isInside(mouseX, mouseY, modeBtnX, modeBtnY, modeBtnW, modeBtnH)) {
                 this.permanentMode = !this.permanentMode;
-                playSfx(this.permanentMode ? UiSfx.TOGGLE_ON : UiSfx.TOGGLE_OFF);
+                playSfx(UiSfx.TOGGLE);
                 return true;
             }
             if (isInside(mouseX, mouseY, cancelBtnX, cancelBtnY, cancelBtnW, cancelBtnH)) {
@@ -2798,7 +2761,7 @@ public class CarpetGuiScreen extends Screen {
                 return true;
             }
             if (isInside(mouseX, mouseY, saveBtnX, saveBtnY, saveBtnW, saveBtnH)) {
-                playSfx(UiSfx.SAVE);
+                playSfx(UiSfx.BACK);
                 applyChanges();
                 this.close();
                 return true;
@@ -2956,7 +2919,7 @@ public class CarpetGuiScreen extends Screen {
         if (next != null) {
             if (next.equals(RuleHelper.toRuleString(rule.value()))) pendingChanges.remove(rule.name());
             else pendingChanges.put(rule.name(), next);
-            playSfx("true".equals(next) ? UiSfx.TOGGLE_ON : UiSfx.TOGGLE_OFF);
+            playSfx(UiSfx.TOGGLE);
             configureControlsForRule(rule);
             syncValueEditField();
         }

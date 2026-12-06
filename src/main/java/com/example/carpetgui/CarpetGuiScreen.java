@@ -19,6 +19,7 @@ import net.minecraft.client.render.RenderLayer;
 import net.minecraft.client.resource.language.I18n;
 import net.minecraft.client.texture.NativeImage;
 import net.minecraft.client.texture.NativeImageBackedTexture;
+import net.minecraft.sound.SoundCategory;
 import net.minecraft.text.OrderedText;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
@@ -27,6 +28,10 @@ import org.lwjgl.BufferUtils;
 import org.lwjgl.glfw.GLFW;
 import org.lwjgl.opengl.GL11;
 
+import javax.sound.sampled.AudioFormat;
+import javax.sound.sampled.AudioSystem;
+import javax.sound.sampled.DataLine;
+import javax.sound.sampled.SourceDataLine;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -36,6 +41,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.jar.JarEntry;
 import java.util.jar.JarInputStream;
 import java.util.regex.Matcher;
@@ -205,6 +211,286 @@ public class CarpetGuiScreen extends Screen {
     private final List<DissolveShard> dissolveShards = new ArrayList<>();
     private final Random shardRng = new Random();
     private int dissolveRngState = 1337;
+
+    private enum UiSfx {
+        TAP,
+        TOGGLE_ON,
+        TOGGLE_OFF,
+        STAR,
+        SAVE,
+        BACK,
+        CLOSE
+    }
+
+    // 外部ファイル不要のカスタムガラスUIサウンド合成エンジン
+    private static final class GlassSoundEngine {
+        private static final float SAMPLE_RATE = 44100.0f;
+        private static final int CHUNK_SAMPLES = 512;
+        private static final EnumMap<UiSfx, float[]> BANK = new EnumMap<>(UiSfx.class);
+        private static final ConcurrentLinkedQueue<ActiveVoice> INCOMING = new ConcurrentLinkedQueue<>();
+        private static final Object WAKE_LOCK = new Object();
+        private static volatile boolean initialized = false;
+        private static volatile boolean audioFailed = false;
+
+        private static final class ActiveVoice {
+            final float[] data;
+            final float gain;
+            int pos = 0;
+
+            ActiveVoice(float[] data, float gain) {
+                this.data = data;
+                this.gain = gain;
+            }
+        }
+
+        private static synchronized void initIfNeeded() {
+            if (initialized) return;
+            initialized = true;
+            try {
+                BANK.put(UiSfx.TAP, synthTap());
+                BANK.put(UiSfx.TOGGLE_ON, synthToggle(true));
+                BANK.put(UiSfx.TOGGLE_OFF, synthToggle(false));
+                BANK.put(UiSfx.STAR, synthStar());
+                BANK.put(UiSfx.SAVE, synthSave());
+                BANK.put(UiSfx.BACK, synthBack());
+                BANK.put(UiSfx.CLOSE, synthClose());
+
+                Thread worker = new Thread(GlassSoundEngine::mixerLoop, "CarpetGui-GlassAudio");
+                worker.setDaemon(true);
+                worker.start();
+            } catch (Throwable ignored) {
+                audioFailed = true;
+            }
+        }
+
+        static void play(UiSfx sfx, float masterVolume) {
+            if (audioFailed || masterVolume <= 0.005f) return;
+            initIfNeeded();
+            float[] data = BANK.get(sfx);
+            if (data == null) return;
+            INCOMING.add(new ActiveVoice(data, Math.min(1.0f, masterVolume)));
+            synchronized (WAKE_LOCK) {
+                WAKE_LOCK.notify();
+            }
+        }
+
+        private static void mixerLoop() {
+            AudioFormat fmt = new AudioFormat(SAMPLE_RATE, 16, 1, true, false);
+            DataLine.Info info = new DataLine.Info(SourceDataLine.class, fmt);
+            List<ActiveVoice> active = new ArrayList<>();
+            float[] mixBuf = new float[CHUNK_SAMPLES];
+            byte[] pcmBuf = new byte[CHUNK_SAMPLES * 2];
+            SourceDataLine line = null;
+            int idleChunks = 0;
+
+            while (true) {
+                ActiveVoice v;
+                while ((v = INCOMING.poll()) != null) {
+                    if (active.size() < 12) active.add(v);
+                }
+
+                if (active.isEmpty()) {
+                    idleChunks++;
+                    if (line != null && idleChunks > 120) {
+                        try {
+                            line.drain();
+                            line.stop();
+                            line.close();
+                        } catch (Throwable ignored) {
+                        }
+                        line = null;
+                    }
+                    if (line == null) {
+                        synchronized (WAKE_LOCK) {
+                            if (INCOMING.isEmpty()) {
+                                try {
+                                    WAKE_LOCK.wait();
+                                } catch (InterruptedException ignored) {
+                                }
+                            }
+                        }
+                        idleChunks = 0;
+                        continue;
+                    }
+                } else {
+                    idleChunks = 0;
+                }
+
+                if (line == null) {
+                    try {
+                        line = (SourceDataLine) AudioSystem.getLine(info);
+                        line.open(fmt, CHUNK_SAMPLES * 4);
+                        line.start();
+                    } catch (Throwable ignored) {
+                        audioFailed = true;
+                        active.clear();
+                        return;
+                    }
+                }
+
+                Arrays.fill(mixBuf, 0.0f);
+                Iterator<ActiveVoice> it = active.iterator();
+                while (it.hasNext()) {
+                    ActiveVoice voice = it.next();
+                    int rem = voice.data.length - voice.pos;
+                    int count = Math.min(CHUNK_SAMPLES, rem);
+                    for (int i = 0; i < count; i++) {
+                        mixBuf[i] += voice.data[voice.pos + i] * voice.gain;
+                    }
+                    voice.pos += count;
+                    if (voice.pos >= voice.data.length) {
+                        it.remove();
+                    }
+                }
+
+                for (int i = 0; i < CHUNK_SAMPLES; i++) {
+                    double s = Math.tanh(mixBuf[i]);
+                    int val = (int) Math.round(s * 32767.0);
+                    if (val > 32767) val = 32767;
+                    else if (val < -32768) val = -32768;
+                    pcmBuf[i * 2] = (byte) (val & 0xFF);
+                    pcmBuf[i * 2 + 1] = (byte) ((val >>> 8) & 0xFF);
+                }
+
+                try {
+                    line.write(pcmBuf, 0, pcmBuf.length);
+                } catch (Throwable ignored) {
+                    try {
+                        line.close();
+                    } catch (Throwable ignored2) {
+                    }
+                    line = null;
+                }
+            }
+        }
+
+        private static float[] synthTap() {
+            int n = (int) (SAMPLE_RATE * 0.042f);
+            float[] buf = new float[n];
+            double phase = 0.0;
+            for (int i = 0; i < n; i++) {
+                double t = i / (double) SAMPLE_RATE;
+                double freq = 760.0 * Math.exp(-t * 14.0) + 220.0;
+                phase += 2.0 * Math.PI * freq / SAMPLE_RATE;
+                double env = Math.min(1.0, t / 0.002) * Math.exp(-t * 82.0);
+                double body = Math.sin(phase) * 0.78 + Math.sin(phase * 2.12) * 0.22;
+                buf[i] = (float) (body * env * 0.30);
+            }
+            return buf;
+        }
+
+        private static float[] synthToggle(boolean on) {
+            int n = (int) (SAMPLE_RATE * 0.085f);
+            float[] buf = new float[n];
+            double f1 = on ? 540.0 : 660.0;
+            double f2 = on ? 880.0 : 420.0;
+            double p1 = 0.0;
+            double p2 = 0.0;
+            for (int i = 0; i < n; i++) {
+                double t = i / (double) SAMPLE_RATE;
+                p1 += 2.0 * Math.PI * f1 / SAMPLE_RATE;
+                double env1 = Math.min(1.0, t / 0.002) * Math.exp(-t * 62.0);
+                double s = (Math.sin(p1) * 0.8 + Math.sin(p1 * 2.0) * 0.2) * env1;
+
+                double t2 = t - 0.024;
+                if (t2 > 0.0) {
+                    p2 += 2.0 * Math.PI * f2 / SAMPLE_RATE;
+                    double env2 = Math.min(1.0, t2 / 0.0025) * Math.exp(-t2 * 48.0);
+                    s += (Math.sin(p2) * 0.82 + Math.sin(p2 * 2.0) * 0.18) * env2;
+                }
+                buf[i] = (float) (s * 0.26);
+            }
+            return buf;
+        }
+
+        private static float[] synthStar() {
+            int n = (int) (SAMPLE_RATE * 0.16f);
+            float[] buf = new float[n];
+            double p1 = 0.0;
+            double p2 = 0.0;
+            double p3 = 0.0;
+            for (int i = 0; i < n; i++) {
+                double t = i / (double) SAMPLE_RATE;
+                p1 += 2.0 * Math.PI * 1174.66 / SAMPLE_RATE; // D6
+                p2 += 2.0 * Math.PI * 1760.00 / SAMPLE_RATE; // A6
+                p3 += 2.0 * Math.PI * 2349.32 / SAMPLE_RATE; // D7
+                double env1 = Math.min(1.0, t / 0.002) * Math.exp(-t * 24.0);
+                double env2 = Math.min(1.0, t / 0.003) * Math.exp(-t * 32.0);
+                double s = Math.sin(p1) * env1 * 0.55 + Math.sin(p2) * env2 * 0.32 + Math.sin(p3) * env2 * 0.13;
+                buf[i] = (float) (s * 0.25);
+            }
+            return buf;
+        }
+
+        private static float[] synthSave() {
+            int n = (int) (SAMPLE_RATE * 0.21f);
+            float[] buf = new float[n];
+            double[] freqs = {587.33, 880.00, 1174.66}; // D5 -> A5 -> D6
+            double[] starts = {0.0, 0.036, 0.072};
+            double[] phases = new double[3];
+            for (int i = 0; i < n; i++) {
+                double t = i / (double) SAMPLE_RATE;
+                double s = 0.0;
+                for (int k = 0; k < 3; k++) {
+                    double tk = t - starts[k];
+                    if (tk > 0.0) {
+                        phases[k] += 2.0 * Math.PI * freqs[k] / SAMPLE_RATE;
+                        double env = Math.min(1.0, tk / 0.003) * Math.exp(-tk * 24.0);
+                        s += (Math.sin(phases[k]) * 0.8 + Math.sin(phases[k] * 2.0) * 0.2) * env;
+                    }
+                }
+                buf[i] = (float) (s * 0.22);
+            }
+            return buf;
+        }
+
+        private static float[] synthBack() {
+            int n = (int) (SAMPLE_RATE * 0.06f);
+            float[] buf = new float[n];
+            double phase = 0.0;
+            for (int i = 0; i < n; i++) {
+                double t = i / (double) SAMPLE_RATE;
+                double freq = 420.0 * Math.exp(-t * 15.0) + 180.0;
+                phase += 2.0 * Math.PI * freq / SAMPLE_RATE;
+                double env = Math.min(1.0, t / 0.003) * Math.exp(-t * 58.0);
+                buf[i] = (float) (Math.sin(phase) * env * 0.26);
+            }
+            return buf;
+        }
+
+        private static float[] synthClose() {
+            int n = (int) (SAMPLE_RATE * 0.34f);
+            float[] buf = new float[n];
+            Random rng = new Random(2026);
+            double lp = 0.0;
+            double hp = 0.0;
+            double pShimmer = 0.0;
+            for (int i = 0; i < n; i++) {
+                double t = i / (double) SAMPLE_RATE;
+                double white = rng.nextDouble() * 2.0 - 1.0;
+                lp += (white - lp) * 0.22;
+                hp += (lp - hp) * 0.05;
+                double band = lp - hp;
+
+                double envNoise = Math.min(1.0, t / 0.03) * Math.exp(-t * 8.5);
+                double f = 1450.0 * Math.exp(-t * 2.2) + 320.0;
+                pShimmer += 2.0 * Math.PI * f / SAMPLE_RATE;
+                double envTone = Math.min(1.0, t / 0.015) * Math.exp(-t * 11.0);
+
+                double s = band * envNoise * 0.24 + Math.sin(pShimmer) * envTone * 0.09;
+                buf[i] = (float) s;
+            }
+            return buf;
+        }
+    }
+
+    private void playSfx(UiSfx sfx) {
+        float vol = 0.8f;
+        if (this.client != null && this.client.options != null) {
+            vol = this.client.options.getSoundVolume(SoundCategory.MASTER);
+        }
+        GlassSoundEngine.play(sfx, vol);
+    }
 
     private static class OptionRect {
         final String option;
@@ -703,6 +989,7 @@ public class CarpetGuiScreen extends Screen {
             super.close();
             return;
         }
+        playSfx(UiSfx.CLOSE);
         clearTextFieldFocus();
         this.draggingScrollbar = false;
         this.draggingSlider = false;
@@ -826,7 +1113,6 @@ public class CarpetGuiScreen extends Screen {
             GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT, 1);
             GL11.glReadPixels(0, 0, fbW, fbH, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, buf);
 
-            // フレームバッファ等倍（最大2560pxまで縮小なしで文字鮮明度を完全保持）
             if (fbW <= DISSOLVE_MAX_DIM && fbH <= DISSOLVE_MAX_DIM) {
                 this.dissolveW = fbW;
                 this.dissolveH = fbH;
@@ -849,7 +1135,6 @@ public class CarpetGuiScreen extends Screen {
                 fillRoundedMask(this.dissolveMask, w, h, rect);
             }
 
-            // ノイズ場は中解像度グリッドで事前生成して高速化
             int seed1 = this.shardRng.nextInt(100000);
             int seed2 = seed1 + 7919;
             int seed3 = seed2 + 15485;
@@ -943,7 +1228,6 @@ public class CarpetGuiScreen extends Screen {
             }
 
             NativeImageBackedTexture tex = new NativeImageBackedTexture(img);
-            // 等倍時は線形補間をオフにして文字のボヤケを完全に防ぐ
             tex.setFilter(!exactSize, false);
             this.client.getTextureManager().registerTexture(TEX_DISSOLVE, tex);
             this.dissolveImage = img;
@@ -1085,7 +1369,6 @@ public class CarpetGuiScreen extends Screen {
                 this.dissolveW, this.dissolveH,
                 this.dissolveW, this.dissolveH, 0xFFFFFFFF);
 
-        // 崩れ落ちる破片パーティクルの更新・描画
         Iterator<DissolveShard> it = this.dissolveShards.iterator();
         while (it.hasNext()) {
             DissolveShard s = it.next();
@@ -1221,6 +1504,7 @@ public class CarpetGuiScreen extends Screen {
         }
         GLOBAL_PRESETS.put(slot, snapshot);
         savePresetsToDisk();
+        playSfx(UiSfx.SAVE);
         showPresetStatus("P" + slot + " 保存 (" + snapshot.size() + "件)");
     }
 
@@ -1228,6 +1512,7 @@ public class CarpetGuiScreen extends Screen {
         ensurePresetsLoaded();
         Map<String, String> saved = GLOBAL_PRESETS.getOrDefault(slot, Collections.emptyMap());
         if (saved.isEmpty()) {
+            playSfx(UiSfx.BACK);
             showPresetStatus("P" + slot + " は空です");
             return;
         }
@@ -1252,6 +1537,7 @@ public class CarpetGuiScreen extends Screen {
             syncValueEditField();
         }
         if (TAB_MODIFIED.equals(selectedTab)) updateFilteredRules();
+        playSfx(UiSfx.SAVE);
         showPresetStatus("P" + slot + " 適用 (" + applied + "件)");
     }
 
@@ -1279,6 +1565,7 @@ public class CarpetGuiScreen extends Screen {
         super.init();
         ensureChatFilterRegistered();
         ensureUiTextures();
+        GlassSoundEngine.initIfNeeded();
         lastTimeNs = System.nanoTime();
         ensureFavoritesLoaded();
         ensurePresetsLoaded();
@@ -2276,6 +2563,7 @@ public class CarpetGuiScreen extends Screen {
                     ? Double.toString(Math.round((currentNum + direction * 0.1) * 100.0) / 100.0)
                     : Long.toString(Math.round(currentNum) + direction);
             setPendingRuleValue(selectedRule, nextStr);
+            playSfx(UiSfx.TAP);
         } catch (NumberFormatException ignored) {
         }
     }
@@ -2341,6 +2629,7 @@ public class CarpetGuiScreen extends Screen {
 
         if (typingInField && (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER)) {
             clearTextFieldFocus();
+            playSfx(UiSfx.TAP);
             return true;
         }
         if (!typingInField && isOpenKey(keyCode, scanCode)) {
@@ -2370,17 +2659,21 @@ public class CarpetGuiScreen extends Screen {
         if (this.closing) return true;
 
         if (button == 1) {
+            boolean cleared = false;
             boolean clickedValueBox = valueEditField != null && valueEditField.visible
                     && isInside(mouseX, mouseY, editFieldX, editFieldY, editFieldW, editFieldH);
             if (valueEditField != null && (valueEditField.isFocused() || clickedValueBox)) {
                 valueEditField.setText("");
+                cleared = true;
             }
             if (searchField != null && !searchField.getText().isEmpty()) {
                 searchField.setText("");
                 this.scrollOffset = 0;
                 updateFilteredRules();
+                cleared = true;
             }
             clearTextFieldFocus();
+            if (cleared) playSfx(UiSfx.BACK);
             return true;
         }
 
@@ -2403,10 +2696,12 @@ public class CarpetGuiScreen extends Screen {
                 clearTextFieldFocus();
                 this.scrollOffset = 0;
                 updateFilteredRules();
+                playSfx(UiSfx.BACK);
                 return true;
             }
             if (isInside(mouseX, mouseY, presetAreaX, presetToggleY, presetAreaW, presetToggleH)) {
                 this.presetMenuOpen = !this.presetMenuOpen;
+                playSfx(this.presetMenuOpen ? UiSfx.TAP : UiSfx.BACK);
                 return true;
             }
             if (presetMenuOpen) {
@@ -2417,6 +2712,7 @@ public class CarpetGuiScreen extends Screen {
                     int sw = (s == 3) ? (presetAreaX + presetAreaW - sx) : slotW;
                     if (isInside(mouseX, mouseY, sx, presetSlotsY, sw, presetSlotsH)) {
                         this.selectedPresetSlot = s;
+                        playSfx(UiSfx.TAP);
                         return true;
                     }
                 }
@@ -2436,13 +2732,16 @@ public class CarpetGuiScreen extends Screen {
             }
             if (isInside(mouseX, mouseY, modeBtnX, modeBtnY, modeBtnW, modeBtnH)) {
                 this.permanentMode = !this.permanentMode;
+                playSfx(this.permanentMode ? UiSfx.TOGGLE_ON : UiSfx.TOGGLE_OFF);
                 return true;
             }
             if (isInside(mouseX, mouseY, cancelBtnX, cancelBtnY, cancelBtnW, cancelBtnH)) {
+                playSfx(UiSfx.BACK);
                 this.close();
                 return true;
             }
             if (isInside(mouseX, mouseY, saveBtnX, saveBtnY, saveBtnW, saveBtnH)) {
+                playSfx(UiSfx.SAVE);
                 applyChanges();
                 this.close();
                 return true;
@@ -2453,12 +2752,14 @@ public class CarpetGuiScreen extends Screen {
             if (valueEditField != null) valueEditField.setFocused(false);
             this.setFocused(searchField);
             searchField.setFocused(true);
+            playSfx(UiSfx.TAP);
             return true;
         }
         if (!currentRuleOptions.isEmpty() && selectedRule != null && button == 0) {
             for (OptionRect rect : optionRects) {
                 if (isInside(mouseX, mouseY, rect.x, rect.y, rect.w, rect.h)) {
                     setPendingRuleValue(selectedRule, rect.option);
+                    playSfx(UiSfx.TAP);
                     return true;
                 }
             }
@@ -2468,15 +2769,19 @@ public class CarpetGuiScreen extends Screen {
                 && mouseY >= sliderY - 4 && mouseY <= sliderY + SLIDER_HEIGHT + 4) {
             this.draggingSlider = true;
             updateValueFromMouseSlider(mouseX);
+            playSfx(UiSfx.TAP);
             return true;
         }
 
         if (mouseY >= 0 && mouseY <= TOP_BAR_HEIGHT) {
             for (TabRect tr : tabRects) {
                 if (mouseX >= tr.x && mouseX < tr.x + tr.w) {
-                    this.selectedTab = tr.name;
-                    this.scrollOffset = 0;
-                    updateFilteredRules();
+                    if (!tr.name.equals(this.selectedTab)) {
+                        this.selectedTab = tr.name;
+                        this.scrollOffset = 0;
+                        updateFilteredRules();
+                        playSfx(UiSfx.TAP);
+                    }
                     return true;
                 }
             }
@@ -2516,6 +2821,7 @@ public class CarpetGuiScreen extends Screen {
 
                 if (mouseX >= 4 && mouseX <= 20) {
                     toggleRuleFavorite(rule.name());
+                    playSfx(isRuleFavorite(rule.name()) ? UiSfx.STAR : UiSfx.BACK);
                     if (TAB_FAVORITES.equals(selectedTab)) updateFilteredRules();
                     return true;
                 }
@@ -2523,6 +2829,7 @@ public class CarpetGuiScreen extends Screen {
                     String defVal = RuleHelper.toRuleString(rule.defaultValue());
                     if (defVal.equals(RuleHelper.toRuleString(rule.value()))) pendingChanges.remove(rule.name());
                     else pendingChanges.put(rule.name(), defVal);
+                    playSfx(UiSfx.BACK);
                     if (this.selectedRule == rule) {
                         configureControlsForRule(rule);
                         syncValueEditField();
@@ -2531,6 +2838,7 @@ public class CarpetGuiScreen extends Screen {
                     return true;
                 }
 
+                boolean toggled = false;
                 selectRule(rule);
 
                 String currentVal = pendingChanges.getOrDefault(rule.name(), RuleHelper.toRuleString(rule.value()));
@@ -2542,8 +2850,11 @@ public class CarpetGuiScreen extends Screen {
                     if (mouseX >= toggleLeft - 2 && mouseX <= toggleRight + 2
                             && mouseY >= toggleTop - 2 && mouseY <= toggleBottom + 2) {
                         toggleRuleValue(rule);
-                        return true;
+                        toggled = true;
                     }
+                }
+                if (!toggled) {
+                    playSfx(UiSfx.TAP);
                 }
                 return true;
             }
@@ -2588,6 +2899,7 @@ public class CarpetGuiScreen extends Screen {
         if (next != null) {
             if (next.equals(RuleHelper.toRuleString(rule.value()))) pendingChanges.remove(rule.name());
             else pendingChanges.put(rule.name(), next);
+            playSfx("true".equals(next) ? UiSfx.TOGGLE_ON : UiSfx.TOGGLE_OFF);
             configureControlsForRule(rule);
             syncValueEditField();
         }

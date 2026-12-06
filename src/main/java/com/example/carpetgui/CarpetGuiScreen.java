@@ -243,15 +243,15 @@ public class CarpetGuiScreen extends Screen {
         CLOSE
     }
 
-    // 高精細・細身アンチエイリアスフォントエンジン（複数ページ・厳密バウンディング・透過白アトラス）
+    // 高精細・細身アンチエイリアスフォントエンジン（影なしフラット描画・ノイズ除去）
     private static final class SmoothFont {
         private static final int ATLAS_SIZE = 2048;
-        private static final int FONT_PX = 28;
-        private static final float RENDER_SCALE = 3.70f;
+        private static final int FONT_PX = 36;
+        private static final float RENDER_SCALE = 4.75f;
         private static final int PAD = 2;
-        private static final int SCRATCH_SIZE = 96;
-        private static final int ORIGIN_X = 28;
-        private static final int ORIGIN_Y = 62;
+        private static final int SCRATCH_SIZE = 112;
+        private static final int ORIGIN_X = 32;
+        private static final int ORIGIN_Y = 74;
 
         private static final class AtlasPage {
             final Identifier id;
@@ -265,7 +265,6 @@ public class CarpetGuiScreen extends Screen {
             AtlasPage(int index, MinecraftClient mc) {
                 this.id = Identifier.of("carpetgui", "dynamic/smooth_font_atlas_" + index);
                 this.image = new NativeImage(ATLAS_SIZE, ATLAS_SIZE, true);
-                // 透明白（0x00FFFFFF）で初期化し、バイリニア補間による黒いフチ（ハロ）を完全防止
                 for (int y = 0; y < ATLAS_SIZE; y++) {
                     for (int x = 0; x < ATLAS_SIZE; x++) {
                         this.image.setColorArgb(x, y, 0x00FFFFFF);
@@ -320,9 +319,9 @@ public class CarpetGuiScreen extends Screen {
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
                 g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
                 g2.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
+                g2.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
                 g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
 
-                // 標準ベースライン位置を実測から算出（全文字を共通ベースラインに揃える）
                 Font refFont = REGULAR_CHAIN.get(0);
                 FontRenderContext frc = g2.getFontRenderContext();
                 Rectangle bLat = refFont.createGlyphVector(frc, "A").getPixelBounds(frc, 0.0f, 0.0f);
@@ -362,7 +361,6 @@ public class CarpetGuiScreen extends Screen {
             } catch (Throwable ignored) {
             }
 
-            // 細身で見やすいフォントを優先選択
             String[] regularCandidates = {
                     "Yu Gothic UI Semilight",
                     "Yu Gothic UI",
@@ -475,13 +473,12 @@ public class CarpetGuiScreen extends Screen {
             int pageIdx = PAGES.size() - 1;
             int u = page.cursorX;
             int v = page.cursorY;
-            // 本文は細身ガンマ(1.18)、タイトルは少しクッキリ(1.02)
-            double gamma = title ? 1.02 : 1.18;
+            double gamma = title ? 1.04 : 1.18;
 
             for (int py = 0; py < cellH; py++) {
                 for (int px = 0; px < cellW; px++) {
                     int a = (scratch.getRGB(sx0 + px, sy0 + py) >>> 24) & 0xFF;
-                    int slimA = (a > 0) ? (int) Math.round(255.0 * Math.pow(a / 255.0, gamma)) : 0;
+                    int slimA = (a >= 8) ? (int) Math.round(255.0 * Math.pow(a / 255.0, gamma)) : 0;
                     page.image.setColorArgb(u + px, v + py, (slimA << 24) | 0x00FFFFFF);
                 }
             }
@@ -525,7 +522,7 @@ public class CarpetGuiScreen extends Screen {
             return w / RENDER_SCALE;
         }
 
-        static void draw(DrawContext context, String text, float x, float y, int color, boolean shadow, boolean title) {
+        static void draw(DrawContext context, String text, float x, float y, int color, boolean title) {
             if (text == null || text.isEmpty() || !ensureReady()) return;
             ensureChars(text, title);
             uploadAllDirty();
@@ -538,24 +535,6 @@ public class CarpetGuiScreen extends Screen {
             context.getMatrices().push();
             context.getMatrices().translate(x, y + baselineOffsetGui, 0.0f);
             context.getMatrices().scale(invScale, invScale, 1.0f);
-
-            if (shadow) {
-                int shA = Math.max(0, Math.min(255, Math.round(alpha * 0.28f)));
-                int shColor = (shA << 24);
-                float penX = 0.0f;
-                for (int i = 0; i < text.length(); i++) {
-                    char c = text.charAt(i);
-                    if (c == '\r' || c == '\n') continue;
-                    Glyph g = getOrBake(c, title);
-                    if (g.w > 0 && g.h > 0) {
-                        AtlasPage page = PAGES.get(g.pageIndex);
-                        context.drawTexture(RenderLayer::getGuiTextured, page.id,
-                                Math.round(penX) + g.xOffset + 2, g.yOffset + 2,
-                                g.u, g.v, g.w, g.h, g.w, g.h, ATLAS_SIZE, ATLAS_SIZE, shColor);
-                    }
-                    penX += g.advance;
-                }
-            }
 
             float penX = 0.0f;
             for (int i = 0; i < text.length(); i++) {
@@ -862,7 +841,7 @@ public class CarpetGuiScreen extends Screen {
         GlassSoundEngine.play(sfx, vol);
     }
 
-    // --- テキスト描画ヘルパー（細身滑らかフォント＋自動フォールバック） ---
+    // --- テキスト描画ヘルパー（影なし細身滑らかフォント＋自動フォールバック） ---
 
     private static String stripFormattingCodes(String text) {
         if (text == null || text.indexOf('§') < 0) return text;
@@ -884,9 +863,9 @@ public class CarpetGuiScreen extends Screen {
     private void drawSmoothText(DrawContext context, String text, float x, float y, int color, boolean title) {
         if (text == null || text.isEmpty()) return;
         if (SmoothFont.ensureReady()) {
-            SmoothFont.draw(context, text, x, y, color, true, title);
+            SmoothFont.draw(context, text, x, y, color, title);
         } else {
-            context.drawTextWithShadow(this.textRenderer, text, Math.round(x), Math.round(y), color);
+            context.drawText(this.textRenderer, text, Math.round(x), Math.round(y), color, false);
         }
     }
 
@@ -898,9 +877,10 @@ public class CarpetGuiScreen extends Screen {
         if (text == null || text.isEmpty()) return;
         if (SmoothFont.ensureReady()) {
             float w = SmoothFont.getWidth(text, title);
-            SmoothFont.draw(context, text, centerX - w * 0.5f, y, color, true, title);
+            SmoothFont.draw(context, text, centerX - w * 0.5f, y, color, title);
         } else {
-            context.drawCenteredTextWithShadow(this.textRenderer, text, Math.round(centerX), Math.round(y), color);
+            int w = this.textRenderer.getWidth(text);
+            context.drawText(this.textRenderer, text, Math.round(centerX - w * 0.5f), Math.round(y), color, false);
         }
     }
 
@@ -1008,7 +988,7 @@ public class CarpetGuiScreen extends Screen {
 
                 ctx.enableScissor(fx - 1, fy - 2, fx + fw + 1, fy + fh + 2);
                 if (!txt.isEmpty()) {
-                    SmoothFont.draw(ctx, txt, fx - scrollX, textY, TXT_MAIN, true, false);
+                    SmoothFont.draw(ctx, txt, fx - scrollX, textY, TXT_MAIN, false);
                 }
                 if (this.isFocused() && ((System.currentTimeMillis() / 500L) % 2L == 0L)) {
                     int cx = Math.round(fx + curX - scrollX);

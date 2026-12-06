@@ -20,9 +20,7 @@ import net.minecraft.client.resource.language.I18n;
 import net.minecraft.client.texture.NativeImage;
 import net.minecraft.client.texture.NativeImageBackedTexture;
 import net.minecraft.sound.SoundCategory;
-import net.minecraft.text.OrderedText;
 import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
 import net.minecraft.util.Identifier;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.glfw.GLFW;
@@ -32,6 +30,14 @@ import javax.sound.sampled.AudioFormat;
 import javax.sound.sampled.AudioSystem;
 import javax.sound.sampled.DataLine;
 import javax.sound.sampled.SourceDataLine;
+import java.awt.AlphaComposite;
+import java.awt.Color;
+import java.awt.Font;
+import java.awt.FontMetrics;
+import java.awt.Graphics2D;
+import java.awt.GraphicsEnvironment;
+import java.awt.RenderingHints;
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -72,6 +78,10 @@ public class CarpetGuiScreen extends Screen {
     private static final int RESET_DRAW_SIZE = 10;
     private static final int RESET_TEX_SIZE = 64;
 
+    private static final int SEARCH_ICON_SIZE = 10;
+    private static final int CLEAR_ICON_SIZE = 8;
+    private static final int ICON_TEX_SIZE = 64;
+
     private static final int ROUND_TEX_SIZE = 128;
     private static final int ROUND_TEX_CORNER = 48;
 
@@ -83,6 +93,9 @@ public class CarpetGuiScreen extends Screen {
     private static final Identifier TEX_STAR_OFF = Identifier.of("carpetgui", "dynamic/star_off");
     private static final Identifier TEX_STAR_ON = Identifier.of("carpetgui", "dynamic/star_on");
     private static final Identifier TEX_RESET = Identifier.of("carpetgui", "dynamic/reset_icon");
+    private static final Identifier TEX_SEARCH = Identifier.of("carpetgui", "dynamic/search_icon");
+    private static final Identifier TEX_CLEAR = Identifier.of("carpetgui", "dynamic/clear_icon");
+    private static final Identifier TEX_FONT_ATLAS = Identifier.of("carpetgui", "dynamic/smooth_font_atlas");
     private static final Identifier TEX_DISSOLVE = Identifier.of("carpetgui", "dynamic/dissolve_frame");
     private static boolean uiTexturesReady = false;
 
@@ -110,6 +123,7 @@ public class CarpetGuiScreen extends Screen {
     private static final int ACCENT_SKY = 0xFF9FD0FF;
     private static final int ACCENT_GOLD = 0xFFFFD966;
     private static final int ACCENT_OK = 0xFF6EE7A0;
+    private static final int ACCENT_OFF = 0xFFFF7B7B;
     private static final int SLIDER_FILL = 0xCC5E81AC;
 
     // クローズ崩壊演出パラメータ
@@ -222,6 +236,261 @@ public class CarpetGuiScreen extends Screen {
         STAR,
         BACK,
         CLOSE
+    }
+
+    // 高精細アンチエイリアス・フォントアトラス描画エンジン
+    private static final class SmoothFont {
+        private static final int ATLAS_SIZE = 2048;
+        private static final int FONT_PX = 30;
+        private static final float RENDER_SCALE = 3.55f;
+        private static final int PAD = 2;
+        private static final int SCRATCH_SIZE = 72;
+
+        private static final class Glyph {
+            final int u, v, w, h;
+            final float advance;
+            final float yOffsetGui;
+
+            Glyph(int u, int v, int w, int h, float advance, float yOffsetGui) {
+                this.u = u;
+                this.v = v;
+                this.w = w;
+                this.h = h;
+                this.advance = advance;
+                this.yOffsetGui = yOffsetGui;
+            }
+        }
+
+        private static boolean initTried = false;
+        private static boolean available = false;
+        private static Font regularFont;
+        private static Font boldFont;
+        private static Font fallbackRegular;
+        private static Font fallbackBold;
+        private static BufferedImage scratch;
+        private static Graphics2D g2;
+        private static NativeImage atlasImage;
+        private static NativeImageBackedTexture atlasTex;
+        private static final Map<Integer, Glyph> GLYPHS = new HashMap<>();
+        private static int cursorX = 1;
+        private static int cursorY = 1;
+        private static int rowHeight = 0;
+        private static boolean dirty = false;
+
+        static synchronized boolean ensureReady() {
+            if (initTried) return available;
+            initTried = true;
+            try {
+                MinecraftClient mc = MinecraftClient.getInstance();
+                if (mc == null || mc.getTextureManager() == null) return false;
+
+                String family = pickBestFontFamily();
+                regularFont = new Font(family, Font.PLAIN, FONT_PX);
+                boldFont = new Font(family, Font.BOLD, FONT_PX);
+                fallbackRegular = new Font(Font.DIALOG, Font.PLAIN, FONT_PX);
+                fallbackBold = new Font(Font.DIALOG, Font.BOLD, FONT_PX);
+
+                scratch = new BufferedImage(SCRATCH_SIZE, SCRATCH_SIZE, BufferedImage.TYPE_INT_ARGB);
+                g2 = scratch.createGraphics();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+                g2.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
+                g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+
+                atlasImage = new NativeImage(ATLAS_SIZE, ATLAS_SIZE, true);
+                clearAtlasImage();
+                atlasTex = new NativeImageBackedTexture(atlasImage);
+                atlasTex.setFilter(true, false);
+                mc.getTextureManager().registerTexture(TEX_FONT_ATLAS, atlasTex);
+
+                available = true;
+
+                // ASCII文字を初回にまとめて生成
+                StringBuilder prewarm = new StringBuilder();
+                for (char c = 32; c <= 126; c++) prewarm.append(c);
+                prewarm.append("…・（）「」【】※▾▴");
+                ensureChars(prewarm.toString(), false);
+                uploadIfDirty();
+                return true;
+            } catch (Throwable ignored) {
+                available = false;
+                return false;
+            }
+        }
+
+        private static String pickBestFontFamily() {
+            String[] preferred = {
+                    "Yu Gothic UI",
+                    "Meiryo UI",
+                    "Noto Sans JP",
+                    "Noto Sans CJK JP",
+                    "Hiragino Sans",
+                    "BIZ UDPGothic",
+                    "Meiryo",
+                    "MS UI Gothic",
+                    Font.SANS_SERIF
+            };
+            try {
+                String[] installed = GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames();
+                Set<String> set = new HashSet<>(Arrays.asList(installed));
+                for (String name : preferred) {
+                    if (set.contains(name)) return name;
+                }
+            } catch (Throwable ignored) {
+            }
+            return Font.SANS_SERIF;
+        }
+
+        private static void clearAtlasImage() {
+            for (int y = 0; y < ATLAS_SIZE; y++) {
+                for (int x = 0; x < ATLAS_SIZE; x++) {
+                    atlasImage.setColorArgb(x, y, 0);
+                }
+            }
+            cursorX = 1;
+            cursorY = 1;
+            rowHeight = 0;
+            GLYPHS.clear();
+            dirty = true;
+        }
+
+        private static Glyph getOrBake(char c, boolean bold) {
+            int key = (((int) c) << 1) | (bold ? 1 : 0);
+            Glyph g = GLYPHS.get(key);
+            if (g != null) return g;
+
+            Font primary = bold ? boldFont : regularFont;
+            Font fallback = bold ? fallbackBold : fallbackRegular;
+            Font useFont = primary.canDisplay(c) ? primary : fallback;
+
+            g2.setFont(useFont);
+            FontMetrics fm = g2.getFontMetrics();
+            String s = String.valueOf(c);
+            float adv = (float) useFont.getStringBounds(s, g2.getFontRenderContext()).getWidth();
+            if (adv <= 0.1f) adv = Math.max(1.0f, fm.charWidth(c));
+
+            int ascent = fm.getAscent();
+            int descent = fm.getDescent();
+            int cellW = Math.max(4, Math.min(SCRATCH_SIZE - 2, (int) Math.ceil(adv) + PAD * 2 + 2));
+            int cellH = Math.max(8, Math.min(SCRATCH_SIZE - 2, ascent + descent + PAD * 2));
+
+            if (cursorX + cellW + 2 >= ATLAS_SIZE) {
+                cursorX = 1;
+                cursorY += rowHeight + 2;
+                rowHeight = 0;
+            }
+            if (cursorY + cellH + 2 >= ATLAS_SIZE) {
+                clearAtlasImage();
+            }
+
+            g2.setComposite(AlphaComposite.Clear);
+            g2.fillRect(0, 0, cellW, cellH);
+            g2.setComposite(AlphaComposite.SrcOver);
+            g2.setColor(Color.WHITE);
+            g2.drawString(s, PAD, PAD + ascent);
+
+            int u = cursorX;
+            int v = cursorY;
+            for (int py = 0; py < cellH; py++) {
+                for (int px = 0; px < cellW; px++) {
+                    int a = (scratch.getRGB(px, py) >>> 24) & 0xFF;
+                    if (a > 0) {
+                        int boosted = (int) Math.round(255.0 * Math.pow(a / 255.0, 0.84));
+                        atlasImage.setColorArgb(u + px, v + py, (boosted << 24) | 0x00FFFFFF);
+                    } else {
+                        atlasImage.setColorArgb(u + px, v + py, 0);
+                    }
+                }
+            }
+
+            cursorX += cellW + 2;
+            if (cellH > rowHeight) rowHeight = cellH;
+            dirty = true;
+
+            float visualMid = PAD + ascent - ascent * 0.36f;
+            float yOffsetGui = 4.0f - (visualMid / RENDER_SCALE);
+
+            Glyph created = new Glyph(u, v, cellW, cellH, adv, yOffsetGui);
+            GLYPHS.put(key, created);
+            return created;
+        }
+
+        static void ensureChars(String text, boolean bold) {
+            if (!ensureReady() || text == null || text.isEmpty()) return;
+            for (int i = 0; i < text.length(); i++) {
+                char c = text.charAt(i);
+                if (c == '\r' || c == '\n') continue;
+                getOrBake(c, bold);
+            }
+        }
+
+        static void uploadIfDirty() {
+            if (available && dirty && atlasTex != null) {
+                atlasTex.upload();
+                dirty = false;
+            }
+        }
+
+        static float getWidth(String text, boolean bold) {
+            if (text == null || text.isEmpty() || !ensureReady()) return 0.0f;
+            float w = 0.0f;
+            for (int i = 0; i < text.length(); i++) {
+                char c = text.charAt(i);
+                if (c == '\r' || c == '\n') continue;
+                w += getOrBake(c, bold).advance;
+            }
+            return w / RENDER_SCALE;
+        }
+
+        static void draw(DrawContext context, String text, float x, float y, int color, boolean shadow, boolean bold) {
+            if (text == null || text.isEmpty() || !ensureReady()) return;
+            ensureChars(text, bold);
+            uploadIfDirty();
+
+            int alpha = (color >>> 24) & 0xFF;
+            if (alpha == 0) return;
+
+            float invScale = 1.0f / RENDER_SCALE;
+            float baseOffsetGui = getOrBake(text.charAt(0), bold).yOffsetGui;
+
+            context.getMatrices().push();
+            context.getMatrices().translate(x, y + baseOffsetGui, 0.0f);
+            context.getMatrices().scale(invScale, invScale, 1.0f);
+
+            if (shadow) {
+                int shA = Math.max(0, Math.min(255, Math.round(alpha * 0.45f)));
+                int shColor = (shA << 24);
+                float penX = -PAD;
+                for (int i = 0; i < text.length(); i++) {
+                    char c = text.charAt(i);
+                    if (c == '\r' || c == '\n') continue;
+                    Glyph g = getOrBake(c, bold);
+                    if (c != ' ') {
+                        int dy = Math.round((g.yOffsetGui - baseOffsetGui) * RENDER_SCALE);
+                        context.drawTexture(RenderLayer::getGuiTextured, TEX_FONT_ATLAS,
+                                Math.round(penX) + 2, dy + 2,
+                                g.u, g.v, g.w, g.h, g.w, g.h, ATLAS_SIZE, ATLAS_SIZE, shColor);
+                    }
+                    penX += g.advance;
+                }
+            }
+
+            float penX = -PAD;
+            for (int i = 0; i < text.length(); i++) {
+                char c = text.charAt(i);
+                if (c == '\r' || c == '\n') continue;
+                Glyph g = getOrBake(c, bold);
+                if (c != ' ') {
+                    int dy = Math.round((g.yOffsetGui - baseOffsetGui) * RENDER_SCALE);
+                    context.drawTexture(RenderLayer::getGuiTextured, TEX_FONT_ATLAS,
+                            Math.round(penX), dy,
+                            g.u, g.v, g.w, g.h, g.w, g.h, ATLAS_SIZE, ATLAS_SIZE, color);
+                }
+                penX += g.advance;
+            }
+
+            context.getMatrices().pop();
+        }
     }
 
     // タクティル・メカニカル／ウッド系カスタムサウンド合成エンジン
@@ -429,7 +698,7 @@ public class CarpetGuiScreen extends Screen {
             double p2 = 0.0;
             for (int i = 0; i < n; i++) {
                 double t = i / (double) SAMPLE_RATE;
-                double f1 = 587.33 + 16.0 * Math.exp(-t * 180.0); // D5
+                double f1 = 587.33 + 16.0 * Math.exp(-t * 180.0);
                 p1 += 2.0 * Math.PI * f1 / SAMPLE_RATE;
                 double env1 = Math.min(1.0, t / 0.002) * Math.exp(-t * 36.0);
                 double s = (Math.sin(p1) * 0.80
@@ -438,7 +707,7 @@ public class CarpetGuiScreen extends Screen {
 
                 double t2 = t - 0.032;
                 if (t2 > 0.0) {
-                    double f2 = 880.00 + 20.0 * Math.exp(-t2 * 180.0); // A5
+                    double f2 = 880.00 + 20.0 * Math.exp(-t2 * 180.0);
                     p2 += 2.0 * Math.PI * f2 / SAMPLE_RATE;
                     double env2 = Math.min(1.0, t2 / 0.002) * Math.exp(-t2 * 32.0);
                     s += (Math.sin(p2) * 0.82
@@ -509,6 +778,158 @@ public class CarpetGuiScreen extends Screen {
             vol = this.client.options.getSoundVolume(SoundCategory.MASTER);
         }
         GlassSoundEngine.play(sfx, vol);
+    }
+
+    // --- テキスト描画ヘルパー（滑らかフォント＋自動フォールバック） ---
+
+    private int textWidth(String text, boolean bold) {
+        if (text == null || text.isEmpty()) return 0;
+        if (SmoothFont.ensureReady()) {
+            return (int) Math.ceil(SmoothFont.getWidth(text, bold));
+        }
+        return this.textRenderer.getWidth(text);
+    }
+
+    private int textWidth(String text) {
+        return textWidth(text, false);
+    }
+
+    private void drawSmoothText(DrawContext context, String text, float x, float y, int color, boolean bold) {
+        if (text == null || text.isEmpty()) return;
+        if (SmoothFont.ensureReady()) {
+            SmoothFont.draw(context, text, x, y, color, true, bold);
+        } else {
+            context.drawTextWithShadow(this.textRenderer, text, Math.round(x), Math.round(y), color);
+        }
+    }
+
+    private void drawSmoothText(DrawContext context, String text, float x, float y, int color) {
+        drawSmoothText(context, text, x, y, color, false);
+    }
+
+    private void drawSmoothCenteredText(DrawContext context, String text, float centerX, float y, int color, boolean bold) {
+        if (text == null || text.isEmpty()) return;
+        if (SmoothFont.ensureReady()) {
+            float w = SmoothFont.getWidth(text, bold);
+            SmoothFont.draw(context, text, centerX - w * 0.5f, y, color, true, bold);
+        } else {
+            context.drawCenteredTextWithShadow(this.textRenderer, text, Math.round(centerX), Math.round(y), color);
+        }
+    }
+
+    private void drawSmoothCenteredText(DrawContext context, String text, float centerX, float y, int color) {
+        drawSmoothCenteredText(context, text, centerX, y, color, false);
+    }
+
+    private String trimSmoothText(String text, int maxWidth, boolean ellipsis) {
+        if (text == null || text.isEmpty() || maxWidth <= 0) return "";
+        if (!SmoothFont.ensureReady()) {
+            String clipped = this.textRenderer.trimToWidth(text, maxWidth);
+            if (ellipsis && !clipped.equals(text) && clipped.length() > 2) {
+                return clipped.substring(0, clipped.length() - 1) + "…";
+            }
+            return clipped;
+        }
+        if (SmoothFont.getWidth(text, false) <= maxWidth) return text;
+        float ellW = ellipsis ? SmoothFont.getWidth("…", false) : 0.0f;
+        float limit = Math.max(0.0f, maxWidth - ellW);
+        float w = 0.0f;
+        int end = 0;
+        for (int i = 0; i < text.length(); i++) {
+            float cw = SmoothFont.getWidth(String.valueOf(text.charAt(i)), false);
+            if (w + cw > limit) break;
+            w += cw;
+            end = i + 1;
+        }
+        return ellipsis ? (text.substring(0, end) + "…") : text.substring(0, end);
+    }
+
+    private List<String> wrapSmoothLines(String text, int maxWidth, boolean bold) {
+        List<String> out = new ArrayList<>();
+        if (text == null || text.isEmpty()) return out;
+        if (!SmoothFont.ensureReady()) {
+            for (String para : text.split("\r?\n")) {
+                if (para.isEmpty()) {
+                    out.add("");
+                } else {
+                    String rem = para;
+                    while (!rem.isEmpty()) {
+                        String part = this.textRenderer.trimToWidth(rem, Math.max(16, maxWidth));
+                        if (part.isEmpty()) part = rem.substring(0, 1);
+                        out.add(part);
+                        rem = rem.substring(part.length());
+                    }
+                }
+            }
+            return out;
+        }
+
+        float limit = Math.max(16.0f, (float) maxWidth);
+        for (String para : text.split("\r?\n")) {
+            if (para.isEmpty()) {
+                out.add("");
+                continue;
+            }
+            int start = 0;
+            int len = para.length();
+            while (start < len) {
+                float w = 0.0f;
+                int i = start;
+                int lastSpace = -1;
+                while (i < len) {
+                    char c = para.charAt(i);
+                    float cw = SmoothFont.getWidth(String.valueOf(c), bold);
+                    if (w + cw > limit && i > start) break;
+                    w += cw;
+                    if (c == ' ') lastSpace = i;
+                    i++;
+                }
+                if (i < len && lastSpace > start && para.charAt(i) < 128 && para.charAt(i - 1) < 128) {
+                    out.add(para.substring(start, lastSpace));
+                    start = lastSpace + 1;
+                } else {
+                    out.add(para.substring(start, i));
+                    start = i;
+                }
+            }
+        }
+        return out;
+    }
+
+    private TextFieldWidget createSmoothField(int x, int y, int w, int h, String label) {
+        return new TextFieldWidget(this.textRenderer, x, y, w, h, Text.literal(label)) {
+            @Override
+            public void renderWidget(DrawContext ctx, int mx, int my, float d) {
+                if (!this.visible) return;
+                if (!SmoothFont.ensureReady()) {
+                    super.renderWidget(ctx, mx, my, d);
+                    return;
+                }
+                String txt = this.getText();
+                SmoothFont.ensureChars(txt, false);
+                SmoothFont.uploadIfDirty();
+
+                int fx = this.getX();
+                int fy = this.getY();
+                int fw = this.getWidth();
+                int fh = this.getHeight();
+
+                int cur = Math.max(0, Math.min(txt.length(), this.getCursor()));
+                float curX = SmoothFont.getWidth(txt.substring(0, cur), false);
+                float scrollX = Math.max(0.0f, curX - (fw - 4));
+                float textY = fy + Math.max(0.0f, (fh - 8.0f) * 0.5f);
+
+                ctx.enableScissor(fx - 1, fy - 2, fx + fw + 1, fy + fh + 2);
+                if (!txt.isEmpty()) {
+                    SmoothFont.draw(ctx, txt, fx - scrollX, textY, TXT_MAIN, true, false);
+                }
+                if (this.isFocused() && ((System.currentTimeMillis() / 500L) % 2L == 0L)) {
+                    int cx = Math.round(fx + curX - scrollX);
+                    ctx.fill(cx, fy, cx + 1, fy + Math.min(fh, 9), ACCENT_SKY);
+                }
+                ctx.disableScissor();
+            }
+        };
     }
 
     private static class OptionRect {
@@ -810,6 +1231,8 @@ public class CarpetGuiScreen extends Screen {
         registerSmoothTexture(mc, TEX_STAR_OFF, buildStarImage(STAR_TEX_SIZE, false));
         registerSmoothTexture(mc, TEX_STAR_ON, buildStarImage(STAR_TEX_SIZE, true));
         registerSmoothTexture(mc, TEX_RESET, buildResetIconImage(RESET_TEX_SIZE));
+        registerSmoothTexture(mc, TEX_SEARCH, buildSearchIconImage(ICON_TEX_SIZE));
+        registerSmoothTexture(mc, TEX_CLEAR, buildClearIconImage(ICON_TEX_SIZE));
     }
 
     private static void registerSmoothTexture(MinecraftClient mc, Identifier id, NativeImage img) {
@@ -976,7 +1399,6 @@ public class CarpetGuiScreen extends Screen {
         return img;
     }
 
-    // 滑らかな時計回りリセットアイコン（↻）のベクター生成
     private static NativeImage buildResetIconImage(int size) {
         NativeImage img = new NativeImage(size, size, true);
         double cx = (size - 1.0) / 2.0;
@@ -991,7 +1413,6 @@ public class CarpetGuiScreen extends Screen {
         double ex = cx + r * Math.cos(endA);
         double ey = cy + r * Math.sin(endA);
 
-        // 終点の時計回り接線・外向き法線ベクトル
         double tx = -Math.sin(endA);
         double ty = Math.cos(endA);
         double nx = Math.cos(endA);
@@ -1040,6 +1461,56 @@ public class CarpetGuiScreen extends Screen {
                 double triSd = (insideTri ? -dTri : dTri) - triRound;
 
                 double sd = Math.min(arcSd, triSd);
+                double cov = clamp01(0.5 - sd / aa);
+                int a = (int) Math.round(255.0 * cov);
+                img.setColorArgb(x, y, (a << 24) | 0x00FFFFFF);
+            }
+        }
+        return img;
+    }
+
+    // 滑らかな虫眼鏡アイコン（🔍）のベクター生成
+    private static NativeImage buildSearchIconImage(int size) {
+        NativeImage img = new NativeImage(size, size, true);
+        double cx = size * 0.415;
+        double cy = size * 0.415;
+        double r = size * 0.255;
+        double ringStroke = size * 0.088;
+        double handleStroke = size * 0.102;
+        double invSqrt2 = 0.70710678;
+
+        double hx0 = cx + r * invSqrt2;
+        double hy0 = cy + r * invSqrt2;
+        double hx1 = size * 0.84;
+        double hy1 = size * 0.84;
+        double aa = 1.8;
+
+        for (int y = 0; y < size; y++) {
+            for (int x = 0; x < size; x++) {
+                double ringSd = Math.abs(Math.hypot(x - cx, y - cy) - r) - ringStroke * 0.5;
+                double handleSd = distToSegment(x, y, hx0, hy0, hx1, hy1) - handleStroke * 0.5;
+                double sd = Math.min(ringSd, handleSd);
+                double cov = clamp01(0.5 - sd / aa);
+                int a = (int) Math.round(255.0 * cov);
+                img.setColorArgb(x, y, (a << 24) | 0x00FFFFFF);
+            }
+        }
+        return img;
+    }
+
+    // 滑らかなクリアアイコン（×）のベクター生成
+    private static NativeImage buildClearIconImage(int size) {
+        NativeImage img = new NativeImage(size, size, true);
+        double p0 = size * 0.24;
+        double p1 = size * 0.76;
+        double stroke = size * 0.105;
+        double aa = 1.8;
+
+        for (int y = 0; y < size; y++) {
+            for (int x = 0; x < size; x++) {
+                double d1 = distToSegment(x, y, p0, p0, p1, p1);
+                double d2 = distToSegment(x, y, p1, p0, p0, p1);
+                double sd = Math.min(d1, d2) - stroke * 0.5;
                 double cov = clamp01(0.5 - sd / aa);
                 int a = (int) Math.round(255.0 * cov);
                 img.setColorArgb(x, y, (a << 24) | 0x00FFFFFF);
@@ -1659,6 +2130,7 @@ public class CarpetGuiScreen extends Screen {
         super.init();
         ensureChatFilterRegistered();
         ensureUiTextures();
+        SmoothFont.ensureReady();
         GlassSoundEngine.initIfNeeded();
         lastTimeNs = System.nanoTime();
         ensureFavoritesLoaded();
@@ -1670,7 +2142,7 @@ public class CarpetGuiScreen extends Screen {
         this.rightPanelWidth = Math.max(80, this.width - this.rightPanelX - 10);
 
         int searchInputX = getSearchInputX();
-        this.searchField = new TextFieldWidget(this.textRenderer, searchInputX, 8, SEARCH_INPUT_W, 12, Text.literal(""));
+        this.searchField = createSmoothField(searchInputX, 8, SEARCH_INPUT_W, 12, "");
         this.searchField.setDrawsBackground(false);
         this.searchField.setMaxLength(16);
         this.searchField.setChangedListener(text -> {
@@ -1713,13 +2185,12 @@ public class CarpetGuiScreen extends Screen {
         this.editFieldW = this.rightPanelWidth;
         this.editFieldH = 14;
 
-        this.valueEditField = new TextFieldWidget(
-                this.textRenderer,
+        this.valueEditField = createSmoothField(
                 this.editFieldX + 6,
                 this.editFieldY + 3,
                 this.editFieldW - 12,
                 10,
-                Text.literal("値を編集")
+                "値を編集"
         );
         this.valueEditField.setDrawsBackground(false);
         this.valueEditField.setChangedListener(newText -> {
@@ -1736,6 +2207,10 @@ public class CarpetGuiScreen extends Screen {
         this.sliderY = this.editFieldY - 11;
 
         updateFilteredRules();
+
+        // 初期UI文言をまとめてプリウォーム
+        SmoothFont.ensureChars("すべて変更済みプリセット永続的一時キャンセル変更を保存選択肢デフォルトオンオフ適用", false);
+        SmoothFont.uploadIfDirty();
     }
 
     private void loadRulesFromCarpet() {
@@ -2190,6 +2665,18 @@ public class CarpetGuiScreen extends Screen {
                 size, size, RESET_TEX_SIZE, RESET_TEX_SIZE, RESET_TEX_SIZE, RESET_TEX_SIZE, color);
     }
 
+    private void drawSearchIcon(DrawContext context, int x, int y, int size, int color) {
+        ensureUiTextures();
+        context.drawTexture(RenderLayer::getGuiTextured, TEX_SEARCH, x, y, 0.0f, 0.0f,
+                size, size, ICON_TEX_SIZE, ICON_TEX_SIZE, ICON_TEX_SIZE, ICON_TEX_SIZE, color);
+    }
+
+    private void drawClearIcon(DrawContext context, int x, int y, int size, int color) {
+        ensureUiTextures();
+        context.drawTexture(RenderLayer::getGuiTextured, TEX_CLEAR, x, y, 0.0f, 0.0f,
+                size, size, ICON_TEX_SIZE, ICON_TEX_SIZE, ICON_TEX_SIZE, ICON_TEX_SIZE, color);
+    }
+
     private void renderTabsAndIcons(DrawContext context, int mouseX, int mouseY) {
         tabRects.clear();
 
@@ -2204,6 +2691,11 @@ public class CarpetGuiScreen extends Screen {
 
         int count = tabs.size();
         if (count > 0) {
+            for (String t : tabs) {
+                if (!TAB_FAVORITES.equals(t)) SmoothFont.ensureChars(t, false);
+            }
+            SmoothFont.uploadIfDirty();
+
             int[] idealWidths = new int[count];
             int totalIdeal = 0;
             for (int i = 0; i < count; i++) {
@@ -2211,10 +2703,10 @@ public class CarpetGuiScreen extends Screen {
                 if (TAB_FAVORITES.equals(name)) {
                     idealWidths[i] = 22;
                 } else if (TAB_ALL.equals(name) || TAB_MODIFIED.equals(name)) {
-                    int scaledW = (int) Math.ceil(this.textRenderer.getWidth(name) * utilScale);
+                    int scaledW = (int) Math.ceil(textWidth(name) * utilScale);
                     idealWidths[i] = Math.max(24, scaledW + 10);
                 } else {
-                    int scaledW = (int) Math.ceil(this.textRenderer.getWidth(name) * modScale);
+                    int scaledW = (int) Math.ceil(textWidth(name) * modScale);
                     idealWidths[i] = Math.max(28, scaledW + 14);
                 }
                 totalIdeal += idealWidths[i];
@@ -2267,7 +2759,7 @@ public class CarpetGuiScreen extends Screen {
                 if (isSelected) {
                     drawGlassBox(context, tr.x, barY + 1, tr.w, barH - 2, 7, SURFACE_CARD_ACTIVE, BORDER_ACTIVE);
                     int accentColor = isFav ? ACCENT_GOLD : ACCENT_SKY;
-                    int barLineW = isFav ? 9 : Math.max(10, Math.min(tr.w - 8, (int) (this.textRenderer.getWidth(tr.name) * baseScale)));
+                    int barLineW = isFav ? 9 : Math.max(10, Math.min(tr.w - 8, (int) (textWidth(tr.name) * baseScale)));
                     int barLineX = tr.x + (tr.w - barLineW) / 2;
                     context.fill(barLineX, barY + barH - 2, barLineX + barLineW, barY + barH - 1, accentColor);
                 } else if (isHovered) {
@@ -2282,7 +2774,7 @@ public class CarpetGuiScreen extends Screen {
                     drawStarIcon(context, starX, starY, starSize, isSelected, starColor);
                 } else {
                     int textColor = isSelected ? TXT_MAIN : (isHovered ? 0xFFE6EDF7 : TXT_SUB);
-                    int rawW = this.textRenderer.getWidth(tr.name);
+                    int rawW = textWidth(tr.name);
                     float scale = baseScale;
                     int maxW = Math.max(12, tr.w - 6);
                     if (rawW * scale > maxW) {
@@ -2291,7 +2783,7 @@ public class CarpetGuiScreen extends Screen {
                     context.getMatrices().push();
                     context.getMatrices().translate(tr.x + tr.w / 2.0f, centerY, 0.0f);
                     context.getMatrices().scale(scale, scale, 1.0f);
-                    context.drawCenteredTextWithShadow(this.textRenderer, tr.name, 0, -4, textColor);
+                    drawSmoothCenteredText(context, tr.name, 0.0f, -4.0f, textColor);
                     context.getMatrices().pop();
                 }
             }
@@ -2302,10 +2794,11 @@ public class CarpetGuiScreen extends Screen {
         if (!qText.isEmpty()) {
             int clearX = getSearchClearX();
             boolean clearHover = mouseX >= clearX - 2 && mouseX < getSearchIconX() - 1 && mouseY >= 0 && mouseY <= TOP_BAR_HEIGHT;
-            context.drawCenteredTextWithShadow(this.textRenderer, "×", clearX + 3, 8, clearHover ? TXT_MAIN : TXT_SUB);
+            drawClearIcon(context, clearX - 1, barY + (barH - CLEAR_ICON_SIZE) / 2, CLEAR_ICON_SIZE, clearHover ? TXT_MAIN : TXT_SUB);
         }
-        int lensColor = (searchFocused || !qText.isEmpty()) ? ACCENT_SKY : TXT_MAIN;
-        context.drawCenteredTextWithShadow(this.textRenderer, "🔍", getSearchIconX() + 8, 8, lensColor);
+        boolean lensHover = mouseX >= getSearchIconX() - 2 && mouseX <= this.width - 2 && mouseY >= 0 && mouseY <= TOP_BAR_HEIGHT;
+        int lensColor = (searchFocused || !qText.isEmpty()) ? ACCENT_SKY : (lensHover ? TXT_MAIN : TXT_SUB);
+        drawSearchIcon(context, getSearchIconX() + 2, barY + (barH - SEARCH_ICON_SIZE) / 2, SEARCH_ICON_SIZE, lensColor);
 
         int sMaskX = qText.isEmpty() ? (getSearchIconX() - 2) : (getSearchInputX() - 2);
         recordMaskRect(sMaskX, 4, this.width - 4 - sMaskX, 16, 5);
@@ -2331,14 +2824,28 @@ public class CarpetGuiScreen extends Screen {
         int listWidth = (int) (this.width * 0.62);
         int cardRight = listWidth - 10;
 
+        // 可視行のグリフをシザー前に一括プリウォームしてGPUアップロードを最小化
+        if (SmoothFont.ensureReady()) {
+            for (int i = 0; i < filteredRules.size(); i++) {
+                int y = CONTENT_TOP + (i * ROW_HEIGHT) - scrollOffset;
+                if (y + ROW_HEIGHT < CONTENT_TOP || y > listBottom) continue;
+                CarpetRule<?> rule = filteredRules.get(i);
+                SmoothFont.ensureChars(extractJapaneseNameOnly(rule.name()), false);
+                SmoothFont.ensureChars(rule.name(), false);
+                String val = pendingChanges.getOrDefault(rule.name(), RuleHelper.toRuleString(rule.value()));
+                SmoothFont.ensureChars(formatRuleValueStr(val), false);
+            }
+            SmoothFont.uploadIfDirty();
+        }
+
         context.enableScissor(0, CONTENT_TOP, listWidth, listBottom);
 
         if (filteredRules.isEmpty()) {
             String emptyMsg = TAB_FAVORITES.equals(selectedTab)
                     ? "お気に入り登録されたルールはありません（左端の星で追加）"
                     : (TAB_MODIFIED.equals(selectedTab) ? "変更されたルールはありません" : "該当するルールが見つかりません");
-            context.drawCenteredTextWithShadow(this.textRenderer, emptyMsg, cardRight / 2, CONTENT_TOP + 30, TXT_DIM);
-            int msgW = this.textRenderer.getWidth(emptyMsg) + 8;
+            drawSmoothCenteredText(context, emptyMsg, cardRight / 2.0f, CONTENT_TOP + 30, TXT_DIM);
+            int msgW = textWidth(emptyMsg) + 8;
             recordMaskRect(cardRight / 2 - msgW / 2, CONTENT_TOP + 28, msgW, 14, 4);
         }
 
@@ -2374,13 +2881,15 @@ public class CarpetGuiScreen extends Screen {
 
             int rightElemWidth;
             int valueDrawX = 0;
-            Text formattedValue = null;
+            String formattedValue = null;
+            int valueColor = TXT_MAIN;
 
             if (isOn || isOff) {
                 rightElemWidth = TOGGLE_DRAW_W;
             } else {
-                formattedValue = formatRuleValue(currentVal);
-                rightElemWidth = this.textRenderer.getWidth(formattedValue);
+                formattedValue = formatRuleValueStr(currentVal);
+                valueColor = formatRuleValueColor(currentVal);
+                rightElemWidth = textWidth(formattedValue);
                 valueDrawX = resetSepX - rightElemWidth - 6;
             }
 
@@ -2391,18 +2900,13 @@ public class CarpetGuiScreen extends Screen {
             String jpName = extractJapaneseNameOnly(rule.name());
             String enName = rule.name();
 
-            String clippedJp = this.textRenderer.trimToWidth(jpName, availW);
-            if (!clippedJp.equals(jpName) && clippedJp.length() > 2) clippedJp = clippedJp.substring(0, clippedJp.length() - 1) + "…";
-            context.drawTextWithShadow(this.textRenderer, clippedJp, nameStartX, y + 4, TXT_MAIN);
-
-            String clippedEn = this.textRenderer.trimToWidth(enName, availW);
-            if (!clippedEn.equals(enName) && clippedEn.length() > 2) clippedEn = clippedEn.substring(0, clippedEn.length() - 1) + "…";
-            context.drawTextWithShadow(this.textRenderer, clippedEn, nameStartX, y + 15, TXT_SUB);
+            drawSmoothText(context, trimSmoothText(jpName, availW, true), nameStartX, y + 4, TXT_MAIN);
+            drawSmoothText(context, trimSmoothText(enName, availW, true), nameStartX, y + 15, TXT_SUB);
 
             if (isOn || isOff) {
                 drawToggleSwitch(context, rule.name(), resetSepX - 6, y + boxH / 2, isOn);
             } else if (formattedValue != null) {
-                context.drawTextWithShadow(this.textRenderer, formattedValue, valueDrawX, y + (boxH - 8) / 2, TXT_MAIN);
+                drawSmoothText(context, formattedValue, valueDrawX, y + (boxH - 8) / 2.0f, valueColor);
             }
 
             context.fill(resetSepX, y + 5, resetSepX + 1, y + boxH - 5, 0x38FFFFFF);
@@ -2433,11 +2937,16 @@ public class CarpetGuiScreen extends Screen {
         }
     }
 
-    private Text formatRuleValue(String rawValue) {
-        if ("true".equalsIgnoreCase(rawValue)) return Text.literal("オン").formatted(Formatting.GREEN);
-        if ("false".equalsIgnoreCase(rawValue)) return Text.literal("オフ").formatted(Formatting.RED);
-        String trimmed = rawValue.length() > 12 ? rawValue.substring(0, 11) + "…" : rawValue;
-        return Text.literal(trimmed).formatted(Formatting.WHITE);
+    private String formatRuleValueStr(String rawValue) {
+        if ("true".equalsIgnoreCase(rawValue)) return "オン";
+        if ("false".equalsIgnoreCase(rawValue)) return "オフ";
+        return rawValue.length() > 12 ? rawValue.substring(0, 11) + "…" : rawValue;
+    }
+
+    private int formatRuleValueColor(String rawValue) {
+        if ("true".equalsIgnoreCase(rawValue)) return ACCENT_OK;
+        if ("false".equalsIgnoreCase(rawValue)) return ACCENT_OFF;
+        return TXT_MAIN;
     }
 
     private void renderRightPanel(DrawContext context, int mouseX, int mouseY) {
@@ -2466,18 +2975,18 @@ public class CarpetGuiScreen extends Screen {
 
         if (selectedRule != null) {
             String titleStr = CarpetGuiTranslations.getRuleName(selectedRule.name());
-            List<OrderedText> titleLines = this.textRenderer.wrapLines(
-                    Text.literal(titleStr).formatted(Formatting.BOLD), Math.max(40, panelWidth - 20));
             String modTag = "[" + detectModSource(selectedRule) + "]  デフォルト: " + RuleHelper.toRuleString(selectedRule.defaultValue());
             String desc = getLocalizedDescription(selectedRule);
-            List<OrderedText> descLines = new ArrayList<>();
-            for (String para : desc.split("\r?\n")) {
-                if (para.isEmpty()) {
-                    descLines.add(OrderedText.EMPTY);
-                } else {
-                    descLines.addAll(this.textRenderer.wrapLines(Text.literal(para), panelWidth - 20));
-                }
+
+            if (SmoothFont.ensureReady()) {
+                SmoothFont.ensureChars(titleStr, true);
+                SmoothFont.ensureChars(modTag, false);
+                SmoothFont.ensureChars(desc, false);
+                SmoothFont.uploadIfDirty();
             }
+
+            List<String> titleLines = wrapSmoothLines(titleStr, Math.max(40, panelWidth - 20), true);
+            List<String> descLines = wrapSmoothLines(desc, panelWidth - 20, false);
 
             int totalContentH = 2 + (titleLines.size() * 11) + 2 + 14 + (descLines.size() * 11);
             this.detailMaxScroll = Math.max(0, totalContentH - contentViewH);
@@ -2486,22 +2995,22 @@ public class CarpetGuiScreen extends Screen {
             context.enableScissor(panelX + 2, contentTop, panelX + panelWidth - 2, contentBottom);
 
             int curY = panelY + 8 - this.detailScrollOffset;
-            for (OrderedText tLine : titleLines) {
+            for (String tLine : titleLines) {
                 if (curY + 11 >= contentTop && curY <= contentBottom) {
-                    context.drawTextWithShadow(this.textRenderer, tLine, panelX + 8, curY, TXT_MAIN);
+                    drawSmoothText(context, tLine, panelX + 8, curY, TXT_MAIN, true);
                 }
                 curY += 11;
             }
 
             curY += 2;
             if (curY + 11 >= contentTop && curY <= contentBottom) {
-                context.drawTextWithShadow(this.textRenderer, this.textRenderer.trimToWidth(modTag, panelWidth - 20), panelX + 8, curY, ACCENT_SKY);
+                drawSmoothText(context, trimSmoothText(modTag, panelWidth - 20, false), panelX + 8, curY, ACCENT_SKY);
             }
             curY += 14;
 
-            for (OrderedText line : descLines) {
-                if (curY + 11 >= contentTop && curY <= contentBottom) {
-                    context.drawTextWithShadow(this.textRenderer, line, panelX + 8, curY, TXT_SUB);
+            for (String line : descLines) {
+                if (curY + 11 >= contentTop && curY <= contentBottom && !line.isEmpty()) {
+                    drawSmoothText(context, line, panelX + 8, curY, TXT_SUB);
                 }
                 curY += 11;
             }
@@ -2560,7 +3069,7 @@ public class CarpetGuiScreen extends Screen {
                 int txtCol = isSel ? TXT_MAIN : (hasData ? ACCENT_SKY : TXT_DIM);
                 drawGlassBox(context, sx, presetSlotsY, sw, presetSlotsH, 6, bg, border);
                 recordMaskRect(sx, presetSlotsY, sw, presetSlotsH, 6);
-                context.drawCenteredTextWithShadow(this.textRenderer, String.valueOf(s), sx + sw / 2, presetSlotsY + 3, txtCol);
+                drawSmoothCenteredText(context, String.valueOf(s), sx + sw / 2.0f, presetSlotsY + 3, txtCol);
             }
 
             int actW = (presetAreaW - gap) / 2;
@@ -2570,9 +3079,9 @@ public class CarpetGuiScreen extends Screen {
             drawBtn(context, applyX, presetActionsY, applyW, presetActionsH, "適用", ACCENT_SKY, mouseX, mouseY, false);
         } else if (System.currentTimeMillis() < presetStatusExpireMs && !presetStatusMsg.isEmpty()) {
             int maxW = Math.max(20, this.cancelBtnX - this.presetAreaX - 4);
-            String trimmed = this.textRenderer.trimToWidth(presetStatusMsg, maxW);
-            context.drawTextWithShadow(this.textRenderer, trimmed, presetAreaX + 2, presetSlotsY + 3, ACCENT_OK);
-            recordMaskRect(presetAreaX, presetSlotsY + 1, this.textRenderer.getWidth(trimmed) + 6, 12, 3);
+            String trimmed = trimSmoothText(presetStatusMsg, maxW, false);
+            drawSmoothText(context, trimmed, presetAreaX + 2, presetSlotsY + 3, ACCENT_OK);
+            recordMaskRect(presetAreaX, presetSlotsY + 1, textWidth(trimmed) + 6, 12, 3);
         }
     }
 
@@ -2582,7 +3091,7 @@ public class CarpetGuiScreen extends Screen {
         int border = accent ? ACCENT_OK : (hovered ? BORDER_HOVER : BORDER_CARD);
         drawGlassBox(context, x, y, w, h, 7, bg, border);
         recordMaskRect(x, y, w, h, 7);
-        context.drawCenteredTextWithShadow(this.textRenderer, label, x + w / 2, y + (h - 8) / 2, textColor);
+        drawSmoothCenteredText(context, label, x + w / 2.0f, y + (h - 8) / 2.0f, textColor);
     }
 
     private boolean isInside(double mx, double my, int x, int y, int w, int h) {
@@ -2592,7 +3101,7 @@ public class CarpetGuiScreen extends Screen {
     private void renderOptionButtons(DrawContext context, int panelX) {
         String activeVal = pendingChanges.getOrDefault(selectedRule.name(), RuleHelper.toRuleString(selectedRule.value()));
         int labelY = this.modeBtnY - 42;
-        context.drawTextWithShadow(this.textRenderer, "選択肢:", panelX + 4, labelY, TXT_SUB);
+        drawSmoothText(context, "選択肢:", panelX + 4, labelY, TXT_SUB);
         recordMaskRect(panelX + 2, labelY - 1, 44, 11, 2);
 
         int btnY = labelY + 10;
@@ -2602,7 +3111,7 @@ public class CarpetGuiScreen extends Screen {
         int maxRight = this.rightPanelX + this.rightPanelWidth;
 
         for (String opt : currentRuleOptions) {
-            int tw = this.textRenderer.getWidth(opt);
+            int tw = textWidth(opt);
             int bw = Math.min(this.rightPanelWidth, Math.max(34, tw + 10));
             if (curX + bw > maxRight && curX > this.rightPanelX) {
                 curX = this.rightPanelX;
@@ -2611,7 +3120,7 @@ public class CarpetGuiScreen extends Screen {
             boolean isCurrent = opt.equalsIgnoreCase(activeVal);
             drawGlassBox(context, curX, btnY, bw, btnH, 6, isCurrent ? 0x983B7A57 : SURFACE_CTRL, isCurrent ? ACCENT_OK : BORDER_CARD);
             recordMaskRect(curX, btnY, bw, btnH, 6);
-            context.drawCenteredTextWithShadow(this.textRenderer, this.textRenderer.trimToWidth(opt, Math.max(8, bw - 4)), curX + bw / 2, btnY + 3, TXT_MAIN);
+            drawSmoothCenteredText(context, trimSmoothText(opt, Math.max(8, bw - 4), false), curX + bw / 2.0f, btnY + 3, TXT_MAIN);
             optionRects.add(new OptionRect(opt, curX, btnY, bw, btnH));
             curX += bw + gap;
         }

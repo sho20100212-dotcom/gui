@@ -69,8 +69,11 @@ public class CarpetGuiScreen extends Screen {
     private static final int STAR_TAB_SIZE = 11;
     private static final int STAR_TEX_SIZE = 64;
 
-    private static final int ROUND_TEX_SIZE = 64;
-    private static final int ROUND_TEX_CORNER = 24;
+    private static final int RESET_DRAW_SIZE = 10;
+    private static final int RESET_TEX_SIZE = 64;
+
+    private static final int ROUND_TEX_SIZE = 128;
+    private static final int ROUND_TEX_CORNER = 48;
 
     private static final Identifier TEX_TRACK_OFF = Identifier.of("carpetgui", "dynamic/toggle_track_off");
     private static final Identifier TEX_TRACK_ON = Identifier.of("carpetgui", "dynamic/toggle_track_on");
@@ -79,6 +82,7 @@ public class CarpetGuiScreen extends Screen {
     private static final Identifier TEX_GLASS_BORDER = Identifier.of("carpetgui", "dynamic/glass_border");
     private static final Identifier TEX_STAR_OFF = Identifier.of("carpetgui", "dynamic/star_off");
     private static final Identifier TEX_STAR_ON = Identifier.of("carpetgui", "dynamic/star_on");
+    private static final Identifier TEX_RESET = Identifier.of("carpetgui", "dynamic/reset_icon");
     private static final Identifier TEX_DISSOLVE = Identifier.of("carpetgui", "dynamic/dissolve_frame");
     private static boolean uiTexturesReady = false;
 
@@ -360,7 +364,6 @@ public class CarpetGuiScreen extends Screen {
             }
         }
 
-        // 乾いたタクティル「コトッ」音（高級メカニカルスイッチ風）
         private static float[] synthTap() {
             int n = (int) (SAMPLE_RATE * 0.026f);
             float[] buf = new float[n];
@@ -385,7 +388,6 @@ public class CarpetGuiScreen extends Screen {
             return buf;
         }
 
-        // 2段メカニカルスイッチ音（ON・OFF共通）
         private static float[] synthToggleOn() {
             int n = (int) (SAMPLE_RATE * 0.072f);
             float[] buf = new float[n];
@@ -420,7 +422,6 @@ public class CarpetGuiScreen extends Screen {
             return buf;
         }
 
-        // マリンバ／カリンバ風の温かい木質プラック音
         private static float[] synthStar() {
             int n = (int) (SAMPLE_RATE * 0.145f);
             float[] buf = new float[n];
@@ -449,7 +450,6 @@ public class CarpetGuiScreen extends Screen {
             return buf;
         }
 
-        // 低めで控えめな「ポトッ」音（キャンセル・保存・戻り共通）
         private static float[] synthBack() {
             int n = (int) (SAMPLE_RATE * 0.044f);
             float[] buf = new float[n];
@@ -471,7 +471,6 @@ public class CarpetGuiScreen extends Screen {
             return buf;
         }
 
-        // 風の引き＋砂粒がサラッと崩れ落ちるローパス崩壊音
         private static float[] synthClose() {
             int n = (int) (SAMPLE_RATE * 0.32f);
             float[] buf = new float[n];
@@ -810,6 +809,7 @@ public class CarpetGuiScreen extends Screen {
         registerSmoothTexture(mc, TEX_GLASS_BORDER, buildGlassBorderImage(ROUND_TEX_SIZE, ROUND_TEX_CORNER));
         registerSmoothTexture(mc, TEX_STAR_OFF, buildStarImage(STAR_TEX_SIZE, false));
         registerSmoothTexture(mc, TEX_STAR_ON, buildStarImage(STAR_TEX_SIZE, true));
+        registerSmoothTexture(mc, TEX_RESET, buildResetIconImage(RESET_TEX_SIZE));
     }
 
     private static void registerSmoothTexture(MinecraftClient mc, Identifier id, NativeImage img) {
@@ -821,9 +821,10 @@ public class CarpetGuiScreen extends Screen {
     private static NativeImage buildGlassFillImage(int size, int cornerR) {
         NativeImage img = new NativeImage(size, size, true);
         double half = (size - 1.0) / 2.0;
-        double r = cornerR - 1.5;
-        double bx = half - r - 1.0;
-        double by = half - r - 1.0;
+        double r = cornerR - 2.5;
+        double bx = half - r - 1.5;
+        double by = half - r - 1.5;
+        double aa = 2.4;
 
         for (int y = 0; y < size; y++) {
             double ny = y / (double) (size - 1);
@@ -834,7 +835,7 @@ public class CarpetGuiScreen extends Screen {
                 double dx = Math.max(0.0, Math.abs(x - half) - bx);
                 double dy = Math.max(0.0, Math.abs(y - half) - by);
                 double dist = Math.sqrt(dx * dx + dy * dy) - r;
-                double cov = clamp01(0.5 - dist / 1.5);
+                double cov = clamp01(0.5 - dist / aa);
                 int a = (int) Math.round(255.0 * cov);
                 img.setColorArgb(x, y, (a << 24) | (lum << 16) | (lum << 8) | lum);
             }
@@ -845,10 +846,11 @@ public class CarpetGuiScreen extends Screen {
     private static NativeImage buildGlassBorderImage(int size, int cornerR) {
         NativeImage img = new NativeImage(size, size, true);
         double half = (size - 1.0) / 2.0;
-        double r = cornerR - 1.5;
-        double bx = half - r - 1.0;
-        double by = half - r - 1.0;
-        double strokeW = 2.8;
+        double r = cornerR - 2.5;
+        double bx = half - r - 1.5;
+        double by = half - r - 1.5;
+        double strokeW = 5.4;
+        double aa = 2.4;
 
         for (int y = 0; y < size; y++) {
             double ny = y / (double) (size - 1);
@@ -857,8 +859,8 @@ public class CarpetGuiScreen extends Screen {
                 double dx = Math.max(0.0, Math.abs(x - half) - bx);
                 double dy = Math.max(0.0, Math.abs(y - half) - by);
                 double dist = Math.sqrt(dx * dx + dy * dy) - r;
-                double outerCov = clamp01(0.5 - dist / 1.5);
-                double innerCov = clamp01(0.5 - (dist + strokeW) / 1.5);
+                double outerCov = clamp01(0.5 - dist / aa);
+                double innerCov = clamp01(0.5 - (dist + strokeW) / aa);
                 double cov = clamp01(outerCov - innerCov);
                 int a = (int) Math.round(255.0 * cov * clamp01(rimStrength));
                 img.setColorArgb(x, y, (a << 24) | 0x00FFFFFF);
@@ -969,6 +971,78 @@ public class CarpetGuiScreen extends Screen {
                 }
                 int a = (int) Math.round(255.0 * cov);
                 img.setColorArgb(x, y, (a << 24) | (lum << 16) | (lum << 8) | lum);
+            }
+        }
+        return img;
+    }
+
+    // 滑らかな時計回りリセットアイコン（↻）のベクター生成
+    private static NativeImage buildResetIconImage(int size) {
+        NativeImage img = new NativeImage(size, size, true);
+        double cx = (size - 1.0) / 2.0;
+        double cy = (size - 1.0) / 2.0;
+        double r = size * 0.305;
+        double strokeW = size * 0.095;
+        double startA = 0.16 * Math.PI;
+        double endA = 1.74 * Math.PI;
+
+        double sx = cx + r * Math.cos(startA);
+        double sy = cy + r * Math.sin(startA);
+        double ex = cx + r * Math.cos(endA);
+        double ey = cy + r * Math.sin(endA);
+
+        // 終点の時計回り接線・外向き法線ベクトル
+        double tx = -Math.sin(endA);
+        double ty = Math.cos(endA);
+        double nx = Math.cos(endA);
+        double ny = Math.sin(endA);
+
+        double headLen = size * 0.215;
+        double headHalfW = size * 0.145;
+        double v0x = ex + tx * (headLen * 0.62);
+        double v0y = ey + ty * (headLen * 0.62);
+        double v1x = ex - tx * (headLen * 0.42) + nx * headHalfW;
+        double v1y = ey - ty * (headLen * 0.42) + ny * headHalfW;
+        double v2x = ex - tx * (headLen * 0.42) - nx * headHalfW;
+        double v2y = ey - ty * (headLen * 0.42) - ny * headHalfW;
+
+        double triRound = size * 0.016;
+        double aa = 1.8;
+
+        for (int y = 0; y < size; y++) {
+            for (int x = 0; x < size; x++) {
+                double dx = x - cx;
+                double dy = y - cy;
+                double distCenter = Math.hypot(dx, dy);
+                double ang = Math.atan2(dy, dx);
+                if (ang < 0.0) ang += 2.0 * Math.PI;
+
+                double arcCenterDist;
+                if (ang >= startA && ang <= endA) {
+                    arcCenterDist = Math.abs(distCenter - r);
+                } else {
+                    arcCenterDist = Math.min(Math.hypot(x - sx, y - sy), Math.hypot(x - ex, y - ey));
+                }
+                double arcSd = arcCenterDist - strokeW * 0.5;
+
+                double c0 = (v1x - v0x) * (y - v0y) - (v1y - v0y) * (x - v0x);
+                double c1 = (v2x - v1x) * (y - v1y) - (v2y - v1y) * (x - v1x);
+                double c2 = (v0x - v2x) * (y - v2y) - (v0y - v2y) * (x - v2x);
+                boolean insideTri = (c0 >= 0.0 && c1 >= 0.0 && c2 >= 0.0) || (c0 <= 0.0 && c1 <= 0.0 && c2 <= 0.0);
+
+                double dTri = Math.min(
+                        distToSegment(x, y, v0x, v0y, v1x, v1y),
+                        Math.min(
+                                distToSegment(x, y, v1x, v1y, v2x, v2y),
+                                distToSegment(x, y, v2x, v2y, v0x, v0y)
+                        )
+                );
+                double triSd = (insideTri ? -dTri : dTri) - triRound;
+
+                double sd = Math.min(arcSd, triSd);
+                double cov = clamp01(0.5 - sd / aa);
+                int a = (int) Math.round(255.0 * cov);
+                img.setColorArgb(x, y, (a << 24) | 0x00FFFFFF);
             }
         }
         return img;
@@ -2110,6 +2184,12 @@ public class CarpetGuiScreen extends Screen {
                 size, size, STAR_TEX_SIZE, STAR_TEX_SIZE, STAR_TEX_SIZE, STAR_TEX_SIZE, color);
     }
 
+    private void drawResetIcon(DrawContext context, int x, int y, int size, int color) {
+        ensureUiTextures();
+        context.drawTexture(RenderLayer::getGuiTextured, TEX_RESET, x, y, 0.0f, 0.0f,
+                size, size, RESET_TEX_SIZE, RESET_TEX_SIZE, RESET_TEX_SIZE, RESET_TEX_SIZE, color);
+    }
+
     private void renderTabsAndIcons(DrawContext context, int mouseX, int mouseY) {
         tabRects.clear();
 
@@ -2329,7 +2409,7 @@ public class CarpetGuiScreen extends Screen {
             boolean isDefault = currentVal.equals(RuleHelper.toRuleString(rule.defaultValue()));
             boolean resetHover = isHovered && mouseX >= resetSepX;
             int resetColor = resetHover ? TXT_MAIN : (isDefault ? TXT_DIM : TXT_SUB);
-            context.drawCenteredTextWithShadow(this.textRenderer, "↻", resetSepX + 10, y + (boxH - 8) / 2, resetColor);
+            drawResetIcon(context, resetSepX + 5, y + (boxH - RESET_DRAW_SIZE) / 2, RESET_DRAW_SIZE, resetColor);
         }
 
         context.disableScissor();

@@ -222,7 +222,7 @@ public class CarpetGuiScreen extends Screen {
         CLOSE
     }
 
-    // 外部ファイル不要のカスタムガラスUIサウンド合成エンジン
+    // タクティル・メカニカル／ウッド系カスタムサウンド合成エンジン
     private static final class GlassSoundEngine {
         private static final float SAMPLE_RATE = 44100.0f;
         private static final int CHUNK_SAMPLES = 512;
@@ -255,7 +255,7 @@ public class CarpetGuiScreen extends Screen {
                 BANK.put(UiSfx.BACK, synthBack());
                 BANK.put(UiSfx.CLOSE, synthClose());
 
-                Thread worker = new Thread(GlassSoundEngine::mixerLoop, "CarpetGui-GlassAudio");
+                Thread worker = new Thread(GlassSoundEngine::mixerLoop, "CarpetGui-TactileAudio");
                 worker.setDaemon(true);
                 worker.start();
             } catch (Throwable ignored) {
@@ -364,69 +364,105 @@ public class CarpetGuiScreen extends Screen {
             }
         }
 
+        // 乾いたタクティル「コトッ」音（高級メカニカルスイッチ風）
         private static float[] synthTap() {
-            int n = (int) (SAMPLE_RATE * 0.042f);
+            int n = (int) (SAMPLE_RATE * 0.026f);
             float[] buf = new float[n];
+            Random rng = new Random(101);
             double phase = 0.0;
+            double lp = 0.0;
+            double hp = 0.0;
             for (int i = 0; i < n; i++) {
                 double t = i / (double) SAMPLE_RATE;
-                double freq = 760.0 * Math.exp(-t * 14.0) + 220.0;
+                double white = rng.nextDouble() * 2.0 - 1.0;
+                lp += (white - lp) * 0.48;
+                hp += (lp - hp) * 0.14;
+                double click = (lp - hp) * Math.exp(-t * 820.0) * 0.55;
+
+                double freq = 135.0 + 255.0 * Math.exp(-t * 230.0);
                 phase += 2.0 * Math.PI * freq / SAMPLE_RATE;
-                double env = Math.min(1.0, t / 0.002) * Math.exp(-t * 82.0);
-                double body = Math.sin(phase) * 0.78 + Math.sin(phase * 2.12) * 0.22;
-                buf[i] = (float) (body * env * 0.30);
+                double env = Math.min(1.0, t / 0.0012) * Math.exp(-t * 175.0);
+                double body = Math.sin(phase) * env * 0.50;
+
+                buf[i] = (float) ((click + body) * 0.68);
             }
             return buf;
         }
 
+        // 2段メカニカルスイッチ「カチッ／コトン」
         private static float[] synthToggle(boolean on) {
-            int n = (int) (SAMPLE_RATE * 0.085f);
+            int n = (int) (SAMPLE_RATE * 0.072f);
             float[] buf = new float[n];
-            double f1 = on ? 540.0 : 660.0;
-            double f2 = on ? 880.0 : 420.0;
+            Random rng = new Random(on ? 202 : 203);
             double p1 = 0.0;
             double p2 = 0.0;
+            double lp = 0.0;
+            double hp = 0.0;
             for (int i = 0; i < n; i++) {
                 double t = i / (double) SAMPLE_RATE;
+                double white = rng.nextDouble() * 2.0 - 1.0;
+                lp += (white - lp) * 0.50;
+                hp += (lp - hp) * 0.16;
+                double snapNoise = lp - hp;
+
+                // 1段目: 押し込みラッチ音
+                double f1 = 140.0 + 180.0 * Math.exp(-t * 260.0);
                 p1 += 2.0 * Math.PI * f1 / SAMPLE_RATE;
-                double env1 = Math.min(1.0, t / 0.002) * Math.exp(-t * 62.0);
-                double s = (Math.sin(p1) * 0.8 + Math.sin(p1 * 2.0) * 0.2) * env1;
+                double env1 = Math.min(1.0, t / 0.001) * Math.exp(-t * 240.0);
+                double s = snapNoise * Math.exp(-t * 1050.0) * 0.34 + Math.sin(p1) * env1 * 0.28;
 
-                double t2 = t - 0.024;
+                // 2段目: スイッチ着地音（ONは明るく軽快、OFFは低く落ち着き）
+                double t2 = t - 0.017;
                 if (t2 > 0.0) {
+                    double f2 = on
+                            ? (300.0 + 260.0 * Math.exp(-t2 * 165.0))
+                            : (110.0 + 170.0 * Math.exp(-t2 * 145.0));
                     p2 += 2.0 * Math.PI * f2 / SAMPLE_RATE;
-                    double env2 = Math.min(1.0, t2 / 0.0025) * Math.exp(-t2 * 48.0);
-                    s += (Math.sin(p2) * 0.82 + Math.sin(p2 * 2.0) * 0.18) * env2;
+                    double env2 = Math.min(1.0, t2 / 0.0012) * Math.exp(-t2 * (on ? 105.0 : 115.0));
+                    double click2 = snapNoise * Math.exp(-t2 * 820.0) * (on ? 0.34 : 0.22);
+                    double tone2 = (Math.sin(p2) * 0.85 + Math.sin(p2 * 2.0) * (on ? 0.15 : 0.06)) * env2 * 0.50;
+                    s += click2 + tone2;
                 }
-                buf[i] = (float) (s * 0.26);
+                buf[i] = (float) (s * 0.66);
             }
             return buf;
         }
 
+        // マリンバ／カリンバ風の温かい木質プラック音
         private static float[] synthStar() {
-            int n = (int) (SAMPLE_RATE * 0.16f);
+            int n = (int) (SAMPLE_RATE * 0.145f);
             float[] buf = new float[n];
             double p1 = 0.0;
             double p2 = 0.0;
-            double p3 = 0.0;
             for (int i = 0; i < n; i++) {
                 double t = i / (double) SAMPLE_RATE;
-                p1 += 2.0 * Math.PI * 1174.66 / SAMPLE_RATE; // D6
-                p2 += 2.0 * Math.PI * 1760.00 / SAMPLE_RATE; // A6
-                p3 += 2.0 * Math.PI * 2349.32 / SAMPLE_RATE; // D7
-                double env1 = Math.min(1.0, t / 0.002) * Math.exp(-t * 24.0);
-                double env2 = Math.min(1.0, t / 0.003) * Math.exp(-t * 32.0);
-                double s = Math.sin(p1) * env1 * 0.55 + Math.sin(p2) * env2 * 0.32 + Math.sin(p3) * env2 * 0.13;
-                buf[i] = (float) (s * 0.25);
+                double f1 = 587.33 + 16.0 * Math.exp(-t * 180.0); // D5
+                p1 += 2.0 * Math.PI * f1 / SAMPLE_RATE;
+                double env1 = Math.min(1.0, t / 0.002) * Math.exp(-t * 36.0);
+                double s = (Math.sin(p1) * 0.80
+                        + Math.sin(p1 * 2.0) * 0.14 * Math.exp(-t * 95.0)
+                        + Math.sin(p1 * 3.98) * 0.06 * Math.exp(-t * 150.0)) * env1;
+
+                double t2 = t - 0.032;
+                if (t2 > 0.0) {
+                    double f2 = 880.00 + 20.0 * Math.exp(-t2 * 180.0); // A5
+                    p2 += 2.0 * Math.PI * f2 / SAMPLE_RATE;
+                    double env2 = Math.min(1.0, t2 / 0.002) * Math.exp(-t2 * 32.0);
+                    s += (Math.sin(p2) * 0.82
+                            + Math.sin(p2 * 2.0) * 0.12 * Math.exp(-t2 * 95.0)
+                            + Math.sin(p2 * 3.98) * 0.06 * Math.exp(-t2 * 150.0)) * env2;
+                }
+                buf[i] = (float) (s * 0.36);
             }
             return buf;
         }
 
+        // ウッドマリンバ系の歯切れ良い3音確定サウンド
         private static float[] synthSave() {
-            int n = (int) (SAMPLE_RATE * 0.21f);
+            int n = (int) (SAMPLE_RATE * 0.185f);
             float[] buf = new float[n];
-            double[] freqs = {587.33, 880.00, 1174.66}; // D5 -> A5 -> D6
-            double[] starts = {0.0, 0.036, 0.072};
+            double[] freqs = {523.25, 659.25, 783.99}; // C5 -> E5 -> G5
+            double[] starts = {0.0, 0.026, 0.052};
             double[] phases = new double[3];
             for (int i = 0; i < n; i++) {
                 double t = i / (double) SAMPLE_RATE;
@@ -434,51 +470,72 @@ public class CarpetGuiScreen extends Screen {
                 for (int k = 0; k < 3; k++) {
                     double tk = t - starts[k];
                     if (tk > 0.0) {
-                        phases[k] += 2.0 * Math.PI * freqs[k] / SAMPLE_RATE;
-                        double env = Math.min(1.0, tk / 0.003) * Math.exp(-tk * 24.0);
-                        s += (Math.sin(phases[k]) * 0.8 + Math.sin(phases[k] * 2.0) * 0.2) * env;
+                        double fk = freqs[k] + 14.0 * Math.exp(-tk * 190.0);
+                        phases[k] += 2.0 * Math.PI * fk / SAMPLE_RATE;
+                        double env = Math.min(1.0, tk / 0.0022) * Math.exp(-tk * 30.0);
+                        double wood = Math.sin(phases[k]) * 0.82
+                                + Math.sin(phases[k] * 2.0) * 0.12 * Math.exp(-tk * 85.0)
+                                + Math.sin(phases[k] * 3.98) * 0.06 * Math.exp(-tk * 140.0);
+                        s += wood * env;
                     }
                 }
-                buf[i] = (float) (s * 0.22);
+                buf[i] = (float) (s * 0.28);
             }
             return buf;
         }
 
+        // 低めで控えめな「ポトッ」戻り音
         private static float[] synthBack() {
-            int n = (int) (SAMPLE_RATE * 0.06f);
+            int n = (int) (SAMPLE_RATE * 0.044f);
             float[] buf = new float[n];
+            Random rng = new Random(303);
             double phase = 0.0;
-            for (int i = 0; i < n; i++) {
-                double t = i / (double) SAMPLE_RATE;
-                double freq = 420.0 * Math.exp(-t * 15.0) + 180.0;
-                phase += 2.0 * Math.PI * freq / SAMPLE_RATE;
-                double env = Math.min(1.0, t / 0.003) * Math.exp(-t * 58.0);
-                buf[i] = (float) (Math.sin(phase) * env * 0.26);
-            }
-            return buf;
-        }
-
-        private static float[] synthClose() {
-            int n = (int) (SAMPLE_RATE * 0.34f);
-            float[] buf = new float[n];
-            Random rng = new Random(2026);
             double lp = 0.0;
-            double hp = 0.0;
-            double pShimmer = 0.0;
             for (int i = 0; i < n; i++) {
                 double t = i / (double) SAMPLE_RATE;
                 double white = rng.nextDouble() * 2.0 - 1.0;
-                lp += (white - lp) * 0.22;
-                hp += (lp - hp) * 0.05;
-                double band = lp - hp;
+                lp += (white - lp) * 0.18;
+                double thump = lp * Math.exp(-t * 220.0) * 0.28;
 
-                double envNoise = Math.min(1.0, t / 0.03) * Math.exp(-t * 8.5);
-                double f = 1450.0 * Math.exp(-t * 2.2) + 320.0;
-                pShimmer += 2.0 * Math.PI * f / SAMPLE_RATE;
-                double envTone = Math.min(1.0, t / 0.015) * Math.exp(-t * 11.0);
+                double freq = 85.0 + 135.0 * Math.exp(-t * 145.0);
+                phase += 2.0 * Math.PI * freq / SAMPLE_RATE;
+                double env = Math.min(1.0, t / 0.002) * Math.exp(-t * 95.0);
+                double body = Math.sin(phase) * env * 0.44;
+                buf[i] = (float) ((thump + body) * 0.68);
+            }
+            return buf;
+        }
 
-                double s = band * envNoise * 0.24 + Math.sin(pShimmer) * envTone * 0.09;
-                buf[i] = (float) s;
+        // 風の引き＋砂粒がサラッと崩れ落ちるローパス崩壊音
+        private static float[] synthClose() {
+            int n = (int) (SAMPLE_RATE * 0.32f);
+            float[] buf = new float[n];
+            Random rng = new Random(404);
+            double lpAir = 0.0;
+            double hpAir = 0.0;
+            double lpGrain = 0.0;
+            double grainEnv = 0.0;
+            int nextGrainAt = 600;
+            for (int i = 0; i < n; i++) {
+                double t = i / (double) SAMPLE_RATE;
+                double white = rng.nextDouble() * 2.0 - 1.0;
+
+                // 柔らかく抜けるローパス風スウッシュ
+                double alpha = 0.035 + 0.22 * Math.exp(-t * 6.5);
+                lpAir += (white - lpAir) * alpha;
+                hpAir += (lpAir - hpAir) * 0.015;
+                double air = (lpAir - hpAir) * Math.min(1.0, t / 0.035) * Math.exp(-t * 8.2) * 0.32;
+
+                // 崩れ落ちる微細な砂粒・破片のパラパラ感
+                if (i >= nextGrainAt && t > 0.015 && t < 0.26) {
+                    grainEnv = 0.22 + rng.nextDouble() * 0.22;
+                    nextGrainAt = i + 220 + rng.nextInt(520);
+                }
+                grainEnv *= 0.965;
+                lpGrain += (white - lpGrain) * 0.35;
+                double crumble = (white - lpGrain) * grainEnv * Math.exp(-t * 5.5) * 0.24;
+
+                buf[i] = (float) (air + crumble);
             }
             return buf;
         }

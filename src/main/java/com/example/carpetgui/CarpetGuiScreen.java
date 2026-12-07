@@ -109,8 +109,7 @@ public class CarpetGuiScreen extends Screen {
     private record BgEntry(String key, String displayName, Path file, String resourcePath) {}
 
     // 言語設定（「ja」または「en」）
-    private static String uiLang = "ja";
-    private static String ruleLang = "ja";
+    private static String appLang = "ja";
 
     // 「設定」モーダル内のタブ定義
     private enum SettingsTab {
@@ -122,7 +121,7 @@ public class CarpetGuiScreen extends Screen {
             this.jaLabel = jaLabel;
             this.enLabel = enLabel;
         }
-        String label() { return "en".equals(uiLang) ? enLabel : jaLabel; }
+        String label() { return isEn() ? enLabel : jaLabel; }
     }
 
     private record SettingsTabRect(SettingsTab tab, int x, int y, int w, int h) {}
@@ -184,7 +183,7 @@ public class CarpetGuiScreen extends Screen {
             this.defaultColor = defaultColor;
         }
 
-        String label() { return "en".equals(uiLang) ? enLabel : jaLabel; }
+        String label() { return isEn() ? enLabel : jaLabel; }
     }
 
     private static final EnumMap<ColorSlot, Integer> THEME_COLORS = new EnumMap<>(ColorSlot.class);
@@ -266,9 +265,7 @@ public class CarpetGuiScreen extends Screen {
     private final List<SwatchRect> usedSwatchRects = new ArrayList<>();
 
     // 言語タブ用ボタン矩形
-    private int langUiJpX, langUiJpY, langUiEnX, langUiEnY, langUiBtnW, langUiBtnH;
-    private int langRuleJpX, langRuleJpY, langRuleEnX, langRuleEnY, langRuleBtnW, langRuleBtnH;
-    private int langBothJpX, langBothJpY, langBothEnX, langBothEnY, langBothBtnW, langBothBtnH;
+    private int langJpBtnX, langJpBtnY, langEnBtnX, langEnBtnY, langChoiceBtnW, langChoiceBtnH;
     private int langCloseBtnX, langCloseBtnY, langCloseBtnW, langCloseBtnH;
 
     private int modalX, modalY, modalW, modalH, modalCloseX, modalCloseY, modalCloseSize;
@@ -313,10 +310,8 @@ public class CarpetGuiScreen extends Screen {
 
     private enum UiSfx { TAP, TOGGLE, STAR, BACK, CLOSE }
 
-    private static boolean isEnUi() { return "en".equals(uiLang); }
-    private static boolean isEnRule() { return "en".equals(ruleLang); }
-
-    private static String trUi(String ja, String en) { return isEnUi() ? en : ja; }
+    private static boolean isEn() { return "en".equals(appLang); }
+    private static String trUi(String ja, String en) { return isEn() ? en : ja; }
 
     private static String getTabDisplayLabel(String tabId) {
         if (TAB_ALL_ID.equals(tabId)) return trUi("すべて", "All");
@@ -326,9 +321,9 @@ public class CarpetGuiScreen extends Screen {
     }
 
     private static String formatPresetStatusText(String key, int slot, int count) {
-        if ("saved".equals(key)) return isEnUi() ? ("P" + slot + " Saved (" + count + ")") : ("P" + slot + " 保存 (" + count + "件)");
-        if ("empty".equals(key)) return isEnUi() ? ("P" + slot + " Empty") : ("P" + slot + " は空です");
-        if ("applied".equals(key)) return isEnUi() ? ("P" + slot + " Applied (" + count + ")") : ("P" + slot + " 適用 (" + count + "件)");
+        if ("saved".equals(key)) return isEn() ? ("P" + slot + " Saved (" + count + ")") : ("P" + slot + " 保存 (" + count + "件)");
+        if ("empty".equals(key)) return isEn() ? ("P" + slot + " Empty") : ("P" + slot + " は空です");
+        if ("applied".equals(key)) return isEn() ? ("P" + slot + " Applied (" + count + ")") : ("P" + slot + " 適用 (" + count + "件)");
         return "";
     }
 
@@ -739,12 +734,11 @@ public class CarpetGuiScreen extends Screen {
     private static Path getSettingsFile() { return FabricLoader.getInstance().getConfigDir().resolve("carpetgui-settings.json"); }
     private static Path getBackgroundFolder() { return FabricLoader.getInstance().getConfigDir().resolve("carpetgui-bg"); }
 
-    private static String normalizeLang(String raw, String fallback) {
-        if (raw == null) return fallback;
+    private static String normalizeLang(String raw) {
+        if (raw == null) return "ja";
         String v = raw.trim().toLowerCase(Locale.ROOT);
         if (v.startsWith("en")) return "en";
-        if (v.startsWith("ja") || v.startsWith("jp")) return "ja";
-        return fallback;
+        return "ja";
     }
 
     private static String escapeJson(String s) {
@@ -778,8 +772,8 @@ public class CarpetGuiScreen extends Screen {
                 JsonObject obj = elem.getAsJsonObject();
                 if (obj.has("usePhotoBackground")) usePhotoBackground = obj.get("usePhotoBackground").getAsBoolean();
                 if (obj.has("selectedBackground")) selectedBgKey = obj.get("selectedBackground").getAsString();
-                if (obj.has("uiLanguage")) uiLang = normalizeLang(obj.get("uiLanguage").getAsString(), "ja");
-                if (obj.has("ruleLanguage")) ruleLang = normalizeLang(obj.get("ruleLanguage").getAsString(), uiLang);
+                if (obj.has("language")) appLang = normalizeLang(obj.get("language").getAsString());
+                else if (obj.has("uiLanguage")) appLang = normalizeLang(obj.get("uiLanguage").getAsString());
                 for (ColorSlot s : ColorSlot.values()) {
                     Integer v = parseHexColor(obj, s.jsonKey);
                     if (v == null) v = parseHexColor(obj, s.legacyKey);
@@ -795,8 +789,7 @@ public class CarpetGuiScreen extends Screen {
             if (file.getParent() != null) Files.createDirectories(file.getParent());
             StringBuilder sb = new StringBuilder("{\n  \"usePhotoBackground\": ").append(usePhotoBackground);
             sb.append(",\n  \"selectedBackground\": \"").append(escapeJson(selectedBgKey)).append("\"");
-            sb.append(",\n  \"uiLanguage\": \"").append(escapeJson(uiLang)).append("\"");
-            sb.append(",\n  \"ruleLanguage\": \"").append(escapeJson(ruleLang)).append("\"");
+            sb.append(",\n  \"language\": \"").append(escapeJson(appLang)).append("\"");
             for (ColorSlot s : ColorSlot.values()) {
                 sb.append(",\n  \"").append(s.jsonKey).append("\": \"").append(String.format(Locale.ROOT, "%08X", rawCol(s))).append("\"");
             }
@@ -1564,10 +1557,10 @@ public class CarpetGuiScreen extends Screen {
         selectColorSlot(this.activeColorSlot);
     }
 
-    private void closeSettingsModal(boolean saveColors) {
+    private void closeSettingsModal(boolean save) {
         this.draggingWheel = this.draggingBright = this.draggingAlpha = this.draggingPickerListBar = this.draggingModal = false;
         if (this.colorHexField != null) this.colorHexField.setFocused(false);
-        if (saveColors) saveSettingsToDisk();
+        if (save) saveSettingsToDisk();
         else for (var e : this.pickerBackupColors.entrySet()) THEME_COLORS.put(e.getKey(), e.getValue());
         this.settingsModalOpen = false;
     }
@@ -1586,9 +1579,8 @@ public class CarpetGuiScreen extends Screen {
         layoutSettingsModal();
     }
 
-    private void setLanguages(String newUiLang, String newRuleLang) {
-        uiLang = normalizeLang(newUiLang, uiLang);
-        ruleLang = normalizeLang(newRuleLang, ruleLang);
+    private void setAppLanguage(String newLang) {
+        appLang = normalizeLang(newLang);
         saveSettingsToDisk();
         layoutSettingsModal();
         if (this.activeSettingsTab == SettingsTab.COLOR) {
@@ -1648,8 +1640,8 @@ public class CarpetGuiScreen extends Screen {
 
     private void layoutSettingsModal() {
         boolean isLang = (this.activeSettingsTab == SettingsTab.LANG);
-        this.modalW = isLang ? Math.min(224, Math.max(188, this.width - 24)) : Math.min(286, Math.max(230, this.width - 20));
-        this.modalH = isLang ? Math.min(138, Math.max(118, this.height - 24)) : Math.min(154, Math.max(138, this.height - 20));
+        this.modalW = isLang ? Math.min(182, Math.max(152, this.width - 24)) : Math.min(286, Math.max(230, this.width - 20));
+        this.modalH = isLang ? Math.min(96, Math.max(84, this.height - 24)) : Math.min(154, Math.max(138, this.height - 20));
 
         int baseX = (this.width - this.modalW) / 2;
         int baseY = (this.height - this.modalH) / 2;
@@ -1678,22 +1670,19 @@ public class CarpetGuiScreen extends Screen {
         int topY = this.modalY + 18, availH = Math.max(82, (footerY - 4) - topY);
 
         if (isLang) {
-            int pairGap = 4, btnW = 36, btnH = 12;
+            int pairGap = 4, btnW = 36, btnH = 13;
             int rightEdge = this.modalX + this.modalW - 8;
-            this.langUiBtnW = btnW; this.langUiBtnH = btnH;
-            this.langUiEnX = rightEdge - btnW; this.langUiEnY = topY + 2;
-            this.langUiJpX = this.langUiEnX - pairGap - btnW; this.langUiJpY = this.langUiEnY;
+            this.langChoiceBtnW = btnW;
+            this.langChoiceBtnH = btnH;
+            this.langEnBtnX = rightEdge - btnW;
+            this.langEnBtnY = topY + 6;
+            this.langJpBtnX = this.langEnBtnX - pairGap - btnW;
+            this.langJpBtnY = this.langEnBtnY;
 
-            this.langRuleBtnW = btnW; this.langRuleBtnH = btnH;
-            this.langRuleEnX = rightEdge - btnW; this.langRuleEnY = this.langUiEnY + 18;
-            this.langRuleJpX = this.langRuleEnX - pairGap - btnW; this.langRuleJpY = this.langRuleEnY;
-
-            this.langBothBtnW = 54; this.langBothBtnH = btnH;
-            this.langBothJpX = this.modalX + 8; this.langBothJpY = this.langRuleEnY + 20;
-            this.langBothEnX = this.langBothJpX + this.langBothBtnW + 5; this.langBothEnY = this.langBothJpY;
-
-            this.langCloseBtnW = 46; this.langCloseBtnH = footerH;
-            this.langCloseBtnX = this.modalX + this.modalW - 8 - this.langCloseBtnW; this.langCloseBtnY = footerY;
+            this.langCloseBtnW = 46;
+            this.langCloseBtnH = footerH;
+            this.langCloseBtnX = this.modalX + this.modalW - 8 - this.langCloseBtnW;
+            this.langCloseBtnY = footerY;
         } else {
             this.pickerListX = this.modalX + 7;
             this.pickerListY = topY;
@@ -1831,25 +1820,16 @@ public class CarpetGuiScreen extends Screen {
     }
 
     private void renderLangTabContent(DrawContext ctx, int mx, int my) {
-        drawSmoothText(ctx, trUi("UI言語", "UI Language"), this.modalX + 8, this.langUiJpY + 2f, 0xFFF5F8FC);
-        drawChoiceBtn(ctx, this.langUiJpX, this.langUiJpY, this.langUiBtnW, this.langUiBtnH, "JP", isEnUi() ? "en" : "ja", "ja", mx, my);
-        drawChoiceBtn(ctx, this.langUiEnX, this.langUiEnY, this.langUiBtnW, this.langUiBtnH, "EN", isEnUi() ? "en" : "ja", "en", mx, my);
-
-        drawSmoothText(ctx, trUi("ルール説明", "Rule Info"), this.modalX + 8, this.langRuleJpY + 2f, 0xFFF5F8FC);
-        drawChoiceBtn(ctx, this.langRuleJpX, this.langRuleJpY, this.langRuleBtnW, this.langRuleBtnH, "JP", isEnRule() ? "en" : "ja", "ja", mx, my);
-        drawChoiceBtn(ctx, this.langRuleEnX, this.langRuleEnY, this.langRuleBtnW, this.langRuleBtnH, "EN", isEnRule() ? "en" : "ja", "en", mx, my);
-
-        drawModalBtn(ctx, this.langBothJpX, this.langBothJpY, this.langBothBtnW, this.langBothBtnH,
-                trUi("両方 JP", "All JP"), 0xFFD4DEE9, mx, my, false);
-        drawModalBtn(ctx, this.langBothEnX, this.langBothEnY, this.langBothBtnW, this.langBothBtnH,
-                trUi("両方 EN", "All EN"), 0xFF9FD0FF, mx, my, false);
+        drawSmoothText(ctx, trUi("言語", "Language"), this.modalX + 8, this.langJpBtnY + 2.5f, 0xFFF5F8FC);
+        drawChoiceBtn(ctx, this.langJpBtnX, this.langJpBtnY, this.langChoiceBtnW, this.langChoiceBtnH, "JP", "ja", mx, my);
+        drawChoiceBtn(ctx, this.langEnBtnX, this.langEnBtnY, this.langChoiceBtnW, this.langChoiceBtnH, "EN", "en", mx, my);
 
         drawModalBtn(ctx, this.langCloseBtnX, this.langCloseBtnY, this.langCloseBtnW, this.langCloseBtnH,
                 trUi("完了", "Done"), 0xFFFFFFFF, mx, my, true);
     }
 
-    private void drawChoiceBtn(DrawContext ctx, int x, int y, int w, int h, String label, String curCode, String targetCode, int mx, int my) {
-        boolean sel = curCode.equals(targetCode);
+    private void drawChoiceBtn(DrawContext ctx, int x, int y, int w, int h, String label, String targetCode, int mx, int my) {
+        boolean sel = targetCode.equals(appLang);
         boolean hov = !this.draggingModal && isInside(mx, my, x, y, w, h);
         int bg = sel ? 0xB83D82E8 : (hov ? 0x8C3A4658 : 0x68242D3B);
         int bd = sel ? 0xFFAAD4FF : (hov ? 0xDDFFFFFF : 0x88DCE8F8);
@@ -1988,23 +1968,11 @@ public class CarpetGuiScreen extends Screen {
         }
 
         if (this.activeSettingsTab == SettingsTab.LANG) {
-            if (isInside(mx, my, this.langUiJpX, this.langUiJpY, this.langUiBtnW, this.langUiBtnH)) {
-                setLanguages("ja", ruleLang); playSfx(UiSfx.TOGGLE); return true;
+            if (isInside(mx, my, this.langJpBtnX, this.langJpBtnY, this.langChoiceBtnW, this.langChoiceBtnH)) {
+                setAppLanguage("ja"); playSfx(UiSfx.TOGGLE); return true;
             }
-            if (isInside(mx, my, this.langUiEnX, this.langUiEnY, this.langUiBtnW, this.langUiBtnH)) {
-                setLanguages("en", ruleLang); playSfx(UiSfx.TOGGLE); return true;
-            }
-            if (isInside(mx, my, this.langRuleJpX, this.langRuleJpY, this.langRuleBtnW, this.langRuleBtnH)) {
-                setLanguages(uiLang, "ja"); playSfx(UiSfx.TOGGLE); return true;
-            }
-            if (isInside(mx, my, this.langRuleEnX, this.langRuleEnY, this.langRuleBtnW, this.langRuleBtnH)) {
-                setLanguages(uiLang, "en"); playSfx(UiSfx.TOGGLE); return true;
-            }
-            if (isInside(mx, my, this.langBothJpX, this.langBothJpY, this.langBothBtnW, this.langBothBtnH)) {
-                setLanguages("ja", "ja"); playSfx(UiSfx.TOGGLE); return true;
-            }
-            if (isInside(mx, my, this.langBothEnX, this.langBothEnY, this.langBothBtnW, this.langBothBtnH)) {
-                setLanguages("en", "en"); playSfx(UiSfx.TOGGLE); return true;
+            if (isInside(mx, my, this.langEnBtnX, this.langEnBtnY, this.langChoiceBtnW, this.langChoiceBtnH)) {
+                setAppLanguage("en"); playSfx(UiSfx.TOGGLE); return true;
             }
             if (isInside(mx, my, this.langCloseBtnX, this.langCloseBtnY, this.langCloseBtnW, this.langCloseBtnH)) {
                 playSfx(UiSfx.BACK); closeSettingsModal(true); return true;
@@ -2477,8 +2445,8 @@ public class CarpetGuiScreen extends Screen {
         updateFilteredRules();
 
         StringBuilder warm = new StringBuilder(
-                "すべて変更済みプリセット永続的一時キャンセル変更を保存選択肢デフォルトオンオフ適用件空背景写真ワールド設定カラー言語明るさ不透明度完了戻す全初期化使用中の色コピー済貼付選択フォルダを開く閉じるありません内蔵UI言語ルール説明両方JPEN"
-                        + "AllModifiedPresetsPermanentTempCancelSaveOptionsDefaultOnOffAppliedEmptyBackgroundPhotoWorldSettingsColorLangBrightnessOpacityDoneResetAllUsedColorsCopiedPasteSelectOpenFolderCloseNoimagesBuilt-inUILanguageRuleInfoBothJPEN");
+                "すべて変更済みプリセット永続的一時キャンセル変更を保存選択肢デフォルトオンオフ適用件空背景写真ワールド設定カラー言語明るさ不透明度完了戻す全初期化使用中の色コピー済貼付選択フォルダを開く閉じるありません内蔵JPEN"
+                        + "AllModifiedPresetsPermanentTempCancelSaveOptionsDefaultOnOffAppliedEmptyBackgroundPhotoWorldSettingsColorLangBrightnessOpacityDoneResetAllUsedColorsCopiedPasteSelectOpenFolderCloseNoimagesBuilt-inLanguageJPEN");
         for (ColorSlot s : ColorSlot.values()) warm.append(s.jaLabel).append(s.enLabel);
         for (SettingsTab st : SettingsTab.values()) warm.append(st.jaLabel).append(st.enLabel);
         SmoothFont.ensureChars(warm.toString(), false);
@@ -2576,22 +2544,9 @@ public class CarpetGuiScreen extends Screen {
 
     private String detectModSource(CarpetRule<?> rule) { return ruleSources.getOrDefault(rule, "Carpet"); }
 
+    // 詳細説明は常に日本語（JP）を優先して取得
     private String getLocalizedDescription(CarpetRule<?> rule) {
         String name = rule.name(), k = name.toLowerCase(Locale.ROOT);
-        if (isEnRule()) {
-            if (MOD_DESC_EN.containsKey(k)) return stripFormattingCodes(joinDescAndExtra(MOD_DESC_EN.get(k), MOD_EXTRA_EN.get(k)));
-            String rt = getRuntimeCarpetDesc(rule);
-            if (rt != null && !rt.isBlank() && !containsJapanese(rt)) return stripFormattingCodes(joinDescAndExtra(rt, getRuntimeCarpetExtras(rule)));
-            for (String pfx : new String[]{"carpet", "carpettisaddition", "cca", "gca", "igny"}) {
-                String key = pfx + ".rule." + name + ".desc";
-                if (I18n.hasTranslation(key)) {
-                    String tr = I18n.translate(key);
-                    if (!containsJapanese(tr)) return stripFormattingCodes(tr);
-                }
-            }
-            return name + " (Default: " + RuleHelper.toRuleString(rule.defaultValue()) + ")";
-        }
-
         String tr = CarpetGuiTranslations.getDescription(name);
         if (tr != null && !tr.isBlank()) return stripFormattingCodes(tr);
         if (MOD_DESC_JA.containsKey(k)) return stripFormattingCodes(joinDescAndExtra(MOD_DESC_JA.get(k), MOD_EXTRA_JA.get(k)));
@@ -2606,16 +2561,6 @@ public class CarpetGuiScreen extends Screen {
         return stripFormattingCodes(CarpetGuiTranslations.getRuleName(name));
     }
 
-    private static boolean containsJapanese(String s) {
-        if (s == null) return false;
-        for (int i = 0; i < s.length(); i++) {
-            Character.UnicodeBlock ub = Character.UnicodeBlock.of(s.charAt(i));
-            if (ub == Character.UnicodeBlock.HIRAGANA || ub == Character.UnicodeBlock.KATAKANA
-                    || ub == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS) return true;
-        }
-        return false;
-    }
-
     private static String joinDescAndExtra(String d, List<String> ex) {
         if (ex == null || ex.isEmpty()) return d;
         StringBuilder sb = new StringBuilder(d);
@@ -2624,12 +2569,12 @@ public class CarpetGuiScreen extends Screen {
     }
 
     private String getRuleTitleText(String rawName) {
-        if (isEnRule()) return rawName;
+        if (isEn()) return rawName;
         return stripFormattingCodes(CarpetGuiTranslations.getRuleName(rawName));
     }
 
     private String extractJapaneseNameOnly(String raw) {
-        if (isEnRule()) return raw;
+        if (isEn()) return raw;
         String full = CarpetGuiTranslations.getRuleName(raw);
         int idx = full.lastIndexOf(" (");
         return (idx > 0 && full.endsWith(")")) ? full.substring(0, idx) : full;
@@ -2924,7 +2869,7 @@ public class CarpetGuiScreen extends Screen {
             else { fVal = formatRuleValueStr(curV); rW = textWidth(fVal); vX = sepX - rW - 6; }
 
             int availW = Math.max(10, sepX - rW - 34);
-            if (isEnRule()) {
+            if (isEn()) {
                 drawSmoothText(ctx, trimSmoothText(rule.name(), availW, true), 22, y + 9.5f, uiCol(ColorSlot.RULE_JP));
             } else {
                 drawSmoothText(ctx, trimSmoothText(extractJapaneseNameOnly(rule.name()), availW, true), 22, y + 5f, uiCol(ColorSlot.RULE_JP));
@@ -2971,7 +2916,7 @@ public class CarpetGuiScreen extends Screen {
         int cTop = pY + 6, cBot = pY + pH - 6, cView = Math.max(10, cBot - cTop);
         if (selectedRule != null) {
             String title = getRuleTitleText(selectedRule.name());
-            String defLabel = isEnRule() ? "Default: " : "デフォルト: ";
+            String defLabel = trUi("デフォルト: ", "Default: ");
             String tag = "[" + detectModSource(selectedRule) + "]  " + defLabel + RuleHelper.toRuleString(selectedRule.defaultValue());
             String desc = getLocalizedDescription(selectedRule);
             if (SmoothFont.ensureReady()) {

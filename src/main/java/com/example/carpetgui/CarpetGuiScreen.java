@@ -107,12 +107,12 @@ public class CarpetGuiScreen extends Screen {
     private static final Identifier TEX_DISSOLVE = Identifier.of("carpetgui", "dynamic/dissolve_frame");
     private static boolean uiTexturesReady = false;
 
-    // カスタム背景画像ステート（config/carpetgui-bg.png / .jpg / .jpeg）
+    // カスタム背景画像ステート（config/carpetgui-bg* または Mod内蔵リソース）
     private static final int CUSTOM_BG_MAX_DIM = 1920;
     private static boolean customBgAvailable = false;
     private static int customBgW = 0;
     private static int customBgH = 0;
-    private static Path customBgLoadedPath = null;
+    private static String customBgSourceKey = null;
     private static long customBgLastModified = -1L;
 
     // ルール変更・プリセット適用時のチャット通知ブロック用
@@ -122,22 +122,22 @@ public class CarpetGuiScreen extends Screen {
     // ガラス風カラーパレット
     private static final int BACKDROP_TOP = 0x5206080E;
     private static final int BACKDROP_BOTTOM = 0x8204060A;
-    private static final int PHOTO_OVERLAY_TOP = 0x2E06080E;
-    private static final int PHOTO_OVERLAY_BOTTOM = 0x5404060A;
-    private static final int SURFACE_CARD = 0x6E2A313D;
-    private static final int SURFACE_CARD_HOVER = 0x8C3A4454;
-    private static final int SURFACE_CARD_ACTIVE = 0x9C2D4668;
-    private static final int SURFACE_PANEL = 0x68202630;
-    private static final int SURFACE_CTRL = 0x7A2A3240;
+    private static final int PHOTO_OVERLAY_TOP = 0x42080C14;
+    private static final int PHOTO_OVERLAY_BOTTOM = 0x6A060A10;
+    private static final int SURFACE_CARD = 0x76242B37;
+    private static final int SURFACE_CARD_HOVER = 0x94354050;
+    private static final int SURFACE_CARD_ACTIVE = 0xA62B4568;
+    private static final int SURFACE_PANEL = 0x761D232D;
+    private static final int SURFACE_CTRL = 0x84262E3C;
 
     private static final int BORDER_CARD = 0x9AE8EFF8;
     private static final int BORDER_HOVER = 0xDDFFFFFF;
     private static final int BORDER_ACTIVE = 0xFF7CC4FF;
     private static final int BORDER_MODIFIED = 0xFFFFDF80;
 
-    private static final int TXT_MAIN = 0xFFF4F7FB;
-    private static final int TXT_SUB = 0xFFC4CEDC;
-    private static final int TXT_DIM = 0xFF8692A4;
+    private static final int TXT_MAIN = 0xFFF5F8FC;
+    private static final int TXT_SUB = 0xFFC6D0DE;
+    private static final int TXT_DIM = 0xFF8C98AA;
     private static final int ACCENT_SKY = 0xFF9FD0FF;
     private static final int ACCENT_GOLD = 0xFFFFD966;
     private static final int ACCENT_OK = 0xFF6EE7A0;
@@ -256,10 +256,10 @@ public class CarpetGuiScreen extends Screen {
         CLOSE
     }
 
-    // 実モニター解像度1:1 ＋ 2倍スーパーサンプリングによるモダンサンセリフ描画エンジン
+    // 実モニター解像度1:1 ＋ 2倍スーパーサンプリングによるコンパクト・モダンサンセリフ描画エンジン
     private static final class SmoothFont {
         private static final int ATLAS_SIZE = 2048;
-        private static final float BASE_GUI_FONT_SIZE = 8.9f;
+        private static final float BASE_GUI_FONT_SIZE = 7.5f;
         private static final int SS = 2;
         private static final int PAD_1X = 1;
 
@@ -322,7 +322,7 @@ public class CarpetGuiScreen extends Screen {
         private static final Map<Integer, Glyph> GLYPHS = new HashMap<>();
         private static BufferedImage scratch;
         private static Graphics2D g2;
-        private static float baselineOffsetGui = 6.6f;
+        private static float baselineOffsetGui = 6.2f;
 
         private static void loadCustomFontIfPresent() {
             if (customFontChecked) return;
@@ -354,7 +354,7 @@ public class CarpetGuiScreen extends Screen {
 
             try {
                 builtGuiScale = curScale;
-                float bakePx = (float) Math.max(18.0, BASE_GUI_FONT_SIZE * curScale * SS);
+                float bakePx = (float) Math.max(15.0, BASE_GUI_FONT_SIZE * curScale * SS);
 
                 loadCustomFontIfPresent();
                 buildFontChains(bakePx);
@@ -934,82 +934,127 @@ public class CarpetGuiScreen extends Screen {
         GlassSoundEngine.play(sfx, vol);
     }
 
-    // --- カスタム背景画像読み込み・描画 ---
+    // --- カスタム背景画像読み込み・描画（config優先・二重拡張子対応・Mod内蔵フォールバック） ---
+
+    private static Path findConfigBackgroundFile() {
+        Path cfgDir = FabricLoader.getInstance().getConfigDir();
+        if (!Files.isDirectory(cfgDir)) return null;
+
+        // 定番ファイル名を優先チェック
+        String[] exactNames = {
+                "carpetgui-bg.png",
+                "carpetgui-bg.jpg",
+                "carpetgui-bg.jpeg",
+                "carpetgui-bg.png.jpg",
+                "carpetgui-bg.png.jpeg",
+                "carpetgui-bg.jpg.png"
+        };
+        for (String name : exactNames) {
+            Path p = cfgDir.resolve(name);
+            if (Files.isRegularFile(p)) return p;
+        }
+
+        // その他 "carpetgui-bg*" で始まる画像ファイルも自動検出
+        try (var stream = Files.list(cfgDir)) {
+            return stream
+                    .filter(Files::isRegularFile)
+                    .filter(p -> {
+                        String fn = p.getFileName().toString().toLowerCase(Locale.ROOT);
+                        return fn.startsWith("carpetgui-bg")
+                                && (fn.endsWith(".png") || fn.endsWith(".jpg") || fn.endsWith(".jpeg"));
+                    })
+                    .sorted(Comparator.comparing(p -> p.getFileName().toString().toLowerCase(Locale.ROOT)))
+                    .findFirst()
+                    .orElse(null);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
 
     private static synchronized void reloadCustomBackgroundIfNeeded() {
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc == null || mc.getTextureManager() == null) return;
 
-        Path cfgDir = FabricLoader.getInstance().getConfigDir();
-        Path[] candidates = {
-                cfgDir.resolve("carpetgui-bg.png"),
-                cfgDir.resolve("carpetgui-bg.jpg"),
-                cfgDir.resolve("carpetgui-bg.jpeg")
-        };
-
-        Path found = null;
-        for (Path p : candidates) {
-            if (Files.isRegularFile(p)) {
-                found = p;
-                break;
-            }
-        }
-
-        if (found == null) {
-            customBgAvailable = false;
-            customBgLoadedPath = null;
-            customBgLastModified = -1L;
-            return;
-        }
-
-        try {
-            long lastMod = Files.getLastModifiedTime(found).toMillis();
-            if (customBgAvailable && found.equals(customBgLoadedPath) && lastMod == customBgLastModified) {
-                return;
-            }
-
-            BufferedImage src = ImageIO.read(found.toFile());
-            if (src == null || src.getWidth() <= 0 || src.getHeight() <= 0) {
-                customBgAvailable = false;
-                return;
-            }
-
-            int sw = src.getWidth();
-            int sh = src.getHeight();
-            int dw = sw;
-            int dh = sh;
-            if (sw > CUSTOM_BG_MAX_DIM || sh > CUSTOM_BG_MAX_DIM) {
-                double scale = Math.min((double) CUSTOM_BG_MAX_DIM / sw, (double) CUSTOM_BG_MAX_DIM / sh);
-                dw = Math.max(1, (int) Math.round(sw * scale));
-                dh = Math.max(1, (int) Math.round(sh * scale));
-            }
-
-            BufferedImage argb = new BufferedImage(dw, dh, BufferedImage.TYPE_INT_ARGB);
-            Graphics2D g = argb.createGraphics();
-            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
-            g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
-            g.drawImage(src, 0, 0, dw, dh, null);
-            g.dispose();
-
-            NativeImage img = new NativeImage(dw, dh, true);
-            for (int y = 0; y < dh; y++) {
-                for (int x = 0; x < dw; x++) {
-                    img.setColorArgb(x, y, argb.getRGB(x, y));
+        // 1. config フォルダ内のカスタム画像を最優先
+        Path configFile = findConfigBackgroundFile();
+        if (configFile != null) {
+            try {
+                String key = "file:" + configFile.toAbsolutePath();
+                long lastMod = Files.getLastModifiedTime(configFile).toMillis();
+                if (customBgAvailable && key.equals(customBgSourceKey) && lastMod == customBgLastModified) {
+                    return;
                 }
+                BufferedImage src = ImageIO.read(configFile.toFile());
+                if (registerCustomBackgroundImage(mc, src, key, lastMod)) {
+                    return;
+                }
+            } catch (Throwable ignored) {
             }
-
-            NativeImageBackedTexture tex = new NativeImageBackedTexture(img);
-            tex.setFilter(true, false);
-            mc.getTextureManager().registerTexture(TEX_CUSTOM_BG, tex);
-
-            customBgW = dw;
-            customBgH = dh;
-            customBgLoadedPath = found;
-            customBgLastModified = lastMod;
-            customBgAvailable = true;
-        } catch (Throwable ignored) {
-            customBgAvailable = false;
         }
+
+        // 2. Mod内蔵リソース（assets/carpetgui/textures/gui/bg.jpg or bg.png）
+        String[] bundledPaths = {
+                "/assets/carpetgui/textures/gui/bg.jpg",
+                "/assets/carpetgui/textures/gui/bg.png",
+                "/assets/carpetgui/textures/gui/bg.jpeg"
+        };
+        for (String resPath : bundledPaths) {
+            String key = "res:" + resPath;
+            if (customBgAvailable && key.equals(customBgSourceKey)) {
+                return;
+            }
+            try (InputStream is = CarpetGuiScreen.class.getResourceAsStream(resPath)) {
+                if (is == null) continue;
+                BufferedImage src = ImageIO.read(is);
+                if (registerCustomBackgroundImage(mc, src, key, 0L)) {
+                    return;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+
+        customBgAvailable = false;
+        customBgSourceKey = null;
+        customBgLastModified = -1L;
+    }
+
+    private static boolean registerCustomBackgroundImage(MinecraftClient mc, BufferedImage src, String key, long lastMod) {
+        if (src == null || src.getWidth() <= 0 || src.getHeight() <= 0) return false;
+
+        int sw = src.getWidth();
+        int sh = src.getHeight();
+        int dw = sw;
+        int dh = sh;
+        if (sw > CUSTOM_BG_MAX_DIM || sh > CUSTOM_BG_MAX_DIM) {
+            double scale = Math.min((double) CUSTOM_BG_MAX_DIM / sw, (double) CUSTOM_BG_MAX_DIM / sh);
+            dw = Math.max(1, (int) Math.round(sw * scale));
+            dh = Math.max(1, (int) Math.round(sh * scale));
+        }
+
+        BufferedImage argb = new BufferedImage(dw, dh, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = argb.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+        g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+        g.drawImage(src, 0, 0, dw, dh, null);
+        g.dispose();
+
+        NativeImage img = new NativeImage(dw, dh, true);
+        for (int y = 0; y < dh; y++) {
+            for (int x = 0; x < dw; x++) {
+                img.setColorArgb(x, y, argb.getRGB(x, y));
+            }
+        }
+
+        NativeImageBackedTexture tex = new NativeImageBackedTexture(img);
+        tex.setFilter(true, false);
+        mc.getTextureManager().registerTexture(TEX_CUSTOM_BG, tex);
+
+        customBgW = dw;
+        customBgH = dh;
+        customBgSourceKey = key;
+        customBgLastModified = lastMod;
+        customBgAvailable = true;
+        return true;
     }
 
     private void renderCustomBackground(DrawContext context, float alpha) {
@@ -1031,7 +1076,8 @@ public class CarpetGuiScreen extends Screen {
             regW = customBgW;
             regH = Math.max(1, Math.min(customBgH, (int) Math.round(customBgW / screenAspect)));
             u = 0.0f;
-            v = (customBgH - regH) * 0.5f;
+            // 正方形・縦長イラストで顔が見切れにくいよう中央よりやや上寄りにフィット
+            v = (customBgH - regH) * 0.42f;
         }
 
         int a = Math.max(0, Math.min(255, Math.round(255.0f * alpha)));
@@ -2995,8 +3041,8 @@ public class CarpetGuiScreen extends Screen {
         int maxRight = getSearchInputX() - 6;
         int availW = Math.max(80, maxRight - startX);
 
-        float utilScale = 0.85f;
-        float modScale = 0.94f;
+        float utilScale = 0.90f;
+        float modScale = 0.98f;
 
         int count = tabs.size();
         if (count > 0) {
@@ -3022,7 +3068,7 @@ public class CarpetGuiScreen extends Screen {
             }
 
             int barW = Math.min(availW, totalIdeal + 4);
-            drawGlassBox(context, startX, barY, barW, barH, 8, 0x48161C26, 0x52DCE8F8);
+            drawGlassBox(context, startX, barY, barW, barH, 8, 0x5A161C26, 0x5CDCE8F8);
             recordMaskRect(startX, barY, barW, barH, 8);
 
             int innerX = startX + 2;
@@ -3208,8 +3254,8 @@ public class CarpetGuiScreen extends Screen {
             String jpName = extractJapaneseNameOnly(rule.name());
             String enName = rule.name();
 
-            drawSmoothText(context, trimSmoothText(jpName, availW, true), nameStartX, y + 4, TXT_MAIN);
-            drawSmoothText(context, trimSmoothText(enName, availW, true), nameStartX, y + 15, TXT_SUB);
+            drawSmoothText(context, trimSmoothText(jpName, availW, true), nameStartX, y + 4.5f, TXT_MAIN);
+            drawSmoothText(context, trimSmoothText(enName, availW, true), nameStartX, y + 14.5f, TXT_SUB);
 
             if (isOn || isOff) {
                 drawToggleSwitch(context, rule.name(), resetSepX - 6, y + boxH / 2, isOn);
@@ -3296,7 +3342,8 @@ public class CarpetGuiScreen extends Screen {
             List<String> titleLines = wrapSmoothLines(titleStr, Math.max(40, panelWidth - 20), true);
             List<String> descLines = wrapSmoothLines(desc, panelWidth - 20, false);
 
-            int totalContentH = 2 + (titleLines.size() * 11) + 2 + 14 + (descLines.size() * 11);
+            int lineStep = 10;
+            int totalContentH = 2 + (titleLines.size() * lineStep) + 3 + 13 + (descLines.size() * lineStep);
             this.detailMaxScroll = Math.max(0, totalContentH - contentViewH);
             this.detailScrollOffset = Math.max(0, Math.min(this.detailMaxScroll, this.detailScrollOffset));
 
@@ -3304,23 +3351,23 @@ public class CarpetGuiScreen extends Screen {
 
             int curY = panelY + 8 - this.detailScrollOffset;
             for (String tLine : titleLines) {
-                if (curY + 11 >= contentTop && curY <= contentBottom) {
+                if (curY + lineStep >= contentTop && curY <= contentBottom) {
                     drawSmoothText(context, tLine, panelX + 8, curY, TXT_MAIN, true);
                 }
-                curY += 11;
+                curY += lineStep;
             }
 
-            curY += 2;
-            if (curY + 11 >= contentTop && curY <= contentBottom) {
+            curY += 3;
+            if (curY + lineStep >= contentTop && curY <= contentBottom) {
                 drawSmoothText(context, trimSmoothText(modTag, panelWidth - 20, false), panelX + 8, curY, ACCENT_SKY);
             }
-            curY += 14;
+            curY += 13;
 
             for (String line : descLines) {
-                if (curY + 11 >= contentTop && curY <= contentBottom && !line.isEmpty()) {
+                if (curY + lineStep >= contentTop && curY <= contentBottom && !line.isEmpty()) {
                     drawSmoothText(context, line, panelX + 8, curY, TXT_SUB);
                 }
-                curY += 11;
+                curY += lineStep;
             }
 
             context.disableScissor();

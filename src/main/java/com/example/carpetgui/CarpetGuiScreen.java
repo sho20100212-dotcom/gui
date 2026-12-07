@@ -26,6 +26,7 @@ import org.lwjgl.BufferUtils;
 import org.lwjgl.glfw.GLFW;
 import org.lwjgl.opengl.GL11;
 
+import javax.imageio.ImageIO;
 import javax.sound.sampled.AudioFormat;
 import javax.sound.sampled.AudioSystem;
 import javax.sound.sampled.DataLine;
@@ -42,6 +43,7 @@ import java.awt.font.FontRenderContext;
 import java.awt.font.GlyphVector;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -101,8 +103,17 @@ public class CarpetGuiScreen extends Screen {
     private static final Identifier TEX_CLEAR = Identifier.of("carpetgui", "dynamic/clear_icon");
     private static final Identifier TEX_ARROW_DOWN = Identifier.of("carpetgui", "dynamic/arrow_down");
     private static final Identifier TEX_ARROW_UP = Identifier.of("carpetgui", "dynamic/arrow_up");
+    private static final Identifier TEX_CUSTOM_BG = Identifier.of("carpetgui", "dynamic/custom_bg");
     private static final Identifier TEX_DISSOLVE = Identifier.of("carpetgui", "dynamic/dissolve_frame");
     private static boolean uiTexturesReady = false;
+
+    // カスタム背景画像ステート（config/carpetgui-bg.png / .jpg / .jpeg）
+    private static final int CUSTOM_BG_MAX_DIM = 1920;
+    private static boolean customBgAvailable = false;
+    private static int customBgW = 0;
+    private static int customBgH = 0;
+    private static Path customBgLoadedPath = null;
+    private static long customBgLastModified = -1L;
 
     // ルール変更・プリセット適用時のチャット通知ブロック用
     private static volatile long suppressGameMsgUntilMs = 0L;
@@ -111,6 +122,8 @@ public class CarpetGuiScreen extends Screen {
     // ガラス風カラーパレット
     private static final int BACKDROP_TOP = 0x5206080E;
     private static final int BACKDROP_BOTTOM = 0x8204060A;
+    private static final int PHOTO_OVERLAY_TOP = 0x2E06080E;
+    private static final int PHOTO_OVERLAY_BOTTOM = 0x5404060A;
     private static final int SURFACE_CARD = 0x6E2A313D;
     private static final int SURFACE_CARD_HOVER = 0x8C3A4454;
     private static final int SURFACE_CARD_ACTIVE = 0x9C2D4668;
@@ -122,9 +135,9 @@ public class CarpetGuiScreen extends Screen {
     private static final int BORDER_ACTIVE = 0xFF7CC4FF;
     private static final int BORDER_MODIFIED = 0xFFFFDF80;
 
-    private static final int TXT_MAIN = 0xFFF7F9FC;
-    private static final int TXT_SUB = 0xFFC0CAD8;
-    private static final int TXT_DIM = 0xFF8490A2;
+    private static final int TXT_MAIN = 0xFFF4F7FB;
+    private static final int TXT_SUB = 0xFFC4CEDC;
+    private static final int TXT_DIM = 0xFF8692A4;
     private static final int ACCENT_SKY = 0xFF9FD0FF;
     private static final int ACCENT_GOLD = 0xFFFFD966;
     private static final int ACCENT_OK = 0xFF6EE7A0;
@@ -243,15 +256,12 @@ public class CarpetGuiScreen extends Screen {
         CLOSE
     }
 
-    // 高精細・細身アンチエイリアスフォントエンジン（影なしフラット描画・ノイズ除去）
+    // 実モニター解像度1:1 ＋ 2倍スーパーサンプリングによるモダンサンセリフ描画エンジン
     private static final class SmoothFont {
         private static final int ATLAS_SIZE = 2048;
-        private static final int FONT_PX = 36;
-        private static final float RENDER_SCALE = 4.75f;
-        private static final int PAD = 2;
-        private static final int SCRATCH_SIZE = 112;
-        private static final int ORIGIN_X = 32;
-        private static final int ORIGIN_Y = 74;
+        private static final float BASE_GUI_FONT_SIZE = 8.9f;
+        private static final int SS = 2;
+        private static final int PAD_1X = 1;
 
         private static final class AtlasPage {
             final Identifier id;
@@ -281,9 +291,9 @@ public class CarpetGuiScreen extends Screen {
             final int pageIndex;
             final int u, v, w, h;
             final int xOffset, yOffset;
-            final float advance;
+            final float advanceReal;
 
-            Glyph(int pageIndex, int u, int v, int w, int h, int xOffset, int yOffset, float advance) {
+            Glyph(int pageIndex, int u, int v, int w, int h, int xOffset, int yOffset, float advanceReal) {
                 this.pageIndex = pageIndex;
                 this.u = u;
                 this.v = v;
@@ -291,30 +301,69 @@ public class CarpetGuiScreen extends Screen {
                 this.h = h;
                 this.xOffset = xOffset;
                 this.yOffset = yOffset;
-                this.advance = advance;
+                this.advanceReal = advanceReal;
             }
         }
 
-        private static boolean initTried = false;
         private static boolean available = false;
-        private static final List<Font> REGULAR_CHAIN = new ArrayList<>();
-        private static final List<Font> TITLE_CHAIN = new ArrayList<>();
+        private static double builtGuiScale = -1.0;
+        private static int scratchSize = 128;
+        private static int originX = 32;
+        private static int originY = 92;
+
+        private static Font customFontBase = null;
+        private static boolean customFontChecked = false;
+        private static final List<Font> LATIN_CHAIN = new ArrayList<>();
+        private static final List<Font> CJK_CHAIN = new ArrayList<>();
+        private static final List<Font> TITLE_LATIN_CHAIN = new ArrayList<>();
+        private static final List<Font> TITLE_CJK_CHAIN = new ArrayList<>();
+
         private static final List<AtlasPage> PAGES = new ArrayList<>();
         private static final Map<Integer, Glyph> GLYPHS = new HashMap<>();
         private static BufferedImage scratch;
         private static Graphics2D g2;
         private static float baselineOffsetGui = 6.6f;
 
+        private static void loadCustomFontIfPresent() {
+            if (customFontChecked) return;
+            customFontChecked = true;
+            Path cfgDir = FabricLoader.getInstance().getConfigDir();
+            Path[] candidates = {
+                    cfgDir.resolve("carpetgui-font.ttf"),
+                    cfgDir.resolve("carpetgui-font.otf")
+            };
+            for (Path p : candidates) {
+                if (Files.isRegularFile(p)) {
+                    try (InputStream is = Files.newInputStream(p)) {
+                        customFontBase = Font.createFont(Font.TRUETYPE_FONT, is);
+                        return;
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+        }
+
         static synchronized boolean ensureReady() {
-            if (initTried) return available;
-            initTried = true;
+            MinecraftClient mc = MinecraftClient.getInstance();
+            if (mc == null || mc.getTextureManager() == null || mc.getWindow() == null) return false;
+
+            double curScale = Math.max(1.0, Math.min(6.0, mc.getWindow().getScaleFactor()));
+            if (available && Math.abs(curScale - builtGuiScale) < 0.01) {
+                return true;
+            }
+
             try {
-                MinecraftClient mc = MinecraftClient.getInstance();
-                if (mc == null || mc.getTextureManager() == null) return false;
+                builtGuiScale = curScale;
+                float bakePx = (float) Math.max(18.0, BASE_GUI_FONT_SIZE * curScale * SS);
 
-                buildFontChains();
+                loadCustomFontIfPresent();
+                buildFontChains(bakePx);
 
-                scratch = new BufferedImage(SCRATCH_SIZE, SCRATCH_SIZE, BufferedImage.TYPE_INT_ARGB);
+                scratchSize = Math.max(128, ((int) Math.ceil(bakePx * 2.5f) + 1) & ~1);
+                originX = (scratchSize / 4) & ~1;
+                originY = ((int) (scratchSize * 0.72f)) & ~1;
+
+                scratch = new BufferedImage(scratchSize, scratchSize, BufferedImage.TYPE_INT_ARGB);
                 g2 = scratch.createGraphics();
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
                 g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
@@ -322,14 +371,15 @@ public class CarpetGuiScreen extends Screen {
                 g2.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
                 g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
 
-                Font refFont = REGULAR_CHAIN.get(0);
+                Font refLat = LATIN_CHAIN.get(0);
+                Font refCjk = CJK_CHAIN.get(0);
                 FontRenderContext frc = g2.getFontRenderContext();
-                Rectangle bLat = refFont.createGlyphVector(frc, "A").getPixelBounds(frc, 0.0f, 0.0f);
-                Rectangle bJa = refFont.canDisplay('あ')
-                        ? refFont.createGlyphVector(frc, "あ").getPixelBounds(frc, 0.0f, 0.0f)
+                Rectangle bLat = refLat.createGlyphVector(frc, "A").getPixelBounds(frc, 0.0f, 0.0f);
+                Rectangle bJa = refCjk.canDisplay('あ')
+                        ? refCjk.createGlyphVector(frc, "あ").getPixelBounds(frc, 0.0f, 0.0f)
                         : bLat;
-                float centerRel = ((bLat.y + bLat.height * 0.5f) + (bJa.y + bJa.height * 0.5f)) * 0.5f;
-                baselineOffsetGui = 4.0f - (centerRel / RENDER_SCALE);
+                float centerRelBake = ((bLat.y + bLat.height * 0.5f) + (bJa.y + bJa.height * 0.5f)) * 0.5f;
+                baselineOffsetGui = 4.0f - (float) (centerRelBake / (SS * curScale));
 
                 PAGES.clear();
                 GLYPHS.clear();
@@ -349,9 +399,20 @@ public class CarpetGuiScreen extends Screen {
             }
         }
 
-        private static void buildFontChains() {
-            REGULAR_CHAIN.clear();
-            TITLE_CHAIN.clear();
+        private static void buildFontChains(float bakePx) {
+            LATIN_CHAIN.clear();
+            CJK_CHAIN.clear();
+            TITLE_LATIN_CHAIN.clear();
+            TITLE_CJK_CHAIN.clear();
+
+            if (customFontBase != null) {
+                Font customReg = customFontBase.deriveFont(Font.PLAIN, bakePx);
+                Font customTitle = customFontBase.deriveFont(Font.BOLD, bakePx);
+                LATIN_CHAIN.add(customReg);
+                CJK_CHAIN.add(customReg);
+                TITLE_LATIN_CHAIN.add(customTitle);
+                TITLE_CJK_CHAIN.add(customTitle);
+            }
 
             Set<String> installed = new HashSet<>();
             try {
@@ -361,55 +422,75 @@ public class CarpetGuiScreen extends Screen {
             } catch (Throwable ignored) {
             }
 
-            String[] regularCandidates = {
-                    "Yu Gothic UI Semilight",
+            String[] latinCandidates = {
+                    "Inter",
+                    "MiSans",
+                    "HarmonyOS Sans",
+                    "SF Pro Text",
+                    "SF Pro Display",
+                    "Noto Sans",
+                    "Roboto",
+                    "Aptos",
+                    "BIZ UDPGothic",
+                    "Yu Gothic Medium",
+                    "Hiragino Sans",
                     "Yu Gothic UI",
+                    "Segoe UI",
+                    "Arial"
+            };
+            String[] cjkCandidates = {
                     "BIZ UDPGothic",
                     "Noto Sans JP",
                     "Noto Sans CJK JP",
                     "Hiragino Sans",
-                    "Meiryo UI",
-                    "Meiryo",
-                    "MS UI Gothic",
-                    "Segoe UI Symbol",
-                    "Segoe UI"
-            };
-            String[] titleCandidates = {
+                    "Yu Gothic Medium",
                     "Yu Gothic UI",
-                    "BIZ UDPGothic",
-                    "Noto Sans JP",
-                    "Noto Sans CJK JP",
-                    "Hiragino Sans",
+                    "Yu Gothic",
                     "Meiryo UI",
                     "Meiryo",
-                    "MS UI Gothic",
-                    "Segoe UI Symbol",
-                    "Segoe UI"
+                    "MS UI Gothic"
             };
 
-            for (String name : regularCandidates) {
+            for (String name : latinCandidates) {
                 if (installed.contains(name)) {
-                    REGULAR_CHAIN.add(new Font(name, Font.PLAIN, FONT_PX));
+                    LATIN_CHAIN.add(new Font(name, Font.PLAIN, 1).deriveFont(Font.PLAIN, bakePx));
+                    TITLE_LATIN_CHAIN.add(new Font(name, Font.PLAIN, 1).deriveFont(Font.PLAIN, bakePx));
                 }
             }
-            for (String name : titleCandidates) {
+            for (String name : cjkCandidates) {
                 if (installed.contains(name)) {
-                    TITLE_CHAIN.add(new Font(name, Font.PLAIN, FONT_PX));
+                    CJK_CHAIN.add(new Font(name, Font.PLAIN, 1).deriveFont(Font.PLAIN, bakePx));
+                    TITLE_CJK_CHAIN.add(new Font(name, Font.PLAIN, 1).deriveFont(Font.PLAIN, bakePx));
                 }
             }
 
-            REGULAR_CHAIN.add(new Font(Font.SANS_SERIF, Font.PLAIN, FONT_PX));
-            REGULAR_CHAIN.add(new Font(Font.DIALOG, Font.PLAIN, FONT_PX));
-            TITLE_CHAIN.add(new Font(Font.SANS_SERIF, Font.PLAIN, FONT_PX));
-            TITLE_CHAIN.add(new Font(Font.DIALOG, Font.PLAIN, FONT_PX));
+            Font defSans = new Font(Font.SANS_SERIF, Font.PLAIN, 1).deriveFont(Font.PLAIN, bakePx);
+            Font defDlg = new Font(Font.DIALOG, Font.PLAIN, 1).deriveFont(Font.PLAIN, bakePx);
+            LATIN_CHAIN.add(defSans);
+            LATIN_CHAIN.add(defDlg);
+            CJK_CHAIN.add(defSans);
+            CJK_CHAIN.add(defDlg);
+            TITLE_LATIN_CHAIN.add(defSans);
+            TITLE_LATIN_CHAIN.add(defDlg);
+            TITLE_CJK_CHAIN.add(defSans);
+            TITLE_CJK_CHAIN.add(defDlg);
         }
 
         private static Font selectFontForChar(char c, boolean title) {
-            List<Font> chain = title ? TITLE_CHAIN : REGULAR_CHAIN;
-            for (Font f : chain) {
+            boolean isAscii = (c >= 0x20 && c <= 0x7E);
+            List<Font> primary = isAscii
+                    ? (title ? TITLE_LATIN_CHAIN : LATIN_CHAIN)
+                    : (title ? TITLE_CJK_CHAIN : CJK_CHAIN);
+            for (Font f : primary) {
                 if (f.canDisplay(c)) return f;
             }
-            return chain.get(0);
+            List<Font> secondary = isAscii
+                    ? (title ? TITLE_CJK_CHAIN : CJK_CHAIN)
+                    : (title ? TITLE_LATIN_CHAIN : LATIN_CHAIN);
+            for (Font f : secondary) {
+                if (f.canDisplay(c)) return f;
+            }
+            return primary.get(0);
         }
 
         private static Glyph getOrBake(char c, boolean title) {
@@ -423,34 +504,35 @@ public class CarpetGuiScreen extends Screen {
             String s = String.valueOf(c);
             GlyphVector gv = useFont.createGlyphVector(frc, s);
 
-            float advance = 0.0f;
+            float advBake = 0.0f;
             if (gv.getNumGlyphs() > 0) {
-                advance = gv.getGlyphMetrics(0).getAdvanceX();
+                advBake = gv.getGlyphMetrics(0).getAdvanceX();
             }
-            if (advance <= 0.01f) {
+            if (advBake <= 0.01f) {
                 FontMetrics fm = g2.getFontMetrics();
-                advance = Math.max(1.0f, fm.charWidth(c));
+                advBake = Math.max(1.0f, fm.charWidth(c));
             }
+            float advReal = advBake / SS;
 
-            Rectangle bounds = gv.getPixelBounds(frc, (float) ORIGIN_X, (float) ORIGIN_Y);
+            Rectangle bounds = gv.getPixelBounds(frc, (float) originX, (float) originY);
             if (bounds.width <= 0 || bounds.height <= 0) {
-                Glyph empty = new Glyph(0, 0, 0, 0, 0, 0, 0, advance);
+                Glyph empty = new Glyph(0, 0, 0, 0, 0, 0, 0, advReal);
                 GLYPHS.put(key, empty);
                 return empty;
             }
 
-            int sx0 = Math.max(0, bounds.x - PAD);
-            int sy0 = Math.max(0, bounds.y - PAD);
-            int sx1 = Math.min(SCRATCH_SIZE, bounds.x + bounds.width + PAD);
-            int sy1 = Math.min(SCRATCH_SIZE, bounds.y + bounds.height + PAD);
-            int cellW = Math.max(1, sx1 - sx0);
-            int cellH = Math.max(1, sy1 - sy0);
+            int sx0 = Math.max(0, ((bounds.x - SS * PAD_1X) & ~1));
+            int sy0 = Math.max(0, ((bounds.y - SS * PAD_1X) & ~1));
+            int sx1 = Math.min(scratchSize, ((bounds.x + bounds.width + SS * PAD_1X + 1) & ~1));
+            int sy1 = Math.min(scratchSize, ((bounds.y + bounds.height + SS * PAD_1X + 1) & ~1));
+            int cellW = Math.max(1, (sx1 - sx0) / SS);
+            int cellH = Math.max(1, (sy1 - sy0) / SS);
 
             g2.setComposite(AlphaComposite.Clear);
-            g2.fillRect(0, 0, SCRATCH_SIZE, SCRATCH_SIZE);
+            g2.fillRect(0, 0, scratchSize, scratchSize);
             g2.setComposite(AlphaComposite.SrcOver);
             g2.setColor(Color.WHITE);
-            g2.drawGlyphVector(gv, (float) ORIGIN_X, (float) ORIGIN_Y);
+            g2.drawGlyphVector(gv, (float) originX, (float) originY);
 
             AtlasPage page = PAGES.get(PAGES.size() - 1);
             if (page.cursorX + cellW + 2 >= ATLAS_SIZE) {
@@ -464,7 +546,7 @@ public class CarpetGuiScreen extends Screen {
                     page = new AtlasPage(PAGES.size(), mc);
                     PAGES.add(page);
                 } else {
-                    Glyph empty = new Glyph(0, 0, 0, 0, 0, 0, 0, advance);
+                    Glyph empty = new Glyph(0, 0, 0, 0, 0, 0, 0, advReal);
                     GLYPHS.put(key, empty);
                     return empty;
                 }
@@ -473,13 +555,19 @@ public class CarpetGuiScreen extends Screen {
             int pageIdx = PAGES.size() - 1;
             int u = page.cursorX;
             int v = page.cursorY;
-            double gamma = title ? 1.04 : 1.18;
+            double gamma = title ? 0.88 : 0.96;
 
             for (int py = 0; py < cellH; py++) {
+                int by = sy0 + py * SS;
                 for (int px = 0; px < cellW; px++) {
-                    int a = (scratch.getRGB(sx0 + px, sy0 + py) >>> 24) & 0xFF;
-                    int slimA = (a >= 8) ? (int) Math.round(255.0 * Math.pow(a / 255.0, gamma)) : 0;
-                    page.image.setColorArgb(u + px, v + py, (slimA << 24) | 0x00FFFFFF);
+                    int bx = sx0 + px * SS;
+                    int aSum = ((scratch.getRGB(bx, by) >>> 24) & 0xFF)
+                            + ((scratch.getRGB(bx + 1, by) >>> 24) & 0xFF)
+                            + ((scratch.getRGB(bx, by + 1) >>> 24) & 0xFF)
+                            + ((scratch.getRGB(bx + 1, by + 1) >>> 24) & 0xFF);
+                    int a = (aSum + 2) >> 2;
+                    int outA = (a >= 6) ? (int) Math.round(255.0 * Math.pow(a / 255.0, gamma)) : 0;
+                    page.image.setColorArgb(u + px, v + py, (outA << 24) | 0x00FFFFFF);
                 }
             }
 
@@ -487,7 +575,9 @@ public class CarpetGuiScreen extends Screen {
             if (cellH > page.rowHeight) page.rowHeight = cellH;
             page.dirty = true;
 
-            Glyph created = new Glyph(pageIdx, u, v, cellW, cellH, sx0 - ORIGIN_X, sy0 - ORIGIN_Y, advance);
+            int xOffReal = (sx0 - originX) / SS;
+            int yOffReal = (sy0 - originY) / SS;
+            Glyph created = new Glyph(pageIdx, u, v, cellW, cellH, xOffReal, yOffReal, advReal);
             GLYPHS.put(key, created);
             return created;
         }
@@ -513,16 +603,16 @@ public class CarpetGuiScreen extends Screen {
 
         static float getWidth(String text, boolean title) {
             if (text == null || text.isEmpty() || !ensureReady()) return 0.0f;
-            float w = 0.0f;
+            float wReal = 0.0f;
             for (int i = 0; i < text.length(); i++) {
                 char c = text.charAt(i);
                 if (c == '\r' || c == '\n') continue;
-                w += getOrBake(c, title).advance;
+                wReal += getOrBake(c, title).advanceReal;
             }
-            return w / RENDER_SCALE;
+            return (float) (wReal / builtGuiScale);
         }
 
-        static void draw(DrawContext context, String text, float x, float y, int color, boolean title) {
+        static void draw(DrawContext context, String text, float x, float y, int color, boolean title, boolean snapPixel) {
             if (text == null || text.isEmpty() || !ensureReady()) return;
             ensureChars(text, title);
             uploadAllDirty();
@@ -530,10 +620,13 @@ public class CarpetGuiScreen extends Screen {
             int alpha = (color >>> 24) & 0xFF;
             if (alpha == 0) return;
 
-            float invScale = 1.0f / RENDER_SCALE;
+            float scale = (float) builtGuiScale;
+            float invScale = 1.0f / scale;
+            float drawX = snapPixel ? (Math.round(x * scale) * invScale) : x;
+            float drawY = snapPixel ? (Math.round((y + baselineOffsetGui) * scale) * invScale) : (y + baselineOffsetGui);
 
             context.getMatrices().push();
-            context.getMatrices().translate(x, y + baselineOffsetGui, 0.0f);
+            context.getMatrices().translate(drawX, drawY, 0.0f);
             context.getMatrices().scale(invScale, invScale, 1.0f);
 
             float penX = 0.0f;
@@ -547,7 +640,7 @@ public class CarpetGuiScreen extends Screen {
                             Math.round(penX) + g.xOffset, g.yOffset,
                             g.u, g.v, g.w, g.h, g.w, g.h, ATLAS_SIZE, ATLAS_SIZE, color);
                 }
-                penX += g.advance;
+                penX += g.advanceReal;
             }
 
             context.getMatrices().pop();
@@ -841,7 +934,113 @@ public class CarpetGuiScreen extends Screen {
         GlassSoundEngine.play(sfx, vol);
     }
 
-    // --- テキスト描画ヘルパー（影なし細身滑らかフォント＋自動フォールバック） ---
+    // --- カスタム背景画像読み込み・描画 ---
+
+    private static synchronized void reloadCustomBackgroundIfNeeded() {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (mc == null || mc.getTextureManager() == null) return;
+
+        Path cfgDir = FabricLoader.getInstance().getConfigDir();
+        Path[] candidates = {
+                cfgDir.resolve("carpetgui-bg.png"),
+                cfgDir.resolve("carpetgui-bg.jpg"),
+                cfgDir.resolve("carpetgui-bg.jpeg")
+        };
+
+        Path found = null;
+        for (Path p : candidates) {
+            if (Files.isRegularFile(p)) {
+                found = p;
+                break;
+            }
+        }
+
+        if (found == null) {
+            customBgAvailable = false;
+            customBgLoadedPath = null;
+            customBgLastModified = -1L;
+            return;
+        }
+
+        try {
+            long lastMod = Files.getLastModifiedTime(found).toMillis();
+            if (customBgAvailable && found.equals(customBgLoadedPath) && lastMod == customBgLastModified) {
+                return;
+            }
+
+            BufferedImage src = ImageIO.read(found.toFile());
+            if (src == null || src.getWidth() <= 0 || src.getHeight() <= 0) {
+                customBgAvailable = false;
+                return;
+            }
+
+            int sw = src.getWidth();
+            int sh = src.getHeight();
+            int dw = sw;
+            int dh = sh;
+            if (sw > CUSTOM_BG_MAX_DIM || sh > CUSTOM_BG_MAX_DIM) {
+                double scale = Math.min((double) CUSTOM_BG_MAX_DIM / sw, (double) CUSTOM_BG_MAX_DIM / sh);
+                dw = Math.max(1, (int) Math.round(sw * scale));
+                dh = Math.max(1, (int) Math.round(sh * scale));
+            }
+
+            BufferedImage argb = new BufferedImage(dw, dh, BufferedImage.TYPE_INT_ARGB);
+            Graphics2D g = argb.createGraphics();
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+            g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+            g.drawImage(src, 0, 0, dw, dh, null);
+            g.dispose();
+
+            NativeImage img = new NativeImage(dw, dh, true);
+            for (int y = 0; y < dh; y++) {
+                for (int x = 0; x < dw; x++) {
+                    img.setColorArgb(x, y, argb.getRGB(x, y));
+                }
+            }
+
+            NativeImageBackedTexture tex = new NativeImageBackedTexture(img);
+            tex.setFilter(true, false);
+            mc.getTextureManager().registerTexture(TEX_CUSTOM_BG, tex);
+
+            customBgW = dw;
+            customBgH = dh;
+            customBgLoadedPath = found;
+            customBgLastModified = lastMod;
+            customBgAvailable = true;
+        } catch (Throwable ignored) {
+            customBgAvailable = false;
+        }
+    }
+
+    private void renderCustomBackground(DrawContext context, float alpha) {
+        if (!customBgAvailable || customBgW <= 0 || customBgH <= 0 || alpha <= 0.005f) return;
+
+        double screenAspect = (double) this.width / Math.max(1, this.height);
+        double imgAspect = (double) customBgW / Math.max(1, customBgH);
+        int regW;
+        int regH;
+        float u;
+        float v;
+
+        if (imgAspect > screenAspect) {
+            regH = customBgH;
+            regW = Math.max(1, Math.min(customBgW, (int) Math.round(customBgH * screenAspect)));
+            u = (customBgW - regW) * 0.5f;
+            v = 0.0f;
+        } else {
+            regW = customBgW;
+            regH = Math.max(1, Math.min(customBgH, (int) Math.round(customBgW / screenAspect)));
+            u = 0.0f;
+            v = (customBgH - regH) * 0.5f;
+        }
+
+        int a = Math.max(0, Math.min(255, Math.round(255.0f * alpha)));
+        int tint = (a << 24) | 0x00FFFFFF;
+        context.drawTexture(RenderLayer::getGuiTextured, TEX_CUSTOM_BG,
+                0, 0, u, v, this.width, this.height, regW, regH, customBgW, customBgH, tint);
+    }
+
+    // --- テキスト描画ヘルパー（1:1実解像度サンセリフ＋自動フォールバック） ---
 
     private static String stripFormattingCodes(String text) {
         if (text == null || text.indexOf('§') < 0) return text;
@@ -863,7 +1062,7 @@ public class CarpetGuiScreen extends Screen {
     private void drawSmoothText(DrawContext context, String text, float x, float y, int color, boolean title) {
         if (text == null || text.isEmpty()) return;
         if (SmoothFont.ensureReady()) {
-            SmoothFont.draw(context, text, x, y, color, title);
+            SmoothFont.draw(context, text, x, y, color, title, true);
         } else {
             context.drawText(this.textRenderer, text, Math.round(x), Math.round(y), color, false);
         }
@@ -873,11 +1072,11 @@ public class CarpetGuiScreen extends Screen {
         drawSmoothText(context, text, x, y, color, false);
     }
 
-    private void drawSmoothCenteredText(DrawContext context, String text, float centerX, float y, int color, boolean title) {
+    private void drawSmoothCenteredText(DrawContext context, String text, float centerX, float y, int color, boolean title, boolean snapPixel) {
         if (text == null || text.isEmpty()) return;
         if (SmoothFont.ensureReady()) {
             float w = SmoothFont.getWidth(text, title);
-            SmoothFont.draw(context, text, centerX - w * 0.5f, y, color, title);
+            SmoothFont.draw(context, text, centerX - w * 0.5f, y, color, title, snapPixel);
         } else {
             int w = this.textRenderer.getWidth(text);
             context.drawText(this.textRenderer, text, Math.round(centerX - w * 0.5f), Math.round(y), color, false);
@@ -885,7 +1084,7 @@ public class CarpetGuiScreen extends Screen {
     }
 
     private void drawSmoothCenteredText(DrawContext context, String text, float centerX, float y, int color) {
-        drawSmoothCenteredText(context, text, centerX, y, color, false);
+        drawSmoothCenteredText(context, text, centerX, y, color, false, true);
     }
 
     private String trimSmoothText(String text, int maxWidth, boolean ellipsis) {
@@ -988,7 +1187,7 @@ public class CarpetGuiScreen extends Screen {
 
                 ctx.enableScissor(fx - 1, fy - 2, fx + fw + 1, fy + fh + 2);
                 if (!txt.isEmpty()) {
-                    SmoothFont.draw(ctx, txt, fx - scrollX, textY, TXT_MAIN, false);
+                    SmoothFont.draw(ctx, txt, fx - scrollX, textY, TXT_MAIN, false, true);
                 }
                 if (this.isFocused() && ((System.currentTimeMillis() / 500L) % 2L == 0L)) {
                     int cx = Math.round(fx + curX - scrollX);
@@ -1922,11 +2121,20 @@ public class CarpetGuiScreen extends Screen {
         float p = this.closeProgress;
         float bgFade = Math.max(0.0f, 1.0f - p * 1.25f);
         if (bgFade > 0.01f) {
-            int topA = (int) (((BACKDROP_TOP >>> 24) & 0xFF) * bgFade);
-            int botA = (int) (((BACKDROP_BOTTOM >>> 24) & 0xFF) * bgFade);
-            context.fillGradient(0, 0, this.width, this.height,
-                    (topA << 24) | (BACKDROP_TOP & 0x00FFFFFF),
-                    (botA << 24) | (BACKDROP_BOTTOM & 0x00FFFFFF));
+            if (customBgAvailable) {
+                renderCustomBackground(context, bgFade);
+                int topA = (int) (((PHOTO_OVERLAY_TOP >>> 24) & 0xFF) * bgFade);
+                int botA = (int) (((PHOTO_OVERLAY_BOTTOM >>> 24) & 0xFF) * bgFade);
+                context.fillGradient(0, 0, this.width, this.height,
+                        (topA << 24) | (PHOTO_OVERLAY_TOP & 0x00FFFFFF),
+                        (botA << 24) | (PHOTO_OVERLAY_BOTTOM & 0x00FFFFFF));
+            } else {
+                int topA = (int) (((BACKDROP_TOP >>> 24) & 0xFF) * bgFade);
+                int botA = (int) (((BACKDROP_BOTTOM >>> 24) & 0xFF) * bgFade);
+                context.fillGradient(0, 0, this.width, this.height,
+                        (topA << 24) | (BACKDROP_TOP & 0x00FFFFFF),
+                        (botA << 24) | (BACKDROP_BOTTOM & 0x00FFFFFF));
+            }
         }
 
         float eased = (float) Math.pow(p, 1.08);
@@ -2220,6 +2428,7 @@ public class CarpetGuiScreen extends Screen {
         super.init();
         ensureChatFilterRegistered();
         ensureUiTextures();
+        reloadCustomBackgroundIfNeeded();
         SmoothFont.ensureReady();
         GlassSoundEngine.initIfNeeded();
         lastTimeNs = System.nanoTime();
@@ -2685,8 +2894,13 @@ public class CarpetGuiScreen extends Screen {
             this.capturedUiRects.clear();
         }
 
-        this.applyBlur();
-        context.fillGradient(0, 0, this.width, this.height, BACKDROP_TOP, BACKDROP_BOTTOM);
+        if (customBgAvailable) {
+            renderCustomBackground(context, 1.0f);
+            context.fillGradient(0, 0, this.width, this.height, PHOTO_OVERLAY_TOP, PHOTO_OVERLAY_BOTTOM);
+        } else {
+            this.applyBlur();
+            context.fillGradient(0, 0, this.width, this.height, BACKDROP_TOP, BACKDROP_BOTTOM);
+        }
 
         int effMouseX = this.capturePending ? -1000 : mouseX;
         int effMouseY = this.capturePending ? -1000 : mouseY;
@@ -2878,7 +3092,7 @@ public class CarpetGuiScreen extends Screen {
                     context.getMatrices().push();
                     context.getMatrices().translate(tr.x + tr.w / 2.0f, centerY, 0.0f);
                     context.getMatrices().scale(scale, scale, 1.0f);
-                    drawSmoothCenteredText(context, tr.name, 0.0f, -4.0f, textColor);
+                    drawSmoothCenteredText(context, tr.name, 0.0f, -4.0f, textColor, false, false);
                     context.getMatrices().pop();
                 }
             }

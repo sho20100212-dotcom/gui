@@ -758,7 +758,7 @@ public class CarpetGuiScreen extends Screen {
     private static boolean isSupportedImageFile(Path p) {
         if (!Files.isRegularFile(p)) return false;
         String fn = p.getFileName().toString().toLowerCase(Locale.ROOT);
-        return fn.endsWith(".png") || fn.endsWith(".jpg") || fn.endsWith(".jpeg");
+        return fn.endsWith(".png") || fn.endsWith(".jpg") || fn.endsWith(".jpeg") || fn.endsWith(".gif") || fn.endsWith(".bmp");
     }
 
     private static long safeLastModified(Path p) { try { return Files.getLastModifiedTime(p).toMillis(); } catch (Throwable ignored) { return 0L; } }

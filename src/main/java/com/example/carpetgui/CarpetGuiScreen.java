@@ -62,8 +62,8 @@ import java.util.stream.Collectors;
 
 public class CarpetGuiScreen extends Screen {
     private static final String TAB_FAVORITES = "FAVORITES";
-    private static final String TAB_ALL = "すべて";
-    private static final String TAB_MODIFIED = "変更済み";
+    private static final String TAB_ALL_ID = "ALL";
+    private static final String TAB_MODIFIED_ID = "MODIFIED";
     private static final String TAB_CCA = "Crystal";
     private static final int TOP_BAR_HEIGHT = 24;
     private static final int CONTENT_TOP = 28;
@@ -108,12 +108,21 @@ public class CarpetGuiScreen extends Screen {
 
     private record BgEntry(String key, String displayName, Path file, String resourcePath) {}
 
-    // 「設定」モーダル内のタブ定義（今後ここへタブを追加して拡張可能）
-    private enum SettingsTab {
-        COLOR("カラー");
+    // 言語設定（「ja」または「en」）
+    private static String uiLang = "ja";
+    private static String ruleLang = "ja";
 
-        final String label;
-        SettingsTab(String label) { this.label = label; }
+    // 「設定」モーダル内のタブ定義
+    private enum SettingsTab {
+        COLOR("カラー", "Color"),
+        LANG("言語", "Lang");
+
+        final String jaLabel, enLabel;
+        SettingsTab(String jaLabel, String enLabel) {
+            this.jaLabel = jaLabel;
+            this.enLabel = enLabel;
+        }
+        String label() { return "en".equals(uiLang) ? enLabel : jaLabel; }
     }
 
     private record SettingsTabRect(SettingsTab tab, int x, int y, int w, int h) {}
@@ -148,31 +157,34 @@ public class CarpetGuiScreen extends Screen {
 
     // 15項目に厳選したカラー設定
     private enum ColorSlot {
-        RULE_JP("ルール名 (日本語)", "colRuleJp", "colTxtMain", 0xFFF5F8FC),
-        RULE_EN("ルール名 (英語ID)", "colRuleEn", "colTxtSub", 0xFFC6D0DE),
-        TAB_TEXT("タブ文字 (通常)", "colTabText", "colTxtSub", 0xFFC6D0DE),
-        TAB_TEXT_ACTIVE("タブ文字 (選択中)", "colTabTextActive", "colTxtMain", 0xFFF5F8FC),
-        TAB_BAR_BG("タブバー背景", "colTabBarBg", null, 0x5A161C26),
-        TAB_ACTIVE_BG("選択タブ背景", "colTabActiveBg", "colCardActiveBg", 0xA62B4568),
-        TAB_ACTIVE_BORDER("選択タブ枠線・下線", "colTabActiveBorder", null, 0xFF7CC4FF),
-        RESET_ICON("リセットアイコン", "colResetIcon", null, 0xFFC6D0DE),
-        CARD_BG("カード背景", "colCardBg", "colSurface", 0x76242B37),
-        CARD_ACTIVE_BG("選択カード背景", "colCardActiveBg", null, 0xA62B4568),
-        CARD_ACTIVE_BORDER("選択カード枠線", "colCardActiveBorder", null, 0xFF7CC4FF),
-        BORDER("通常枠線", "colBorder", null, 0x9AE8EFF8),
-        BOTTOM_BTN_TEXT("右下ボタン (文字)", "colBottomBtnText", "colBtnText", 0xFFF5F8FC),
-        BOTTOM_BTN_BG("右下ボタン (背景)", "colBottomBtnBg", "colBtnBg", 0x84262E3C),
-        BG_OVERLAY("背景暗幕", "colBgOverlay", null, 0x6A060A10);
+        RULE_JP("ルール名 (日本語)", "Rule Name (JP)", "colRuleJp", "colTxtMain", 0xFFF5F8FC),
+        RULE_EN("ルール名 (英語ID)", "Rule Name (ID)", "colRuleEn", "colTxtSub", 0xFFC6D0DE),
+        TAB_TEXT("タブ文字 (通常)", "Tab Text", "colTabText", "colTxtSub", 0xFFC6D0DE),
+        TAB_TEXT_ACTIVE("タブ文字 (選択中)", "Tab Text (Active)", "colTabTextActive", "colTxtMain", 0xFFF5F8FC),
+        TAB_BAR_BG("タブバー背景", "Tab Bar BG", "colTabBarBg", null, 0x5A161C26),
+        TAB_ACTIVE_BG("選択タブ背景", "Active Tab BG", "colTabActiveBg", "colCardActiveBg", 0xA62B4568),
+        TAB_ACTIVE_BORDER("選択タブ枠線・下線", "Active Tab Border", "colTabActiveBorder", null, 0xFF7CC4FF),
+        RESET_ICON("リセットアイコン", "Reset Icon", "colResetIcon", null, 0xFFC6D0DE),
+        CARD_BG("カード背景", "Card BG", "colCardBg", "colSurface", 0x76242B37),
+        CARD_ACTIVE_BG("選択カード背景", "Selected Card BG", "colCardActiveBg", null, 0xA62B4568),
+        CARD_ACTIVE_BORDER("選択カード枠線", "Selected Card Border", "colCardActiveBorder", null, 0xFF7CC4FF),
+        BORDER("通常枠線", "Border", "colBorder", null, 0x9AE8EFF8),
+        BOTTOM_BTN_TEXT("右下ボタン (文字)", "Bottom Btn Text", "colBottomBtnText", "colBtnText", 0xFFF5F8FC),
+        BOTTOM_BTN_BG("右下ボタン (背景)", "Bottom Btn BG", "colBottomBtnBg", "colBtnBg", 0x84262E3C),
+        BG_OVERLAY("背景暗幕", "Backdrop Tint", "colBgOverlay", null, 0x6A060A10);
 
-        final String label, jsonKey, legacyKey;
+        final String jaLabel, enLabel, jsonKey, legacyKey;
         final int defaultColor;
 
-        ColorSlot(String label, String jsonKey, String legacyKey, int defaultColor) {
-            this.label = label;
+        ColorSlot(String jaLabel, String enLabel, String jsonKey, String legacyKey, int defaultColor) {
+            this.jaLabel = jaLabel;
+            this.enLabel = enLabel;
             this.jsonKey = jsonKey;
             this.legacyKey = legacyKey;
             this.defaultColor = defaultColor;
         }
+
+        String label() { return "en".equals(uiLang) ? enLabel : jaLabel; }
     }
 
     private static final EnumMap<ColorSlot, Integer> THEME_COLORS = new EnumMap<>(ColorSlot.class);
@@ -191,7 +203,7 @@ public class CarpetGuiScreen extends Screen {
 
     private final List<String> tabs = new ArrayList<>();
     private final List<TabRect> tabRects = new ArrayList<>();
-    private String selectedTab = TAB_ALL;
+    private String selectedTab = TAB_ALL_ID;
 
     private final List<CarpetRule<?>> allRules = new ArrayList<>();
     private final Map<CarpetRule<?>, String> ruleSources = new IdentityHashMap<>();
@@ -230,7 +242,8 @@ public class CarpetGuiScreen extends Screen {
     private boolean presetMenuOpen = false;
     private int selectedPresetSlot = 1;
     private int presetAreaX, presetAreaW, presetToggleY, presetToggleH, presetSlotsY, presetSlotsH, presetActionsY, presetActionsH;
-    private String presetStatusMsg = "";
+    private String presetStatusKey = "";
+    private int presetStatusSlot = 1, presetStatusCount = 0;
     private long presetStatusExpireMs = 0L;
 
     // 「設定」モーダル（タブ切替対応）
@@ -251,6 +264,12 @@ public class CarpetGuiScreen extends Screen {
     private long copyFeedbackUntilMs = 0L;
     private long blinkStartMs = 0L;
     private final List<SwatchRect> usedSwatchRects = new ArrayList<>();
+
+    // 言語タブ用ボタン矩形
+    private int langUiJpX, langUiJpY, langUiEnX, langUiEnY, langUiBtnW, langUiBtnH;
+    private int langRuleJpX, langRuleJpY, langRuleEnX, langRuleEnY, langRuleBtnW, langRuleBtnH;
+    private int langBothJpX, langBothJpY, langBothEnX, langBothEnY, langBothBtnW, langBothBtnH;
+    private int langCloseBtnX, langCloseBtnY, langCloseBtnW, langCloseBtnH;
 
     private int modalX, modalY, modalW, modalH, modalCloseX, modalCloseY, modalCloseSize;
     private int pickerListX, pickerListY, pickerListW, pickerListH;
@@ -293,6 +312,25 @@ public class CarpetGuiScreen extends Screen {
     private int dissolveRngState = 1337;
 
     private enum UiSfx { TAP, TOGGLE, STAR, BACK, CLOSE }
+
+    private static boolean isEnUi() { return "en".equals(uiLang); }
+    private static boolean isEnRule() { return "en".equals(ruleLang); }
+
+    private static String trUi(String ja, String en) { return isEnUi() ? en : ja; }
+
+    private static String getTabDisplayLabel(String tabId) {
+        if (TAB_ALL_ID.equals(tabId)) return trUi("すべて", "All");
+        if (TAB_MODIFIED_ID.equals(tabId)) return trUi("変更済み", "Modified");
+        if ("内蔵背景".equals(tabId)) return trUi("内蔵背景", "Built-in");
+        return tabId;
+    }
+
+    private static String formatPresetStatusText(String key, int slot, int count) {
+        if ("saved".equals(key)) return isEnUi() ? ("P" + slot + " Saved (" + count + ")") : ("P" + slot + " 保存 (" + count + "件)");
+        if ("empty".equals(key)) return isEnUi() ? ("P" + slot + " Empty") : ("P" + slot + " は空です");
+        if ("applied".equals(key)) return isEnUi() ? ("P" + slot + " Applied (" + count + ")") : ("P" + slot + " 適用 (" + count + "件)");
+        return "";
+    }
 
     private static int rawCol(ColorSlot s) { return THEME_COLORS.getOrDefault(s, s.defaultColor); }
 
@@ -697,9 +735,17 @@ public class CarpetGuiScreen extends Screen {
                 ? this.client.options.getSoundVolume(SoundCategory.MASTER) : 0.8f);
     }
 
-    // 設定・写真フォルダ・背景画像管理
+    // 設定・言語・写真フォルダ・背景画像管理
     private static Path getSettingsFile() { return FabricLoader.getInstance().getConfigDir().resolve("carpetgui-settings.json"); }
     private static Path getBackgroundFolder() { return FabricLoader.getInstance().getConfigDir().resolve("carpetgui-bg"); }
+
+    private static String normalizeLang(String raw, String fallback) {
+        if (raw == null) return fallback;
+        String v = raw.trim().toLowerCase(Locale.ROOT);
+        if (v.startsWith("en")) return "en";
+        if (v.startsWith("ja") || v.startsWith("jp")) return "ja";
+        return fallback;
+    }
 
     private static String escapeJson(String s) {
         return s == null ? "" : s.replace("\\", "\\\\").replace("\"", "\\\"");
@@ -732,6 +778,8 @@ public class CarpetGuiScreen extends Screen {
                 JsonObject obj = elem.getAsJsonObject();
                 if (obj.has("usePhotoBackground")) usePhotoBackground = obj.get("usePhotoBackground").getAsBoolean();
                 if (obj.has("selectedBackground")) selectedBgKey = obj.get("selectedBackground").getAsString();
+                if (obj.has("uiLanguage")) uiLang = normalizeLang(obj.get("uiLanguage").getAsString(), "ja");
+                if (obj.has("ruleLanguage")) ruleLang = normalizeLang(obj.get("ruleLanguage").getAsString(), uiLang);
                 for (ColorSlot s : ColorSlot.values()) {
                     Integer v = parseHexColor(obj, s.jsonKey);
                     if (v == null) v = parseHexColor(obj, s.legacyKey);
@@ -747,6 +795,8 @@ public class CarpetGuiScreen extends Screen {
             if (file.getParent() != null) Files.createDirectories(file.getParent());
             StringBuilder sb = new StringBuilder("{\n  \"usePhotoBackground\": ").append(usePhotoBackground);
             sb.append(",\n  \"selectedBackground\": \"").append(escapeJson(selectedBgKey)).append("\"");
+            sb.append(",\n  \"uiLanguage\": \"").append(escapeJson(uiLang)).append("\"");
+            sb.append(",\n  \"ruleLanguage\": \"").append(escapeJson(ruleLang)).append("\"");
             for (ColorSlot s : ColorSlot.values()) {
                 sb.append(",\n  \"").append(s.jsonKey).append("\": \"").append(String.format(Locale.ROOT, "%08X", rawCol(s))).append("\"");
             }
@@ -1387,7 +1437,7 @@ public class CarpetGuiScreen extends Screen {
 
         this.bgFolderBtnX = this.bgModalX + 7;
         this.bgFolderBtnY = footerY;
-        this.bgFolderBtnW = 64;
+        this.bgFolderBtnW = 68;
         this.bgFolderBtnH = footerH;
 
         this.bgDoneBtnW = 46;
@@ -1407,7 +1457,7 @@ public class CarpetGuiScreen extends Screen {
         layoutBgPicker();
         ctx.fill(0, 0, this.width, this.height, 0x18060A12);
         drawGlassBox(ctx, this.bgModalX, this.bgModalY, this.bgModalW, this.bgModalH, 9, 0xC61D2738, 0xDCE6F0FF);
-        drawSmoothText(ctx, "背景写真を選択", this.bgModalX + 8, this.bgModalY + 6, 0xFFF5F8FC, true);
+        drawSmoothText(ctx, trUi("背景写真を選択", "Select Background"), this.bgModalX + 8, this.bgModalY + 6, 0xFFF5F8FC, true);
 
         boolean cHov = !this.draggingBgModal && isInside(mx, my, this.bgCloseX, this.bgCloseY, this.bgCloseSize, this.bgCloseSize);
         drawGlassBox(ctx, this.bgCloseX, this.bgCloseY, this.bgCloseSize, this.bgCloseSize, 5,
@@ -1417,14 +1467,14 @@ public class CarpetGuiScreen extends Screen {
         drawGlassBox(ctx, this.bgListX, this.bgListY, this.bgListW, this.bgListH, 6, 0x6A131A26, 0x68DCE8F8);
 
         if (SmoothFont.ensureReady()) {
-            for (BgEntry e : AVAILABLE_BACKGROUNDS) SmoothFont.ensureChars(e.displayName, false);
+            for (BgEntry e : AVAILABLE_BACKGROUNDS) SmoothFont.ensureChars(getTabDisplayLabel(e.displayName), false);
             SmoothFont.uploadAllDirty();
         }
 
         int itemRight = this.bgListX + this.bgListW - 6;
         ctx.enableScissor(this.bgListX + 2, this.bgListY + 2, itemRight, this.bgListY + this.bgListH - 2);
         if (AVAILABLE_BACKGROUNDS.isEmpty()) {
-            drawSmoothCenteredText(ctx, "写真がありません", this.bgListX + this.bgListW * 0.5f, this.bgListY + this.bgListH * 0.5f - 4f, FIX_TXT_DIM);
+            drawSmoothCenteredText(ctx, trUi("写真がありません", "No images found"), this.bgListX + this.bgListW * 0.5f, this.bgListY + this.bgListH * 0.5f - 4f, FIX_TXT_DIM);
         } else {
             for (int i = 0; i < AVAILABLE_BACKGROUNDS.size(); i++) {
                 int iy = this.bgListY + 2 + i * BG_ITEM_H - this.bgListScroll;
@@ -1438,7 +1488,7 @@ public class CarpetGuiScreen extends Screen {
 
                 int dotCol = sel ? 0xFF88CCFF : 0x66DCE8F8;
                 ctx.fill(this.bgListX + 6, iy + 5, this.bgListX + 9, iy + 8, dotCol);
-                drawSmoothText(ctx, trimSmoothText(entry.displayName, Math.max(20, itemRight - (this.bgListX + 16)), true),
+                drawSmoothText(ctx, trimSmoothText(getTabDisplayLabel(entry.displayName), Math.max(20, itemRight - (this.bgListX + 16)), true),
                         this.bgListX + 13, iy + 2.5f, sel ? 0xFFFFFFFF : 0xFFD4DEE9);
             }
         }
@@ -1453,8 +1503,8 @@ public class CarpetGuiScreen extends Screen {
             drawNineSlice(ctx, TEX_GLASS_FILL, bx, thumbY, 2, thumbH, 1, this.draggingBgListBar ? 0xEEFFFFFF : 0xA8DCE8F8);
         }
 
-        drawModalBtn(ctx, this.bgFolderBtnX, this.bgFolderBtnY, this.bgFolderBtnW, this.bgFolderBtnH, "フォルダを開く", 0xFFD4DEE9, mx, my, false);
-        drawModalBtn(ctx, this.bgDoneBtnX, this.bgDoneBtnY, this.bgDoneBtnW, this.bgDoneBtnH, "閉じる", 0xFFFFFFFF, mx, my, true);
+        drawModalBtn(ctx, this.bgFolderBtnX, this.bgFolderBtnY, this.bgFolderBtnW, this.bgFolderBtnH, trUi("フォルダを開く", "Open Folder"), 0xFFD4DEE9, mx, my, false);
+        drawModalBtn(ctx, this.bgDoneBtnX, this.bgDoneBtnY, this.bgDoneBtnW, this.bgDoneBtnH, trUi("閉じる", "Close"), 0xFFFFFFFF, mx, my, true);
     }
 
     private boolean handleBgPickerClick(double mx, double my, int btn) {
@@ -1499,7 +1549,7 @@ public class CarpetGuiScreen extends Screen {
         return true;
     }
 
-    // --- 「設定」モーダル（タブ切替対応・カラー設定搭載） ---
+    // --- 「設定」モーダル（カラータブ / 言語タブ） ---
 
     private void openSettingsModal(SettingsTab tab) {
         clearTextFieldFocus();
@@ -1514,10 +1564,10 @@ public class CarpetGuiScreen extends Screen {
         selectColorSlot(this.activeColorSlot);
     }
 
-    private void closeSettingsModal(boolean save) {
+    private void closeSettingsModal(boolean saveColors) {
         this.draggingWheel = this.draggingBright = this.draggingAlpha = this.draggingPickerListBar = this.draggingModal = false;
         if (this.colorHexField != null) this.colorHexField.setFocused(false);
-        if (save) saveSettingsToDisk();
+        if (saveColors) saveSettingsToDisk();
         else for (var e : this.pickerBackupColors.entrySet()) THEME_COLORS.put(e.getKey(), e.getValue());
         this.settingsModalOpen = false;
     }
@@ -1534,6 +1584,16 @@ public class CarpetGuiScreen extends Screen {
             this.pickerTexDirty = true;
         }
         layoutSettingsModal();
+    }
+
+    private void setLanguages(String newUiLang, String newRuleLang) {
+        uiLang = normalizeLang(newUiLang, uiLang);
+        ruleLang = normalizeLang(newRuleLang, ruleLang);
+        saveSettingsToDisk();
+        layoutSettingsModal();
+        if (this.activeSettingsTab == SettingsTab.COLOR) {
+            syncHexFieldFromCurrent();
+        }
     }
 
     private void selectColorSlot(ColorSlot slot) {
@@ -1587,8 +1647,10 @@ public class CarpetGuiScreen extends Screen {
     }
 
     private void layoutSettingsModal() {
-        this.modalW = Math.min(286, Math.max(230, this.width - 20));
-        this.modalH = Math.min(154, Math.max(138, this.height - 20));
+        boolean isLang = (this.activeSettingsTab == SettingsTab.LANG);
+        this.modalW = isLang ? Math.min(224, Math.max(188, this.width - 24)) : Math.min(286, Math.max(230, this.width - 20));
+        this.modalH = isLang ? Math.min(138, Math.max(118, this.height - 24)) : Math.min(154, Math.max(138, this.height - 20));
+
         int baseX = (this.width - this.modalW) / 2;
         int baseY = (this.height - this.modalH) / 2;
         int minX = 4, minY = 4;
@@ -1603,11 +1665,11 @@ public class CarpetGuiScreen extends Screen {
         this.modalCloseX = this.modalX + this.modalW - 14;
         this.modalCloseY = this.modalY + 4;
 
-        // 上部タブバー（追加されたタブを自動で横に並べる）
+        // 上部タブバー
         this.settingsTabRects.clear();
         int tabX = this.modalX + 7, tabY = this.modalY + 3, tabH = 12, tabGap = 3;
         for (SettingsTab st : SettingsTab.values()) {
-            int tw = Math.max(38, textWidth(st.label) + 14);
+            int tw = Math.max(38, textWidth(st.label()) + 14);
             this.settingsTabRects.add(new SettingsTabRect(st, tabX, tabY, tw, tabH));
             tabX += tw + tabGap;
         }
@@ -1615,50 +1677,69 @@ public class CarpetGuiScreen extends Screen {
         int footerH = 13, footerY = this.modalY + this.modalH - footerH - 5;
         int topY = this.modalY + 18, availH = Math.max(82, (footerY - 4) - topY);
 
-        this.pickerListX = this.modalX + 7;
-        this.pickerListY = topY;
-        this.pickerListW = Math.max(76, Math.min(90, (int) (this.modalW * 0.31)));
-        this.pickerListH = availH;
-        this.pickerListScroll = Math.max(0, Math.min(getPickerListMaxScroll(), this.pickerListScroll));
+        if (isLang) {
+            int pairGap = 4, btnW = 36, btnH = 12;
+            int rightEdge = this.modalX + this.modalW - 8;
+            this.langUiBtnW = btnW; this.langUiBtnH = btnH;
+            this.langUiEnX = rightEdge - btnW; this.langUiEnY = topY + 2;
+            this.langUiJpX = this.langUiEnX - pairGap - btnW; this.langUiJpY = this.langUiEnY;
 
-        int restX = this.pickerListX + this.pickerListW + 7;
-        int restW = (this.modalX + this.modalW - 7) - restX;
-        int usedAreaH = 28;
-        int wheelAvailH = Math.max(54, availH - usedAreaH - 2);
-        this.wheelSize = Math.min(74, Math.min(wheelAvailH, (int) (restW * 0.44)));
-        this.wheelX = restX;
-        this.wheelY = topY + (wheelAvailH - this.wheelSize) / 2;
-        this.usedLabelY = topY + wheelAvailH + 1;
-        this.usedSwatchesY = this.usedLabelY + 9;
+            this.langRuleBtnW = btnW; this.langRuleBtnH = btnH;
+            this.langRuleEnX = rightEdge - btnW; this.langRuleEnY = this.langUiEnY + 18;
+            this.langRuleJpX = this.langRuleEnX - pairGap - btnW; this.langRuleJpY = this.langRuleEnY;
 
-        int rx = this.wheelX + this.wheelSize + 7;
-        int rw = Math.max(64, (this.modalX + this.modalW - 7) - rx);
+            this.langBothBtnW = 54; this.langBothBtnH = btnH;
+            this.langBothJpX = this.modalX + 8; this.langBothJpY = this.langRuleEnY + 20;
+            this.langBothEnX = this.langBothJpX + this.langBothBtnW + 5; this.langBothEnY = this.langBothJpY;
 
-        int rightContentH = 12 + 11 + 8 + 12 + 8 + 7 + 11;
-        int rStartY = topY + Math.max(4, (availH - rightContentH) / 2);
-        this.hexBoxX = rx; this.hexBoxY = rStartY; this.hexBoxW = rw; this.hexBoxH = 12;
-        this.brightBarX = rx; this.brightBarY = this.hexBoxY + this.hexBoxH + 11; this.brightBarW = rw; this.brightBarH = 8;
-        this.alphaBarX = rx; this.alphaBarY = this.brightBarY + this.brightBarH + 12; this.alphaBarW = rw; this.alphaBarH = 8;
+            this.langCloseBtnW = 46; this.langCloseBtnH = footerH;
+            this.langCloseBtnX = this.modalX + this.modalW - 8 - this.langCloseBtnW; this.langCloseBtnY = footerY;
+        } else {
+            this.pickerListX = this.modalX + 7;
+            this.pickerListY = topY;
+            this.pickerListW = Math.max(76, Math.min(90, (int) (this.modalW * 0.31)));
+            this.pickerListH = availH;
+            this.pickerListScroll = Math.max(0, Math.min(getPickerListMaxScroll(), this.pickerListScroll));
 
-        int cpW = Math.min(34, (rw - 4) / 2);
-        this.copyBtnX = rx; this.copyBtnY = this.alphaBarY + this.alphaBarH + 7; this.copyBtnW = cpW; this.copyBtnH = 11;
-        this.pasteBtnX = rx + cpW + 4; this.pasteBtnY = this.copyBtnY; this.pasteBtnW = cpW; this.pasteBtnH = 11;
+            int restX = this.pickerListX + this.pickerListW + 7;
+            int restW = (this.modalX + this.modalW - 7) - restX;
+            int usedAreaH = 28;
+            int wheelAvailH = Math.max(54, availH - usedAreaH - 2);
+            this.wheelSize = Math.min(74, Math.min(wheelAvailH, (int) (restW * 0.44)));
+            this.wheelX = restX;
+            this.wheelY = topY + (wheelAvailH - this.wheelSize) / 2;
+            this.usedLabelY = topY + wheelAvailH + 1;
+            this.usedSwatchesY = this.usedLabelY + 9;
 
-        this.pickerResetW = 36; this.pickerResetH = footerH;
-        this.pickerResetX = this.modalX + 7; this.pickerResetY = footerY;
-        this.pickerResetAllW = 46; this.pickerResetAllH = footerH;
-        this.pickerResetAllX = this.pickerResetX + this.pickerResetW + 4; this.pickerResetAllY = footerY;
+            int rx = this.wheelX + this.wheelSize + 7;
+            int rw = Math.max(64, (this.modalX + this.modalW - 7) - rx);
 
-        int actW = Math.min(46, Math.max(36, (rw - 4) / 2));
-        this.pickerDoneW = actW; this.pickerDoneH = footerH;
-        this.pickerDoneX = this.modalX + this.modalW - 7 - actW; this.pickerDoneY = footerY;
-        this.pickerCancelW = actW; this.pickerCancelH = footerH;
-        this.pickerCancelX = this.pickerDoneX - 4 - actW; this.pickerCancelY = footerY;
+            int rightContentH = 12 + 11 + 8 + 12 + 8 + 7 + 11;
+            int rStartY = topY + Math.max(4, (availH - rightContentH) / 2);
+            this.hexBoxX = rx; this.hexBoxY = rStartY; this.hexBoxW = rw; this.hexBoxH = 12;
+            this.brightBarX = rx; this.brightBarY = this.hexBoxY + this.hexBoxH + 11; this.brightBarW = rw; this.brightBarH = 8;
+            this.alphaBarX = rx; this.alphaBarY = this.brightBarY + this.brightBarH + 12; this.alphaBarW = rw; this.alphaBarH = 8;
 
-        if (this.colorHexField != null) {
-            this.colorHexField.setX(this.hexBoxX + 5);
-            this.colorHexField.setY(this.hexBoxY + 2);
-            this.colorHexField.setWidth(Math.max(20, this.hexBoxW - 10));
+            int cpW = Math.min(34, (rw - 4) / 2);
+            this.copyBtnX = rx; this.copyBtnY = this.alphaBarY + this.alphaBarH + 7; this.copyBtnW = cpW; this.copyBtnH = 11;
+            this.pasteBtnX = rx + cpW + 4; this.pasteBtnY = this.copyBtnY; this.pasteBtnW = cpW; this.pasteBtnH = 11;
+
+            this.pickerResetW = 36; this.pickerResetH = footerH;
+            this.pickerResetX = this.modalX + 7; this.pickerResetY = footerY;
+            this.pickerResetAllW = 46; this.pickerResetAllH = footerH;
+            this.pickerResetAllX = this.pickerResetX + this.pickerResetW + 4; this.pickerResetAllY = footerY;
+
+            int actW = Math.min(46, Math.max(36, (rw - 4) / 2));
+            this.pickerDoneW = actW; this.pickerDoneH = footerH;
+            this.pickerDoneX = this.modalX + this.modalW - 7 - actW; this.pickerDoneY = footerY;
+            this.pickerCancelW = actW; this.pickerCancelH = footerH;
+            this.pickerCancelX = this.pickerDoneX - 4 - actW; this.pickerCancelY = footerY;
+
+            if (this.colorHexField != null) {
+                this.colorHexField.setX(this.hexBoxX + 5);
+                this.colorHexField.setY(this.hexBoxY + 2);
+                this.colorHexField.setWidth(Math.max(20, this.hexBoxW - 10));
+            }
         }
     }
 
@@ -1728,14 +1809,13 @@ public class CarpetGuiScreen extends Screen {
         ctx.fill(0, 0, this.width, this.height, 0x20060A12);
         drawGlassBox(ctx, this.modalX, this.modalY, this.modalW, this.modalH, 9, 0xC61D2738, 0xDCE6F0FF);
 
-        // 上部タブバー
         for (SettingsTabRect tr : this.settingsTabRects) {
             boolean active = (tr.tab == this.activeSettingsTab);
             boolean hov = !this.draggingModal && isInside(mx, my, tr.x, tr.y, tr.w, tr.h);
             int bg = active ? 0xB83D82E8 : (hov ? 0x7A3A485C : 0x541D2634);
             int bd = active ? 0xFFAAD4FF : (hov ? 0xCCFFFFFF : 0x78DCE8F8);
             drawGlassBox(ctx, tr.x, tr.y, tr.w, tr.h, 5, bg, bd);
-            drawSmoothCenteredText(ctx, tr.tab.label, tr.x + tr.w * 0.5f, tr.y + (tr.h - 8) * 0.5f, active ? 0xFFFFFFFF : 0xFFD4DEE9);
+            drawSmoothCenteredText(ctx, tr.tab.label(), tr.x + tr.w * 0.5f, tr.y + (tr.h - 8) * 0.5f, active ? 0xFFFFFFFF : 0xFFD4DEE9);
         }
 
         boolean cHov = !this.draggingModal && isInside(mx, my, this.modalCloseX, this.modalCloseY, this.modalCloseSize, this.modalCloseSize);
@@ -1743,9 +1823,38 @@ public class CarpetGuiScreen extends Screen {
                 cHov ? 0x99FFFFFF : 0x48DCE8F8, cHov ? 0xEEFFFFFF : 0x80FFFFFF);
         drawClearIcon(ctx, this.modalCloseX + 2, this.modalCloseY + 2, 6, 0xFFF5F8FC);
 
-        if (this.activeSettingsTab == SettingsTab.COLOR) {
+        if (this.activeSettingsTab == SettingsTab.LANG) {
+            renderLangTabContent(ctx, mx, my);
+        } else {
             renderColorTabContent(ctx, mx, my, delta);
         }
+    }
+
+    private void renderLangTabContent(DrawContext ctx, int mx, int my) {
+        drawSmoothText(ctx, trUi("UI言語", "UI Language"), this.modalX + 8, this.langUiJpY + 2f, 0xFFF5F8FC);
+        drawChoiceBtn(ctx, this.langUiJpX, this.langUiJpY, this.langUiBtnW, this.langUiBtnH, "JP", isEnUi() ? "en" : "ja", "ja", mx, my);
+        drawChoiceBtn(ctx, this.langUiEnX, this.langUiEnY, this.langUiBtnW, this.langUiBtnH, "EN", isEnUi() ? "en" : "ja", "en", mx, my);
+
+        drawSmoothText(ctx, trUi("ルール説明", "Rule Info"), this.modalX + 8, this.langRuleJpY + 2f, 0xFFF5F8FC);
+        drawChoiceBtn(ctx, this.langRuleJpX, this.langRuleJpY, this.langRuleBtnW, this.langRuleBtnH, "JP", isEnRule() ? "en" : "ja", "ja", mx, my);
+        drawChoiceBtn(ctx, this.langRuleEnX, this.langRuleEnY, this.langRuleBtnW, this.langRuleBtnH, "EN", isEnRule() ? "en" : "ja", "en", mx, my);
+
+        drawModalBtn(ctx, this.langBothJpX, this.langBothJpY, this.langBothBtnW, this.langBothBtnH,
+                trUi("両方 JP", "All JP"), 0xFFD4DEE9, mx, my, false);
+        drawModalBtn(ctx, this.langBothEnX, this.langBothEnY, this.langBothBtnW, this.langBothBtnH,
+                trUi("両方 EN", "All EN"), 0xFF9FD0FF, mx, my, false);
+
+        drawModalBtn(ctx, this.langCloseBtnX, this.langCloseBtnY, this.langCloseBtnW, this.langCloseBtnH,
+                trUi("完了", "Done"), 0xFFFFFFFF, mx, my, true);
+    }
+
+    private void drawChoiceBtn(DrawContext ctx, int x, int y, int w, int h, String label, String curCode, String targetCode, int mx, int my) {
+        boolean sel = curCode.equals(targetCode);
+        boolean hov = !this.draggingModal && isInside(mx, my, x, y, w, h);
+        int bg = sel ? 0xB83D82E8 : (hov ? 0x8C3A4658 : 0x68242D3B);
+        int bd = sel ? 0xFFAAD4FF : (hov ? 0xDDFFFFFF : 0x88DCE8F8);
+        drawGlassBox(ctx, x, y, w, h, 5, bg, bd);
+        drawSmoothCenteredText(ctx, label, x + w * 0.5f, y + (h - 8) * 0.5f, sel ? 0xFFFFFFFF : 0xFFD4DEE9);
     }
 
     private void renderColorTabContent(DrawContext ctx, int mx, int my, float delta) {
@@ -1764,7 +1873,7 @@ public class CarpetGuiScreen extends Screen {
             else if (hov) drawNineSlice(ctx, TEX_GLASS_FILL, this.pickerListX + 2, iy, itemRight - (this.pickerListX + 2), PICKER_ITEM_H - 1, 4, 0x38FFFFFF);
 
             drawSwatchCell(ctx, this.pickerListX + 5, iy + 3, 6, rawCol(sl), 0xAAFFFFFF);
-            drawSmoothText(ctx, trimSmoothText(sl.label, Math.max(12, itemRight - (this.pickerListX + 15)), true),
+            drawSmoothText(ctx, trimSmoothText(sl.label(), Math.max(12, itemRight - (this.pickerListX + 15)), true),
                     this.pickerListX + 13, iy + 1.8f, sel ? 0xFFFFFFFF : 0xFFD4DEE9);
         }
         ctx.disableScissor();
@@ -1786,7 +1895,7 @@ public class CarpetGuiScreen extends Screen {
         ctx.drawTexture(RenderLayer::getGuiTextured, TEX_WHEEL_RING, (int) Math.round(px - 5.0), (int) Math.round(py - 5.0),
                 0f, 0f, 10, 10, WHEEL_RING_TEX_SIZE, WHEEL_RING_TEX_SIZE, WHEEL_RING_TEX_SIZE, WHEEL_RING_TEX_SIZE, 0xFFFFFFFF);
 
-        drawSmoothText(ctx, "使用中の色", this.wheelX, this.usedLabelY, 0xFFDCE6F4);
+        drawSmoothText(ctx, trUi("使用中の色", "Used Colors"), this.wheelX, this.usedLabelY, 0xFFDCE6F4);
         this.usedSwatchRects.clear();
         List<Integer> used = collectUsedColors();
         int swSz = 8, swGap = 2, cols = Math.max(1, (this.wheelSize + swGap) / (swSz + swGap));
@@ -1805,13 +1914,13 @@ public class CarpetGuiScreen extends Screen {
         drawGlassBox(ctx, this.hexBoxX, this.hexBoxY, this.hexBoxW, this.hexBoxH, 6, 0x881A222E, hexF ? 0xFF88CCFF : 0x70DCE8F8);
         if (this.colorHexField != null) { this.colorHexField.visible = true; this.colorHexField.render(ctx, mx, my, delta); }
 
-        drawSmoothText(ctx, "明るさ", this.brightBarX + 1, this.brightBarY - 8, 0xFFDCE6F4);
+        drawSmoothText(ctx, trUi("明るさ", "Brightness"), this.brightBarX + 1, this.brightBarY - 8, 0xFFDCE6F4);
         ctx.drawTexture(RenderLayer::getGuiTextured, TEX_PICKER_BRIGHT, this.brightBarX, this.brightBarY, 0f, 0f,
                 this.brightBarW, this.brightBarH, PICKER_BAR_TEX_W, PICKER_BAR_TEX_H, PICKER_BAR_TEX_W, PICKER_BAR_TEX_H, 0xFFFFFFFF);
         drawNineSlice(ctx, TEX_GLASS_BORDER, this.brightBarX, this.brightBarY, this.brightBarW, this.brightBarH, 4, 0x66FFFFFF);
         drawPickerThumb(ctx, this.brightBarX, this.brightBarY, this.brightBarW, this.brightBarH, this.pickerVal);
 
-        drawSmoothText(ctx, "不透明度", this.alphaBarX + 1, this.alphaBarY - 8, 0xFFDCE6F4);
+        drawSmoothText(ctx, trUi("不透明度", "Opacity"), this.alphaBarX + 1, this.alphaBarY - 8, 0xFFDCE6F4);
         ctx.drawTexture(RenderLayer::getGuiTextured, TEX_PICKER_ALPHA, this.alphaBarX, this.alphaBarY, 0f, 0f,
                 this.alphaBarW, this.alphaBarH, PICKER_BAR_TEX_W, PICKER_BAR_TEX_H, PICKER_BAR_TEX_W, PICKER_BAR_TEX_H, 0xFFFFFFFF);
         drawNineSlice(ctx, TEX_GLASS_BORDER, this.alphaBarX, this.alphaBarY, this.alphaBarW, this.alphaBarH, 4, 0x66FFFFFF);
@@ -1819,13 +1928,13 @@ public class CarpetGuiScreen extends Screen {
 
         boolean copiedNow = System.currentTimeMillis() < this.copyFeedbackUntilMs;
         drawMiniModalBtn(ctx, this.copyBtnX, this.copyBtnY, this.copyBtnW, this.copyBtnH,
-                copiedNow ? "コピー済" : "コピー", copiedNow ? 0xFF6EE7A0 : 0xFFE6F0FF, mx, my);
-        drawMiniModalBtn(ctx, this.pasteBtnX, this.pasteBtnY, this.pasteBtnW, this.pasteBtnH, "貼付", 0xFF9FD0FF, mx, my);
+                copiedNow ? trUi("コピー済", "Copied") : trUi("コピー", "Copy"), copiedNow ? 0xFF6EE7A0 : 0xFFE6F0FF, mx, my);
+        drawMiniModalBtn(ctx, this.pasteBtnX, this.pasteBtnY, this.pasteBtnW, this.pasteBtnH, trUi("貼付", "Paste"), 0xFF9FD0FF, mx, my);
 
-        drawModalBtn(ctx, this.pickerResetX, this.pickerResetY, this.pickerResetW, this.pickerResetH, "戻す", 0xFFD4DEE9, mx, my, false);
-        drawModalBtn(ctx, this.pickerResetAllX, this.pickerResetAllY, this.pickerResetAllW, this.pickerResetAllH, "全初期化", 0xFFFFC8A2, mx, my, false);
-        drawModalBtn(ctx, this.pickerCancelX, this.pickerCancelY, this.pickerCancelW, this.pickerCancelH, "キャンセル", 0xFFF5F8FC, mx, my, false);
-        drawModalBtn(ctx, this.pickerDoneX, this.pickerDoneY, this.pickerDoneW, this.pickerDoneH, "完了", 0xFFFFFFFF, mx, my, true);
+        drawModalBtn(ctx, this.pickerResetX, this.pickerResetY, this.pickerResetW, this.pickerResetH, trUi("戻す", "Reset"), 0xFFD4DEE9, mx, my, false);
+        drawModalBtn(ctx, this.pickerResetAllX, this.pickerResetAllY, this.pickerResetAllW, this.pickerResetAllH, trUi("全初期化", "Reset All"), 0xFFFFC8A2, mx, my, false);
+        drawModalBtn(ctx, this.pickerCancelX, this.pickerCancelY, this.pickerCancelW, this.pickerCancelH, trUi("キャンセル", "Cancel"), 0xFFF5F8FC, mx, my, false);
+        drawModalBtn(ctx, this.pickerDoneX, this.pickerDoneY, this.pickerDoneW, this.pickerDoneH, trUi("完了", "Done"), 0xFFFFFFFF, mx, my, true);
     }
 
     private void drawMiniModalBtn(DrawContext ctx, int x, int y, int w, int h, String label, int col, int mx, int my) {
@@ -1878,76 +1987,100 @@ public class CarpetGuiScreen extends Screen {
             return true;
         }
 
-        if (this.activeSettingsTab == SettingsTab.COLOR) {
-            if (isInside(mx, my, this.pickerCancelX, this.pickerCancelY, this.pickerCancelW, this.pickerCancelH)) {
-                playSfx(UiSfx.BACK); closeSettingsModal(false); return true;
+        if (this.activeSettingsTab == SettingsTab.LANG) {
+            if (isInside(mx, my, this.langUiJpX, this.langUiJpY, this.langUiBtnW, this.langUiBtnH)) {
+                setLanguages("ja", ruleLang); playSfx(UiSfx.TOGGLE); return true;
             }
-            if (isInside(mx, my, this.pickerDoneX, this.pickerDoneY, this.pickerDoneW, this.pickerDoneH)) {
+            if (isInside(mx, my, this.langUiEnX, this.langUiEnY, this.langUiBtnW, this.langUiBtnH)) {
+                setLanguages("en", ruleLang); playSfx(UiSfx.TOGGLE); return true;
+            }
+            if (isInside(mx, my, this.langRuleJpX, this.langRuleJpY, this.langRuleBtnW, this.langRuleBtnH)) {
+                setLanguages(uiLang, "ja"); playSfx(UiSfx.TOGGLE); return true;
+            }
+            if (isInside(mx, my, this.langRuleEnX, this.langRuleEnY, this.langRuleBtnW, this.langRuleBtnH)) {
+                setLanguages(uiLang, "en"); playSfx(UiSfx.TOGGLE); return true;
+            }
+            if (isInside(mx, my, this.langBothJpX, this.langBothJpY, this.langBothBtnW, this.langBothBtnH)) {
+                setLanguages("ja", "ja"); playSfx(UiSfx.TOGGLE); return true;
+            }
+            if (isInside(mx, my, this.langBothEnX, this.langBothEnY, this.langBothBtnW, this.langBothBtnH)) {
+                setLanguages("en", "en"); playSfx(UiSfx.TOGGLE); return true;
+            }
+            if (isInside(mx, my, this.langCloseBtnX, this.langCloseBtnY, this.langCloseBtnW, this.langCloseBtnH)) {
                 playSfx(UiSfx.BACK); closeSettingsModal(true); return true;
             }
-            if (isInside(mx, my, this.pickerResetX, this.pickerResetY, this.pickerResetW, this.pickerResetH)) {
-                applyArgbToActiveSlot(this.activeColorSlot.defaultColor); playSfx(UiSfx.BACK); return true;
+            return true;
+        }
+
+        // カラータブ操作
+        if (isInside(mx, my, this.pickerCancelX, this.pickerCancelY, this.pickerCancelW, this.pickerCancelH)) {
+            playSfx(UiSfx.BACK); closeSettingsModal(false); return true;
+        }
+        if (isInside(mx, my, this.pickerDoneX, this.pickerDoneY, this.pickerDoneW, this.pickerDoneH)) {
+            playSfx(UiSfx.BACK); closeSettingsModal(true); return true;
+        }
+        if (isInside(mx, my, this.pickerResetX, this.pickerResetY, this.pickerResetW, this.pickerResetH)) {
+            applyArgbToActiveSlot(this.activeColorSlot.defaultColor); playSfx(UiSfx.BACK); return true;
+        }
+        if (isInside(mx, my, this.pickerResetAllX, this.pickerResetAllY, this.pickerResetAllW, this.pickerResetAllH)) {
+            for (ColorSlot s : ColorSlot.values()) THEME_COLORS.put(s, s.defaultColor);
+            applyArgbToActiveSlot(this.activeColorSlot.defaultColor); playSfx(UiSfx.BACK); return true;
+        }
+        if (isInside(mx, my, this.copyBtnX, this.copyBtnY, this.copyBtnW, this.copyBtnH)) {
+            int cur = composeCurrentPickerArgb();
+            this.copiedColorArgb = cur;
+            if (this.client != null && this.client.keyboard != null) {
+                this.client.keyboard.setClipboard(String.format(Locale.ROOT, "%08X", cur));
             }
-            if (isInside(mx, my, this.pickerResetAllX, this.pickerResetAllY, this.pickerResetAllW, this.pickerResetAllH)) {
-                for (ColorSlot s : ColorSlot.values()) THEME_COLORS.put(s, s.defaultColor);
-                applyArgbToActiveSlot(this.activeColorSlot.defaultColor); playSfx(UiSfx.BACK); return true;
-            }
-            if (isInside(mx, my, this.copyBtnX, this.copyBtnY, this.copyBtnW, this.copyBtnH)) {
-                int cur = composeCurrentPickerArgb();
-                this.copiedColorArgb = cur;
-                if (this.client != null && this.client.keyboard != null) {
-                    this.client.keyboard.setClipboard(String.format(Locale.ROOT, "%08X", cur));
-                }
-                this.copyFeedbackUntilMs = System.currentTimeMillis() + 1200L;
+            this.copyFeedbackUntilMs = System.currentTimeMillis() + 1200L;
+            playSfx(UiSfx.TAP);
+            return true;
+        }
+        if (isInside(mx, my, this.pasteBtnX, this.pasteBtnY, this.pasteBtnW, this.pasteBtnH)) {
+            Integer pasted = (this.client != null && this.client.keyboard != null)
+                    ? parseHexString(this.client.keyboard.getClipboard()) : null;
+            if (pasted == null) pasted = this.copiedColorArgb;
+            if (pasted != null) { applyArgbToActiveSlot(pasted); playSfx(UiSfx.TAP); }
+            else playSfx(UiSfx.BACK);
+            return true;
+        }
+        for (SwatchRect sr : this.usedSwatchRects) {
+            if (isInside(mx, my, sr.x, sr.y, sr.size, sr.size)) {
+                applyArgbToActiveSlot(sr.argb);
+                this.copiedColorArgb = sr.argb;
                 playSfx(UiSfx.TAP);
                 return true;
             }
-            if (isInside(mx, my, this.pasteBtnX, this.pasteBtnY, this.pasteBtnW, this.pasteBtnH)) {
-                Integer pasted = (this.client != null && this.client.keyboard != null)
-                        ? parseHexString(this.client.keyboard.getClipboard()) : null;
-                if (pasted == null) pasted = this.copiedColorArgb;
-                if (pasted != null) { applyArgbToActiveSlot(pasted); playSfx(UiSfx.TAP); }
-                else playSfx(UiSfx.BACK);
+        }
+        if (isInside(mx, my, this.pickerListX, this.pickerListY, this.pickerListW, this.pickerListH)) {
+            int maxS = getPickerListMaxScroll();
+            if (maxS > 0 && mx >= this.pickerListX + this.pickerListW - 6) {
+                int tTop = this.pickerListY + 3, tH = this.pickerListH - 6;
+                int thumbH = Math.max(14, (int) Math.round((double) tH * (this.pickerListH - 4) / (ColorSlot.values().length * PICKER_ITEM_H)));
+                int thumbY = tTop + (int) Math.round((double) this.pickerListScroll / maxS * (tH - thumbH));
+                this.draggingPickerListBar = true;
+                if (my >= thumbY && my <= thumbY + thumbH) this.pickerListBarDragOffY = my - thumbY;
+                else { this.pickerListBarDragOffY = thumbH * 0.5; updatePickerListScrollFromMouse(my); }
                 return true;
             }
-            for (SwatchRect sr : this.usedSwatchRects) {
-                if (isInside(mx, my, sr.x, sr.y, sr.size, sr.size)) {
-                    applyArgbToActiveSlot(sr.argb);
-                    this.copiedColorArgb = sr.argb;
-                    playSfx(UiSfx.TAP);
-                    return true;
-                }
+            int idx = (int) ((my - (this.pickerListY + 2) + this.pickerListScroll) / PICKER_ITEM_H);
+            ColorSlot[] slots = ColorSlot.values();
+            if (idx >= 0 && idx < slots.length) {
+                selectColorSlot(slots[idx]); playSfx(UiSfx.TAP);
             }
-            if (isInside(mx, my, this.pickerListX, this.pickerListY, this.pickerListW, this.pickerListH)) {
-                int maxS = getPickerListMaxScroll();
-                if (maxS > 0 && mx >= this.pickerListX + this.pickerListW - 6) {
-                    int tTop = this.pickerListY + 3, tH = this.pickerListH - 6;
-                    int thumbH = Math.max(14, (int) Math.round((double) tH * (this.pickerListH - 4) / (ColorSlot.values().length * PICKER_ITEM_H)));
-                    int thumbY = tTop + (int) Math.round((double) this.pickerListScroll / maxS * (tH - thumbH));
-                    this.draggingPickerListBar = true;
-                    if (my >= thumbY && my <= thumbY + thumbH) this.pickerListBarDragOffY = my - thumbY;
-                    else { this.pickerListBarDragOffY = thumbH * 0.5; updatePickerListScrollFromMouse(my); }
-                    return true;
-                }
-                int idx = (int) ((my - (this.pickerListY + 2) + this.pickerListScroll) / PICKER_ITEM_H);
-                ColorSlot[] slots = ColorSlot.values();
-                if (idx >= 0 && idx < slots.length) {
-                    selectColorSlot(slots[idx]); playSfx(UiSfx.TAP);
-                }
-                return true;
-            }
-            if (clickedHex && this.colorHexField != null) {
-                this.colorHexField.setFocused(true); this.colorHexField.mouseClicked(mx, my, btn); playSfx(UiSfx.TAP); return true;
-            }
-            if (Math.hypot(mx - (this.wheelX + this.wheelSize * 0.5), my - (this.wheelY + this.wheelSize * 0.5)) <= this.wheelSize * 0.5 + 2.0) {
-                this.draggingWheel = true; updateWheelFromMouse(mx, my); playSfx(UiSfx.TAP); return true;
-            }
-            if (isInside(mx, my, this.brightBarX - 2, this.brightBarY - 3, this.brightBarW + 4, this.brightBarH + 6)) {
-                this.draggingBright = true; updateBrightFromMouse(mx); playSfx(UiSfx.TAP); return true;
-            }
-            if (isInside(mx, my, this.alphaBarX - 2, this.alphaBarY - 3, this.alphaBarW + 4, this.alphaBarH + 6)) {
-                this.draggingAlpha = true; updateAlphaFromMouse(mx); playSfx(UiSfx.TAP); return true;
-            }
+            return true;
+        }
+        if (clickedHex && this.colorHexField != null) {
+            this.colorHexField.setFocused(true); this.colorHexField.mouseClicked(mx, my, btn); playSfx(UiSfx.TAP); return true;
+        }
+        if (Math.hypot(mx - (this.wheelX + this.wheelSize * 0.5), my - (this.wheelY + this.wheelSize * 0.5)) <= this.wheelSize * 0.5 + 2.0) {
+            this.draggingWheel = true; updateWheelFromMouse(mx, my); playSfx(UiSfx.TAP); return true;
+        }
+        if (isInside(mx, my, this.brightBarX - 2, this.brightBarY - 3, this.brightBarW + 4, this.brightBarH + 6)) {
+            this.draggingBright = true; updateBrightFromMouse(mx); playSfx(UiSfx.TAP); return true;
+        }
+        if (isInside(mx, my, this.alphaBarX - 2, this.alphaBarY - 3, this.alphaBarW + 4, this.alphaBarH + 6)) {
+            this.draggingAlpha = true; updateAlphaFromMouse(mx); playSfx(UiSfx.TAP); return true;
         }
         return true;
     }
@@ -2245,13 +2378,13 @@ public class CarpetGuiScreen extends Screen {
             if (!eff.equals(RuleHelper.toRuleString(r.defaultValue()))) snap.put(r.name(), eff);
         }
         GLOBAL_PRESETS.put(slot, snap); savePresetsToDisk(); playSfx(UiSfx.BACK);
-        showPresetStatus("P" + slot + " 保存 (" + snap.size() + "件)");
+        showPresetStatus("saved", slot, snap.size());
     }
 
     private void applyPresetSlot(int slot) {
         ensurePresetsLoaded();
         Map<String, String> saved = GLOBAL_PRESETS.getOrDefault(slot, Collections.emptyMap());
-        if (saved.isEmpty()) { playSfx(UiSfx.BACK); showPresetStatus("P" + slot + " は空です"); return; }
+        if (saved.isEmpty()) { playSfx(UiSfx.BACK); showPresetStatus("empty", slot, 0); return; }
         Map<String, CarpetRule<?>> byName = new HashMap<>();
         for (CarpetRule<?> r : allRules) byName.put(r.name(), r);
         int applied = 0;
@@ -2264,11 +2397,16 @@ public class CarpetGuiScreen extends Screen {
         }
         if (!pendingChanges.isEmpty()) applyChanges();
         if (selectedRule != null) { configureControlsForRule(selectedRule); syncValueEditField(); }
-        if (TAB_MODIFIED.equals(selectedTab)) updateFilteredRules();
-        playSfx(UiSfx.BACK); showPresetStatus("P" + slot + " 適用 (" + applied + "件)");
+        if (TAB_MODIFIED_ID.equals(selectedTab)) updateFilteredRules();
+        playSfx(UiSfx.BACK); showPresetStatus("applied", slot, applied);
     }
 
-    private void showPresetStatus(String msg) { this.presetStatusMsg = msg; this.presetStatusExpireMs = System.currentTimeMillis() + 3000L; }
+    private void showPresetStatus(String key, int slot, int count) {
+        this.presetStatusKey = key;
+        this.presetStatusSlot = slot;
+        this.presetStatusCount = count;
+        this.presetStatusExpireMs = System.currentTimeMillis() + 3000L;
+    }
 
     private void clearTextFieldFocus() {
         if (this.searchField != null) this.searchField.setFocused(false);
@@ -2309,7 +2447,7 @@ public class CarpetGuiScreen extends Screen {
 
         this.editFieldX = this.rightPanelX; this.editFieldW = this.rightPanelWidth; this.editFieldH = 14;
         this.editFieldY = this.modeBtnY - 4 - this.editFieldH;
-        this.valueEditField = createSmoothField(this.editFieldX + 6, this.editFieldY + 3, this.editFieldW - 12, 10, "値を編集");
+        this.valueEditField = createSmoothField(this.editFieldX + 6, this.editFieldY + 3, this.editFieldW - 12, 10, "Value");
         this.valueEditField.setDrawsBackground(false);
         this.valueEditField.setChangedListener(t -> {
             if (!updatingValueField && selectedRule != null && !currentRuleIsBoolean) {
@@ -2338,16 +2476,18 @@ public class CarpetGuiScreen extends Screen {
         this.sliderX = this.rightPanelX; this.sliderWidth = this.rightPanelWidth; this.sliderY = this.editFieldY - 11;
         updateFilteredRules();
 
-        StringBuilder warm = new StringBuilder("すべて変更済みプリセット永続的一時キャンセル変更を保存選択肢デフォルトオンオフ適用件空背景写真ワールドカラー設定明るさ不透明度完了戻す全初期化使用中の色コピー済貼付選択フォルダを開く閉じるありません内蔵");
-        for (ColorSlot s : ColorSlot.values()) warm.append(s.label);
-        for (SettingsTab st : SettingsTab.values()) warm.append(st.label);
+        StringBuilder warm = new StringBuilder(
+                "すべて変更済みプリセット永続的一時キャンセル変更を保存選択肢デフォルトオンオフ適用件空背景写真ワールド設定カラー言語明るさ不透明度完了戻す全初期化使用中の色コピー済貼付選択フォルダを開く閉じるありません内蔵UI言語ルール説明両方JPEN"
+                        + "AllModifiedPresetsPermanentTempCancelSaveOptionsDefaultOnOffAppliedEmptyBackgroundPhotoWorldSettingsColorLangBrightnessOpacityDoneResetAllUsedColorsCopiedPasteSelectOpenFolderCloseNoimagesBuilt-inUILanguageRuleInfoBothJPEN");
+        for (ColorSlot s : ColorSlot.values()) warm.append(s.jaLabel).append(s.enLabel);
+        for (SettingsTab st : SettingsTab.values()) warm.append(st.jaLabel).append(st.enLabel);
         SmoothFont.ensureChars(warm.toString(), false);
         SmoothFont.uploadAllDirty();
     }
 
     private void loadRulesFromCarpet() {
         allRules.clear(); ruleSources.clear(); ccaRules.clear(); tabs.clear();
-        tabs.addAll(Arrays.asList(TAB_FAVORITES, TAB_ALL, TAB_MODIFIED, "Carpet", TAB_CCA));
+        tabs.addAll(Arrays.asList(TAB_FAVORITES, TAB_ALL_ID, TAB_MODIFIED_ID, "Carpet", TAB_CCA));
         Set<String> seen = new HashSet<>();
         if (CarpetServer.settingsManager != null) {
             for (CarpetRule<?> r : CarpetServer.settingsManager.getCarpetRules()) {
@@ -2438,6 +2578,20 @@ public class CarpetGuiScreen extends Screen {
 
     private String getLocalizedDescription(CarpetRule<?> rule) {
         String name = rule.name(), k = name.toLowerCase(Locale.ROOT);
+        if (isEnRule()) {
+            if (MOD_DESC_EN.containsKey(k)) return stripFormattingCodes(joinDescAndExtra(MOD_DESC_EN.get(k), MOD_EXTRA_EN.get(k)));
+            String rt = getRuntimeCarpetDesc(rule);
+            if (rt != null && !rt.isBlank() && !containsJapanese(rt)) return stripFormattingCodes(joinDescAndExtra(rt, getRuntimeCarpetExtras(rule)));
+            for (String pfx : new String[]{"carpet", "carpettisaddition", "cca", "gca", "igny"}) {
+                String key = pfx + ".rule." + name + ".desc";
+                if (I18n.hasTranslation(key)) {
+                    String tr = I18n.translate(key);
+                    if (!containsJapanese(tr)) return stripFormattingCodes(tr);
+                }
+            }
+            return name + " (Default: " + RuleHelper.toRuleString(rule.defaultValue()) + ")";
+        }
+
         String tr = CarpetGuiTranslations.getDescription(name);
         if (tr != null && !tr.isBlank()) return stripFormattingCodes(tr);
         if (MOD_DESC_JA.containsKey(k)) return stripFormattingCodes(joinDescAndExtra(MOD_DESC_JA.get(k), MOD_EXTRA_JA.get(k)));
@@ -2452,6 +2606,16 @@ public class CarpetGuiScreen extends Screen {
         return stripFormattingCodes(CarpetGuiTranslations.getRuleName(name));
     }
 
+    private static boolean containsJapanese(String s) {
+        if (s == null) return false;
+        for (int i = 0; i < s.length(); i++) {
+            Character.UnicodeBlock ub = Character.UnicodeBlock.of(s.charAt(i));
+            if (ub == Character.UnicodeBlock.HIRAGANA || ub == Character.UnicodeBlock.KATAKANA
+                    || ub == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS) return true;
+        }
+        return false;
+    }
+
     private static String joinDescAndExtra(String d, List<String> ex) {
         if (ex == null || ex.isEmpty()) return d;
         StringBuilder sb = new StringBuilder(d);
@@ -2459,7 +2623,13 @@ public class CarpetGuiScreen extends Screen {
         return sb.toString();
     }
 
+    private String getRuleTitleText(String rawName) {
+        if (isEnRule()) return rawName;
+        return stripFormattingCodes(CarpetGuiTranslations.getRuleName(rawName));
+    }
+
     private String extractJapaneseNameOnly(String raw) {
+        if (isEnRule()) return raw;
         String full = CarpetGuiTranslations.getRuleName(raw);
         int idx = full.lastIndexOf(" (");
         return (idx > 0 && full.endsWith(")")) ? full.substring(0, idx) : full;
@@ -2469,11 +2639,11 @@ public class CarpetGuiScreen extends Screen {
         String q = searchField != null ? searchField.getText().toLowerCase(Locale.ROOT).trim() : "";
         this.filteredRules = allRules.stream().filter(rule -> {
             if (TAB_FAVORITES.equals(selectedTab)) return isRuleFavorite(rule.name());
-            if (TAB_MODIFIED.equals(selectedTab)) {
+            if (TAB_MODIFIED_ID.equals(selectedTab)) {
                 String eff = pendingChanges.getOrDefault(rule.name(), RuleHelper.toRuleString(rule.value()));
                 return !eff.equals(RuleHelper.toRuleString(rule.defaultValue()));
             }
-            return TAB_ALL.equals(selectedTab) || detectModSource(rule).equals(selectedTab);
+            return TAB_ALL_ID.equals(selectedTab) || detectModSource(rule).equals(selectedTab);
         }).filter(rule -> q.isEmpty()
                 || rule.name().toLowerCase(Locale.ROOT).contains(q)
                 || CarpetGuiTranslations.getRuleName(rule.name()).toLowerCase(Locale.ROOT).contains(q)
@@ -2623,14 +2793,15 @@ public class CarpetGuiScreen extends Screen {
         float utilScale = 0.90f, modScale = 0.98f;
         int count = tabs.size();
         if (count > 0) {
-            for (String t : tabs) if (!TAB_FAVORITES.equals(t)) SmoothFont.ensureChars(t, false);
+            for (String t : tabs) if (!TAB_FAVORITES.equals(t)) SmoothFont.ensureChars(getTabDisplayLabel(t), false);
             SmoothFont.uploadAllDirty();
             int[] ideal = new int[count]; int total = 0;
             for (int i = 0; i < count; i++) {
                 String n = tabs.get(i);
+                String lbl = getTabDisplayLabel(n);
                 if (TAB_FAVORITES.equals(n)) ideal[i] = 22;
-                else if (TAB_ALL.equals(n) || TAB_MODIFIED.equals(n)) ideal[i] = Math.max(24, (int) Math.ceil(textWidth(n) * utilScale) + 10);
-                else ideal[i] = Math.max(28, (int) Math.ceil(textWidth(n) * modScale) + 14);
+                else if (TAB_ALL_ID.equals(n) || TAB_MODIFIED_ID.equals(n)) ideal[i] = Math.max(24, (int) Math.ceil(textWidth(lbl) * utilScale) + 10);
+                else ideal[i] = Math.max(28, (int) Math.ceil(textWidth(lbl) * modScale) + 14);
                 total += ideal[i];
             }
             int barW = Math.min(availW, total + 4);
@@ -2650,14 +2821,15 @@ public class CarpetGuiScreen extends Screen {
             float centerY = barY + barH * 0.5f;
             for (int i = 0; i < tabRects.size(); i++) {
                 TabRect tr = tabRects.get(i);
+                String lbl = getTabDisplayLabel(tr.name);
                 boolean sel = i == selIdx, hov = i == hovIdx, fav = TAB_FAVORITES.equals(tr.name);
-                float baseScale = (TAB_ALL.equals(tr.name) || TAB_MODIFIED.equals(tr.name)) ? utilScale : modScale;
+                float baseScale = (TAB_ALL_ID.equals(tr.name) || TAB_MODIFIED_ID.equals(tr.name)) ? utilScale : modScale;
                 if (i > 0 && !sel && !hov && i - 1 != selIdx && i - 1 != hovIdx) {
-                    ctx.fill(tr.x, barY + 4, tr.x + 1, barY + barH - 4, TAB_MODIFIED.equals(tabRects.get(i - 1).name) ? 0x48FFFFFF : 0x28FFFFFF);
+                    ctx.fill(tr.x, barY + 4, tr.x + 1, barY + barH - 4, TAB_MODIFIED_ID.equals(tabRects.get(i - 1).name) ? 0x48FFFFFF : 0x28FFFFFF);
                 }
                 if (sel) {
                     drawGlassBox(ctx, tr.x, barY + 1, tr.w, barH - 2, 7, uiCol(ColorSlot.TAB_ACTIVE_BG), uiCol(ColorSlot.TAB_ACTIVE_BORDER));
-                    int lw = fav ? 9 : Math.max(10, Math.min(tr.w - 8, (int) (textWidth(tr.name) * baseScale)));
+                    int lw = fav ? 9 : Math.max(10, Math.min(tr.w - 8, (int) (textWidth(lbl) * baseScale)));
                     int lx = tr.x + (tr.w - lw) / 2;
                     ctx.fill(lx, barY + barH - 2, lx + lw, barY + barH - 1, uiCol(ColorSlot.TAB_ACTIVE_BORDER));
                 } else if (hov) drawNineSlice(ctx, TEX_GLASS_FILL, tr.x, barY + 1, tr.w, barH - 2, 7, 0x36FFFFFF);
@@ -2667,12 +2839,12 @@ public class CarpetGuiScreen extends Screen {
                     drawStarIcon(ctx, tr.x + (tr.w - ss) / 2, barY + (barH - ss) / 2, ss, sel,
                             sel ? FIX_STAR_ON : (hov ? adjustArgb(FIX_STAR_OFF, 40, 42, 42, 42) : FIX_STAR_OFF));
                 } else {
-                    int rawW = textWidth(tr.name), maxW = Math.max(12, tr.w - 6);
+                    int rawW = textWidth(lbl), maxW = Math.max(12, tr.w - 6);
                     float sc = (rawW * baseScale > maxW) ? (float) maxW / Math.max(1, rawW) : baseScale;
                     ctx.getMatrices().push();
                     ctx.getMatrices().translate(tr.x + tr.w * 0.5f, centerY, 0f);
                     ctx.getMatrices().scale(sc, sc, 1f);
-                    drawSmoothCenteredText(ctx, tr.name, 0f, -4f,
+                    drawSmoothCenteredText(ctx, lbl, 0f, -4f,
                             sel ? uiCol(ColorSlot.TAB_TEXT_ACTIVE) : (hov ? adjustArgb(uiCol(ColorSlot.TAB_TEXT), 0, 26, 26, 26) : uiCol(ColorSlot.TAB_TEXT)), false, false);
                     ctx.getMatrices().pop();
                 }
@@ -2717,8 +2889,11 @@ public class CarpetGuiScreen extends Screen {
         }
         ctx.enableScissor(0, CONTENT_TOP, listW, listBottom);
         if (filteredRules.isEmpty()) {
-            String msg = TAB_FAVORITES.equals(selectedTab) ? "お気に入り登録されたルールはありません（左端の星で追加）"
-                    : (TAB_MODIFIED.equals(selectedTab) ? "変更されたルールはありません" : "該当するルールが見つかりません");
+            String msg = TAB_FAVORITES.equals(selectedTab)
+                    ? trUi("お気に入り登録されたルールはありません（左端の星で追加）", "No favorite rules yet (click the star on the left)")
+                    : (TAB_MODIFIED_ID.equals(selectedTab)
+                            ? trUi("変更されたルールはありません", "No modified rules")
+                            : trUi("該当するルールが見つかりません", "No matching rules found"));
             drawSmoothCenteredText(ctx, msg, cardR * 0.5f, CONTENT_TOP + 30, FIX_TXT_DIM);
             int mw = textWidth(msg) + 8;
             recordMaskRect(cardR / 2 - mw / 2, CONTENT_TOP + 28, mw, 14, 4);
@@ -2749,8 +2924,12 @@ public class CarpetGuiScreen extends Screen {
             else { fVal = formatRuleValueStr(curV); rW = textWidth(fVal); vX = sepX - rW - 6; }
 
             int availW = Math.max(10, sepX - rW - 34);
-            drawSmoothText(ctx, trimSmoothText(extractJapaneseNameOnly(rule.name()), availW, true), 22, y + 5f, uiCol(ColorSlot.RULE_JP));
-            drawSmoothText(ctx, trimSmoothText(rule.name(), availW, true), 22, y + 14f, uiCol(ColorSlot.RULE_EN));
+            if (isEnRule()) {
+                drawSmoothText(ctx, trimSmoothText(rule.name(), availW, true), 22, y + 9.5f, uiCol(ColorSlot.RULE_JP));
+            } else {
+                drawSmoothText(ctx, trimSmoothText(extractJapaneseNameOnly(rule.name()), availW, true), 22, y + 5f, uiCol(ColorSlot.RULE_JP));
+                drawSmoothText(ctx, trimSmoothText(rule.name(), availW, true), 22, y + 14f, uiCol(ColorSlot.RULE_EN));
+            }
             if (isOn || isOff) drawToggleSwitch(ctx, rule.name(), sepX - 6, y + boxH / 2, isOn);
             else if (fVal != null) drawSmoothText(ctx, fVal, vX, y + (boxH - 8) * 0.5f, uiCol(ColorSlot.RULE_JP));
 
@@ -2775,8 +2954,8 @@ public class CarpetGuiScreen extends Screen {
     }
 
     private String formatRuleValueStr(String v) {
-        if ("true".equalsIgnoreCase(v)) return "オン";
-        if ("false".equalsIgnoreCase(v)) return "オフ";
+        if ("true".equalsIgnoreCase(v)) return trUi("オン", "ON");
+        if ("false".equalsIgnoreCase(v)) return trUi("オフ", "OFF");
         return v.length() > 12 ? v.substring(0, 11) + "…" : v;
     }
 
@@ -2791,8 +2970,9 @@ public class CarpetGuiScreen extends Screen {
 
         int cTop = pY + 6, cBot = pY + pH - 6, cView = Math.max(10, cBot - cTop);
         if (selectedRule != null) {
-            String title = stripFormattingCodes(CarpetGuiTranslations.getRuleName(selectedRule.name()));
-            String tag = "[" + detectModSource(selectedRule) + "]  デフォルト: " + RuleHelper.toRuleString(selectedRule.defaultValue());
+            String title = getRuleTitleText(selectedRule.name());
+            String defLabel = isEnRule() ? "Default: " : "デフォルト: ";
+            String tag = "[" + detectModSource(selectedRule) + "]  " + defLabel + RuleHelper.toRuleString(selectedRule.defaultValue());
             String desc = getLocalizedDescription(selectedRule);
             if (SmoothFont.ensureReady()) {
                 SmoothFont.ensureChars(title, true); SmoothFont.ensureChars(tag, false); SmoothFont.ensureChars(desc, false);
@@ -2847,11 +3027,12 @@ public class CarpetGuiScreen extends Screen {
         drawGlassBox(ctx, presetAreaX, presetToggleY, presetAreaW, presetToggleH, 7, tHov ? btnHov : btnBg, tHov ? borderHov : border);
         recordMaskRect(presetAreaX, presetToggleY, presetAreaW, presetToggleH, 7);
 
-        if (!presetMenuOpen && System.currentTimeMillis() < presetStatusExpireMs && !presetStatusMsg.isEmpty()) {
-            drawSmoothCenteredText(ctx, trimSmoothText(presetStatusMsg, Math.max(20, presetAreaW - 6), false),
+        if (!presetMenuOpen && System.currentTimeMillis() < presetStatusExpireMs && !presetStatusKey.isEmpty()) {
+            String stMsg = formatPresetStatusText(this.presetStatusKey, this.presetStatusSlot, this.presetStatusCount);
+            drawSmoothCenteredText(ctx, trimSmoothText(stMsg, Math.max(20, presetAreaW - 6), false),
                     presetAreaX + presetAreaW * 0.5f, presetToggleY + (presetToggleH - 8) * 0.5f, btnText);
         } else {
-            String lbl = "プリセット"; int lw = textWidth(lbl);
+            String lbl = trUi("プリセット", "Presets"); int lw = textWidth(lbl);
             float sx = presetAreaX + (presetAreaW - (lw + 3 + ARROW_ICON_SIZE)) * 0.5f;
             drawSmoothText(ctx, lbl, sx, presetToggleY + (presetToggleH - 8) * 0.5f, btnText);
             drawChevronIcon(ctx, Math.round(sx + lw + 3), presetToggleY + (presetToggleH - ARROW_ICON_SIZE) / 2,
@@ -2869,26 +3050,27 @@ public class CarpetGuiScreen extends Screen {
                 drawSmoothCenteredText(ctx, String.valueOf(s), sx + sw * 0.5f, presetSlotsY + 3, sel ? btnText : uiColDim(ColorSlot.BOTTOM_BTN_TEXT));
             }
             int actW = (presetAreaW - gap) / 2, apX = presetAreaX + actW + gap;
-            drawBottomBtn(ctx, presetAreaX, presetActionsY, actW, presetActionsH, "保存", mx, my);
-            drawBottomBtn(ctx, apX, presetActionsY, presetAreaX + presetAreaW - apX, presetActionsH, "適用", mx, my);
+            drawBottomBtn(ctx, presetAreaX, presetActionsY, actW, presetActionsH, trUi("保存", "Save"), mx, my);
+            drawBottomBtn(ctx, apX, presetActionsY, presetAreaX + presetAreaW - apX, presetActionsH, trUi("適用", "Apply"), mx, my);
         } else {
             if (usePhotoBackground) {
                 int gap = 2, selW = getBgSelectBtnW(), toggleW = Math.max(22, presetAreaW - selW - gap);
                 drawBottomBtn(ctx, presetAreaX, presetSlotsY, toggleW, presetSlotsH,
-                        trimSmoothText("背景: 写真", Math.max(16, toggleW - 4), false), mx, my);
+                        trimSmoothText(trUi("背景: 写真", "BG: Photo"), Math.max(16, toggleW - 4), false), mx, my);
                 drawBottomBtn(ctx, presetAreaX + toggleW + gap, presetSlotsY, presetAreaW - toggleW - gap, presetSlotsH,
-                        "選択", mx, my);
+                        trUi("選択", "Pick"), mx, my);
             } else {
                 drawBottomBtn(ctx, presetAreaX, presetSlotsY, presetAreaW, presetSlotsH,
-                        trimSmoothText("背景: ワールド", Math.max(20, presetAreaW - 6), false), mx, my);
+                        trimSmoothText(trUi("背景: ワールド", "BG: World"), Math.max(20, presetAreaW - 6), false), mx, my);
             }
             drawBottomBtn(ctx, presetAreaX, presetActionsY, presetAreaW, presetActionsH,
-                    trimSmoothText("設定", Math.max(20, presetAreaW - 6), false), mx, my);
+                    trimSmoothText(trUi("設定", "Settings"), Math.max(20, presetAreaW - 6), false), mx, my);
         }
 
-        drawBottomBtn(ctx, modeBtnX, modeBtnY, modeBtnW, modeBtnH, permanentMode ? "永続的" : "一時", mx, my);
-        drawBottomBtn(ctx, cancelBtnX, cancelBtnY, cancelBtnW, cancelBtnH, "キャンセル", mx, my);
-        drawBottomBtn(ctx, saveBtnX, saveBtnY, saveBtnW, saveBtnH, "変更を保存", mx, my);
+        drawBottomBtn(ctx, modeBtnX, modeBtnY, modeBtnW, modeBtnH,
+                permanentMode ? trUi("永続的", "Perm") : trUi("一時", "Temp"), mx, my);
+        drawBottomBtn(ctx, cancelBtnX, cancelBtnY, cancelBtnW, cancelBtnH, trUi("キャンセル", "Cancel"), mx, my);
+        drawBottomBtn(ctx, saveBtnX, saveBtnY, saveBtnW, saveBtnH, trUi("変更を保存", "Save"), mx, my);
     }
 
     private void drawBottomBtn(DrawContext ctx, int x, int y, int w, int h, String label, int mx, int my) {
@@ -2904,7 +3086,7 @@ public class CarpetGuiScreen extends Screen {
     private void renderOptionButtons(DrawContext ctx, int panelX) {
         String active = pendingChanges.getOrDefault(selectedRule.name(), RuleHelper.toRuleString(selectedRule.value()));
         int ly = this.modeBtnY - 42;
-        drawSmoothText(ctx, "選択肢:", panelX + 4, ly, FIX_TXT_SUB);
+        drawSmoothText(ctx, trUi("選択肢:", "Options:"), panelX + 4, ly, FIX_TXT_SUB);
         recordMaskRect(panelX + 2, ly - 1, 44, 11, 2);
         int by = ly + 10, bh = 14, cx = this.rightPanelX, maxR = this.rightPanelX + this.rightPanelWidth;
         for (String opt : currentRuleOptions) {
@@ -3142,7 +3324,7 @@ public class CarpetGuiScreen extends Screen {
                     else pendingChanges.put(rule.name(), def);
                     playSfx(UiSfx.BACK);
                     if (this.selectedRule == rule) { configureControlsForRule(rule); syncValueEditField(); }
-                    if (TAB_MODIFIED.equals(selectedTab)) updateFilteredRules();
+                    if (TAB_MODIFIED_ID.equals(selectedTab)) updateFilteredRules();
                     return true;
                 }
                 boolean toggled = false;

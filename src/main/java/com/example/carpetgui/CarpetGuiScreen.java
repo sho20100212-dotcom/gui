@@ -117,15 +117,21 @@ public class CarpetGuiScreen extends Screen {
     private static final float CLOSE_DURATION_SEC = 0.58f;
     private static final int MAX_SHARDS = 180, DISSOLVE_TILE_SIZE = 16, DISSOLVE_MAX_DIM = 2560;
 
-    // 固定色（詳細パネル・検索欄・スライダー等の標準表示色）
+    // 固定色（詳細パネル・検索欄・星・トグル・変更済み枠線等の標準表示色）
     private static final int FIX_TXT_MAIN = 0xFFF5F8FC;
     private static final int FIX_TXT_SUB = 0xFFC6D0DE;
     private static final int FIX_TXT_DIM = 0xFF8C98AA;
     private static final int FIX_SKY = 0xFF9FD0FF;
     private static final int FIX_PANEL_BG = 0x761D232D;
     private static final int FIX_SLIDER_FILL = 0xCC5E81AC;
+    private static final int FIX_STAR_ON = 0xFFFFD966;
+    private static final int FIX_STAR_OFF = 0xFF8C98AA;
+    private static final int FIX_TOGGLE_ON = 0xE034C759;
+    private static final int FIX_TOGGLE_OFF = 0x98D2D8E0;
+    private static final int FIX_TOGGLE_KNOB = 0xFFFFFFFF;
+    private static final int FIX_MODIFIED_BORDER = 0xFFFFDF80;
 
-    // 21項目（詳細説明・検索マーク除外、右下ボタン統一）
+    // 15項目に厳選したカラー設定（星・トグル・変更済み枠線・詳細説明・検索マーク除外）
     private enum ColorSlot {
         RULE_JP("ルール名 (日本語)", "colRuleJp", "colTxtMain", 0xFFF5F8FC),
         RULE_EN("ルール名 (英語ID)", "colRuleEn", "colTxtSub", 0xFFC6D0DE),
@@ -134,16 +140,10 @@ public class CarpetGuiScreen extends Screen {
         TAB_BAR_BG("タブバー背景", "colTabBarBg", null, 0x5A161C26),
         TAB_ACTIVE_BG("選択タブ背景", "colTabActiveBg", "colCardActiveBg", 0xA62B4568),
         TAB_ACTIVE_BORDER("選択タブ枠線・下線", "colTabActiveBorder", null, 0xFF7CC4FF),
-        STAR_ON("星 (お気に入り)", "colStarOn", "colFavorite", 0xFFFFD966),
-        STAR_OFF("星 (未登録)", "colStarOff", null, 0xFF8C98AA),
         RESET_ICON("リセットアイコン", "colResetIcon", null, 0xFFC6D0DE),
-        TOGGLE_ON("トグル (ON)", "colToggleOn", null, 0xE034C759),
-        TOGGLE_OFF("トグル (OFF)", "colToggleOff", null, 0x98D2D8E0),
-        TOGGLE_KNOB("トグルつまみ", "colToggleKnob", null, 0xFFFFFFFF),
         CARD_BG("カード背景", "colCardBg", "colSurface", 0x76242B37),
         CARD_ACTIVE_BG("選択カード背景", "colCardActiveBg", null, 0xA62B4568),
         CARD_ACTIVE_BORDER("選択カード枠線", "colCardActiveBorder", null, 0xFF7CC4FF),
-        MODIFIED_BORDER("変更済み枠線", "colModBorder", "colFavorite", 0xFFFFDF80),
         BORDER("通常枠線", "colBorder", null, 0x9AE8EFF8),
         BOTTOM_BTN_TEXT("右下ボタン (文字)", "colBottomBtnText", "colBtnText", 0xFFF5F8FC),
         BOTTOM_BTN_BG("右下ボタン (背景)", "colBottomBtnBg", "colBtnBg", 0x84262E3C),
@@ -1263,7 +1263,7 @@ public class CarpetGuiScreen extends Screen {
         return next;
     }
 
-    // コンパクト21項目カラーピッカーモーダル
+    // コンパクト15項目カラーピッカーモーダル
     private void openColorPicker() {
         clearTextFieldFocus();
         this.presetMenuOpen = false;
@@ -1372,16 +1372,15 @@ public class CarpetGuiScreen extends Screen {
         int rx = this.wheelX + this.wheelSize + 7;
         int rw = Math.max(64, (this.modalX + this.modalW - 7) - rx);
 
-        // 右側要素（プレビューなし・上からスッキリ配置）
-        int rightContentH = 12 + 11 + 8 + 12 + 8 + 7 + 10;
+        int rightContentH = 12 + 11 + 8 + 12 + 8 + 7 + 11;
         int rStartY = topY + Math.max(4, (availH - rightContentH) / 2);
         this.hexBoxX = rx; this.hexBoxY = rStartY; this.hexBoxW = rw; this.hexBoxH = 12;
         this.brightBarX = rx; this.brightBarY = this.hexBoxY + this.hexBoxH + 11; this.brightBarW = rw; this.brightBarH = 8;
         this.alphaBarX = rx; this.alphaBarY = this.brightBarY + this.brightBarH + 12; this.alphaBarW = rw; this.alphaBarH = 8;
 
-        int cpW = Math.min(30, (rw - 4) / 2);
-        this.copyBtnX = rx; this.copyBtnY = this.alphaBarY + this.alphaBarH + 7; this.copyBtnW = cpW; this.copyBtnH = 10;
-        this.pasteBtnX = rx + cpW + 4; this.pasteBtnY = this.copyBtnY; this.pasteBtnW = cpW; this.pasteBtnH = 10;
+        int cpW = Math.min(34, (rw - 4) / 2);
+        this.copyBtnX = rx; this.copyBtnY = this.alphaBarY + this.alphaBarH + 7; this.copyBtnW = cpW; this.copyBtnH = 11;
+        this.pasteBtnX = rx + cpW + 4; this.pasteBtnY = this.copyBtnY; this.pasteBtnW = cpW; this.pasteBtnH = 11;
 
         this.pickerResetW = 36; this.pickerResetH = footerH;
         this.pickerResetX = this.modalX + 7; this.pickerResetY = footerY;
@@ -1553,11 +1552,7 @@ public class CarpetGuiScreen extends Screen {
     private void drawMiniModalBtn(DrawContext ctx, int x, int y, int w, int h, String label, int col, int mx, int my) {
         boolean hov = !this.draggingModal && isInside(mx, my, x, y, w, h);
         drawGlassBox(ctx, x, y, w, h, 5, hov ? 0x8C3A4658 : 0x68242D3B, hov ? 0xDDFFFFFF : 0x88DCE8F8);
-        ctx.getMatrices().push();
-        ctx.getMatrices().translate(x + w * 0.5f, y + h * 0.5f, 0f);
-        ctx.getMatrices().scale(0.84f, 0.84f, 1f);
-        drawSmoothCenteredText(ctx, label, 0f, -4f, col, false, false);
-        ctx.getMatrices().pop();
+        drawSmoothCenteredText(ctx, label, x + w * 0.5f, y + (h - 8) * 0.5f, col);
     }
 
     private void drawModalBtn(DrawContext ctx, int x, int y, int w, int h, String label, int col, int mx, int my, boolean primary) {
@@ -2374,7 +2369,7 @@ public class CarpetGuiScreen extends Screen {
                 if (fav) {
                     int ss = Math.min(STAR_TAB_SIZE, Math.max(9, tr.w - 6));
                     drawStarIcon(ctx, tr.x + (tr.w - ss) / 2, barY + (barH - ss) / 2, ss, sel,
-                            sel ? uiCol(ColorSlot.STAR_ON) : (hov ? adjustArgb(uiCol(ColorSlot.STAR_OFF), 40, 42, 42, 42) : uiCol(ColorSlot.STAR_OFF)));
+                            sel ? FIX_STAR_ON : (hov ? adjustArgb(FIX_STAR_OFF, 40, 42, 42, 42) : FIX_STAR_OFF));
                 } else {
                     int rawW = textWidth(tr.name), maxW = Math.max(12, tr.w - 6);
                     float sc = (rawW * baseScale > maxW) ? (float) maxW / Math.max(1, rawW) : baseScale;
@@ -2406,9 +2401,9 @@ public class CarpetGuiScreen extends Screen {
         int x = rightX - TOGGLE_DRAW_W, y = cy - TOGGLE_DRAW_H / 2;
         ctx.drawTexture(RenderLayer::getGuiTextured, TEX_TRACK_PILL, x, y, 0f, 0f,
                 TOGGLE_DRAW_W, TOGGLE_DRAW_H, TOGGLE_TEX_W, TOGGLE_TEX_H, TOGGLE_TEX_W, TOGGLE_TEX_H,
-                isOn ? uiCol(ColorSlot.TOGGLE_ON) : uiCol(ColorSlot.TOGGLE_OFF));
+                isOn ? FIX_TOGGLE_ON : FIX_TOGGLE_OFF);
         ctx.drawTexture(RenderLayer::getGuiTextured, TEX_KNOB, Math.round(x + (TOGGLE_DRAW_W - TOGGLE_DRAW_H) * t), y, 0f, 0f,
-                TOGGLE_DRAW_H, TOGGLE_DRAW_H, KNOB_TEX_SIZE, KNOB_TEX_SIZE, KNOB_TEX_SIZE, KNOB_TEX_SIZE, uiCol(ColorSlot.TOGGLE_KNOB));
+                TOGGLE_DRAW_H, TOGGLE_DRAW_H, KNOB_TEX_SIZE, KNOB_TEX_SIZE, KNOB_TEX_SIZE, KNOB_TEX_SIZE, FIX_TOGGLE_KNOB);
     }
 
     private void renderRuleList(DrawContext ctx, int mx, int my) {
@@ -2441,13 +2436,13 @@ public class CarpetGuiScreen extends Screen {
             boolean hov = mx >= 4 && mx <= cardR && my >= y && my < y + boxH;
             drawGlassBox(ctx, 4, y, cardR - 4, boxH, 8,
                     sel ? uiCol(ColorSlot.CARD_ACTIVE_BG) : (hov ? uiHoverBg(ColorSlot.CARD_BG) : uiCol(ColorSlot.CARD_BG)),
-                    sel ? uiCol(ColorSlot.CARD_ACTIVE_BORDER) : (mod ? uiCol(ColorSlot.MODIFIED_BORDER) : (hov ? uiBorderHover() : uiCol(ColorSlot.BORDER))));
+                    sel ? uiCol(ColorSlot.CARD_ACTIVE_BORDER) : (mod ? FIX_MODIFIED_BORDER : (hov ? uiBorderHover() : uiCol(ColorSlot.BORDER))));
             int cTop = Math.max(CONTENT_TOP, y), cBot = Math.min(listBottom, y + boxH);
             if (cBot > cTop) recordMaskRect(4, cTop, cardR - 4, cBot - cTop, 8);
 
             boolean fav = isRuleFavorite(rule.name());
-            int starCol = fav ? uiCol(ColorSlot.STAR_ON)
-                    : ((hov && mx <= 20) ? adjustArgb(uiCol(ColorSlot.STAR_OFF), 40, 42, 42, 42) : uiCol(ColorSlot.STAR_OFF));
+            int starCol = fav ? FIX_STAR_ON
+                    : ((hov && mx <= 20) ? adjustArgb(FIX_STAR_OFF, 40, 42, 42, 42) : FIX_STAR_OFF);
             drawStarIcon(ctx, 8, y + (boxH - STAR_LIST_SIZE) / 2, STAR_LIST_SIZE, fav, starCol);
 
             int sepX = cardR - 19;

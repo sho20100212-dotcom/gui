@@ -22,6 +22,7 @@ import net.minecraft.client.texture.NativeImageBackedTexture;
 import net.minecraft.sound.SoundCategory;
 import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
+import net.minecraft.util.Util;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.glfw.GLFW;
 import org.lwjgl.opengl.GL11;
@@ -42,6 +43,7 @@ import java.awt.RenderingHints;
 import java.awt.font.FontRenderContext;
 import java.awt.font.GlyphVector;
 import java.awt.image.BufferedImage;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Field;
@@ -107,13 +109,16 @@ public class CarpetGuiScreen extends Screen {
     private static final Identifier TEX_DISSOLVE = Identifier.of("carpetgui", "dynamic/dissolve_frame");
     private static boolean uiTexturesReady = false;
 
-    // カスタム背景画像ステート（config/carpetgui-bg* または Mod内蔵リソース）
+    // カスタム背景画像・背景モードステート（config/carpetgui-bg/ フォルダ優先）
     private static final int CUSTOM_BG_MAX_DIM = 1920;
+    private static boolean usePhotoBackground = true;
+    private static boolean settingsLoaded = false;
     private static boolean customBgAvailable = false;
     private static int customBgW = 0;
     private static int customBgH = 0;
     private static String customBgSourceKey = null;
     private static long customBgLastModified = -1L;
+    private long lastBgPollMs = 0L;
 
     // ルール変更・プリセット適用時のチャット通知ブロック用
     private static volatile long suppressGameMsgUntilMs = 0L;
@@ -421,7 +426,6 @@ public class CarpetGuiScreen extends Screen {
             } catch (Throwable ignored) {
             }
 
-            // 今の字形を保ちつつ細身ウェイトを優先
             String[] latinCandidates = {
                     "Inter",
                     "MiSans",
@@ -559,7 +563,6 @@ public class CarpetGuiScreen extends Screen {
             int pageIdx = PAGES.size() - 1;
             int u = page.cursorX;
             int v = page.cursorY;
-            // 細身ガンマ補正（本文はより細く、タイトルはわずかにクッキリ）
             double gamma = title ? 1.10 : 1.26;
 
             for (int py = 0; py < cellH; py++) {
@@ -939,9 +942,108 @@ public class CarpetGuiScreen extends Screen {
         GlassSoundEngine.play(sfx, vol);
     }
 
-    // --- カスタム背景画像読み込み・描画（config優先・二重拡張子対応・Mod内蔵フォールバック） ---
+    // --- 背景モード設定の保存・読み込み ＆ 写真フォルダ操作 ---
+
+    private static Path getSettingsFile() {
+        return FabricLoader.getInstance().getConfigDir().resolve("carpetgui-settings.json");
+    }
+
+    private static Path getBackgroundFolder() {
+        return FabricLoader.getInstance().getConfigDir().resolve("carpetgui-bg");
+    }
+
+    private static synchronized void ensureSettingsLoaded() {
+        if (settingsLoaded) return;
+        settingsLoaded = true;
+        Path file = getSettingsFile();
+        if (!Files.exists(file)) return;
+        try {
+            String content = Files.readString(file, StandardCharsets.UTF_8);
+            JsonElement elem = JsonParser.parseString(content);
+            if (elem != null && elem.isJsonObject()) {
+                JsonObject obj = elem.getAsJsonObject();
+                if (obj.has("usePhotoBackground")) {
+                    usePhotoBackground = obj.get("usePhotoBackground").getAsBoolean();
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static synchronized void saveSettingsToDisk() {
+        Path file = getSettingsFile();
+        try {
+            if (file.getParent() != null) Files.createDirectories(file.getParent());
+            String json = "{\n  \"usePhotoBackground\": " + usePhotoBackground + "\n}\n";
+            Files.writeString(file, json, StandardCharsets.UTF_8);
+        } catch (IOException ignored) {
+        }
+    }
+
+    private static void openBackgroundFolder() {
+        try {
+            Path dir = getBackgroundFolder();
+            Files.createDirectories(dir);
+            try {
+                Object os = Util.getOperatingSystem();
+                try {
+                    Method m = os.getClass().getMethod("open", Path.class);
+                    m.invoke(os, dir);
+                    return;
+                } catch (NoSuchMethodException ignored) {
+                }
+                try {
+                    Method m = os.getClass().getMethod("open", File.class);
+                    m.invoke(os, dir.toFile());
+                    return;
+                } catch (NoSuchMethodException ignored) {
+                }
+            } catch (Throwable ignored) {
+            }
+
+            String osName = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
+            if (osName.contains("win")) {
+                new ProcessBuilder("explorer.exe", dir.toAbsolutePath().toString()).start();
+            } else if (osName.contains("mac")) {
+                new ProcessBuilder("open", dir.toAbsolutePath().toString()).start();
+            } else {
+                new ProcessBuilder("xdg-open", dir.toAbsolutePath().toString()).start();
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    // --- カスタム背景画像読み込み・描画（専用フォルダ優先・リネーム不要・自動更新） ---
+
+    private static boolean isSupportedImageFile(Path p) {
+        if (!Files.isRegularFile(p)) return false;
+        String fn = p.getFileName().toString().toLowerCase(Locale.ROOT);
+        return fn.endsWith(".png") || fn.endsWith(".jpg") || fn.endsWith(".jpeg");
+    }
+
+    private static long safeLastModified(Path p) {
+        try {
+            return Files.getLastModifiedTime(p).toMillis();
+        } catch (Throwable ignored) {
+            return 0L;
+        }
+    }
 
     private static Path findConfigBackgroundFile() {
+        // 1. 専用フォルダ config/carpetgui-bg/ 内の画像（更新日時が一番新しいものを採用）
+        Path bgDir = getBackgroundFolder();
+        if (Files.isDirectory(bgDir)) {
+            try (var stream = Files.list(bgDir)) {
+                Path latest = stream
+                        .filter(CarpetGuiScreen::isSupportedImageFile)
+                        .max(Comparator.comparingLong(CarpetGuiScreen::safeLastModified))
+                        .orElse(null);
+                if (latest != null) return latest;
+            } catch (Throwable ignored) {
+            }
+        }
+
+        // 2. 従来の config/carpetgui-bg.* へのフォールバック
         Path cfgDir = FabricLoader.getInstance().getConfigDir();
         if (!Files.isDirectory(cfgDir)) return null;
 
@@ -960,14 +1062,9 @@ public class CarpetGuiScreen extends Screen {
 
         try (var stream = Files.list(cfgDir)) {
             return stream
-                    .filter(Files::isRegularFile)
-                    .filter(p -> {
-                        String fn = p.getFileName().toString().toLowerCase(Locale.ROOT);
-                        return fn.startsWith("carpetgui-bg")
-                                && (fn.endsWith(".png") || fn.endsWith(".jpg") || fn.endsWith(".jpeg"));
-                    })
-                    .sorted(Comparator.comparing(p -> p.getFileName().toString().toLowerCase(Locale.ROOT)))
-                    .findFirst()
+                    .filter(CarpetGuiScreen::isSupportedImageFile)
+                    .filter(p -> p.getFileName().toString().toLowerCase(Locale.ROOT).startsWith("carpetgui-bg"))
+                    .max(Comparator.comparingLong(CarpetGuiScreen::safeLastModified))
                     .orElse(null);
         } catch (Throwable ignored) {
             return null;
@@ -1056,6 +1153,10 @@ public class CarpetGuiScreen extends Screen {
         customBgLastModified = lastMod;
         customBgAvailable = true;
         return true;
+    }
+
+    private boolean isPhotoBackgroundActive() {
+        return usePhotoBackground && customBgAvailable;
     }
 
     private void renderCustomBackground(DrawContext context, float alpha) {
@@ -1302,6 +1403,7 @@ public class CarpetGuiScreen extends Screen {
     public CarpetGuiScreen() {
         super(Text.literal("Carpet Mod GUI"));
         ensureChatFilterRegistered();
+        ensureSettingsLoaded();
         ensureFavoritesLoaded();
         ensurePresetsLoaded();
         ensureModLangsLoaded();
@@ -2167,7 +2269,7 @@ public class CarpetGuiScreen extends Screen {
         float p = this.closeProgress;
         float bgFade = Math.max(0.0f, 1.0f - p * 1.25f);
         if (bgFade > 0.01f) {
-            if (customBgAvailable) {
+            if (isPhotoBackgroundActive()) {
                 renderCustomBackground(context, bgFade);
                 int topA = (int) (((PHOTO_OVERLAY_TOP >>> 24) & 0xFF) * bgFade);
                 int botA = (int) (((PHOTO_OVERLAY_BOTTOM >>> 24) & 0xFF) * bgFade);
@@ -2473,8 +2575,10 @@ public class CarpetGuiScreen extends Screen {
     protected void init() {
         super.init();
         ensureChatFilterRegistered();
+        ensureSettingsLoaded();
         ensureUiTextures();
         reloadCustomBackgroundIfNeeded();
+        lastBgPollMs = System.currentTimeMillis();
         SmoothFont.ensureReady();
         GlassSoundEngine.initIfNeeded();
         lastTimeNs = System.nanoTime();
@@ -2553,7 +2657,7 @@ public class CarpetGuiScreen extends Screen {
 
         updateFilteredRules();
 
-        SmoothFont.ensureChars("すべて変更済みプリセット永続的一時キャンセル変更を保存選択肢デフォルトオンオフ適用件空", false);
+        SmoothFont.ensureChars("すべて変更済みプリセット永続的一時キャンセル変更を保存選択肢デフォルトオンオフ適用件空背景写真ワールドフォルダを開きました", false);
         SmoothFont.uploadAllDirty();
     }
 
@@ -2936,11 +3040,20 @@ public class CarpetGuiScreen extends Screen {
             return;
         }
 
+        // 写真モード中はフォルダへ追加した画像を自動検出して即座に反映
+        if (usePhotoBackground && !this.closing) {
+            long nowMs = System.currentTimeMillis();
+            if (nowMs - lastBgPollMs >= 600L) {
+                lastBgPollMs = nowMs;
+                reloadCustomBackgroundIfNeeded();
+            }
+        }
+
         if (this.capturePending) {
             this.capturedUiRects.clear();
         }
 
-        if (customBgAvailable) {
+        if (isPhotoBackgroundActive()) {
             renderCustomBackground(context, 1.0f);
             context.fillGradient(0, 0, this.width, this.height, PHOTO_OVERLAY_TOP, PHOTO_OVERLAY_BOTTOM);
         } else {
@@ -3449,11 +3562,20 @@ public class CarpetGuiScreen extends Screen {
             int applyW = presetAreaX + presetAreaW - applyX;
             drawBtn(context, presetAreaX, presetActionsY, actW, presetActionsH, "保存", ACCENT_GOLD, mouseX, mouseY, false);
             drawBtn(context, applyX, presetActionsY, applyW, presetActionsH, "適用", ACCENT_SKY, mouseX, mouseY, false);
-        } else if (System.currentTimeMillis() < presetStatusExpireMs && !presetStatusMsg.isEmpty()) {
-            int maxW = Math.max(20, this.cancelBtnX - this.presetAreaX - 4);
-            String trimmed = trimSmoothText(presetStatusMsg, maxW, false);
-            drawSmoothText(context, trimmed, presetAreaX + 2, presetSlotsY + 3, ACCENT_OK);
-            recordMaskRect(presetAreaX, presetSlotsY + 1, textWidth(trimmed) + 6, 12, 3);
+        } else {
+            // プリセット下の隙間に背景切替ボタン（ワールド / 写真）を配置
+            String bgLabel = usePhotoBackground ? "背景: 写真" : "背景: ワールド";
+            int bgTextCol = usePhotoBackground ? ACCENT_SKY : TXT_MAIN;
+            drawBtn(context, presetAreaX, presetSlotsY, presetAreaW, presetSlotsH,
+                    trimSmoothText(bgLabel, Math.max(20, presetAreaW - 6), false),
+                    bgTextCol, mouseX, mouseY, false);
+
+            if (System.currentTimeMillis() < presetStatusExpireMs && !presetStatusMsg.isEmpty()) {
+                int maxW = Math.max(20, this.saveBtnX - this.presetAreaX - 4);
+                String trimmed = trimSmoothText(presetStatusMsg, maxW, false);
+                drawSmoothText(context, trimmed, presetAreaX + 2, presetActionsY + 3, ACCENT_OK);
+                recordMaskRect(presetAreaX, presetActionsY + 1, textWidth(trimmed) + 6, 12, 3);
+            }
         }
     }
 
@@ -3640,6 +3762,16 @@ public class CarpetGuiScreen extends Screen {
         if (this.closing) return true;
 
         if (button == 1) {
+            // 写真モード中に背景ボタンを右クリックで写真フォルダを再オープン
+            if (!presetMenuOpen && usePhotoBackground
+                    && isInside(mouseX, mouseY, presetAreaX, presetSlotsY, presetAreaW, presetSlotsH)) {
+                openBackgroundFolder();
+                reloadCustomBackgroundIfNeeded();
+                playSfx(UiSfx.TAP);
+                showPresetStatus("写真フォルダを開きました");
+                return true;
+            }
+
             boolean cleared = false;
             boolean clickedValueBox = valueEditField != null && valueEditField.visible
                     && isInside(mouseX, mouseY, editFieldX, editFieldY, editFieldW, editFieldH);
@@ -3710,6 +3842,17 @@ public class CarpetGuiScreen extends Screen {
                     this.presetMenuOpen = false;
                     return true;
                 }
+            } else if (isInside(mouseX, mouseY, presetAreaX, presetSlotsY, presetAreaW, presetSlotsH)) {
+                usePhotoBackground = !usePhotoBackground;
+                saveSettingsToDisk();
+                playSfx(UiSfx.TOGGLE);
+                if (usePhotoBackground) {
+                    openBackgroundFolder();
+                    reloadCustomBackgroundIfNeeded();
+                    lastBgPollMs = System.currentTimeMillis();
+                    showPresetStatus("写真フォルダを開きました");
+                }
+                return true;
             }
             if (isInside(mouseX, mouseY, modeBtnX, modeBtnY, modeBtnW, modeBtnH)) {
                 this.permanentMode = !this.permanentMode;

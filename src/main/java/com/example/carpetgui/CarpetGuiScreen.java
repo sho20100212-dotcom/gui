@@ -307,7 +307,6 @@ public class CarpetGuiScreen extends Screen {
     private int sndLenBarX, sndLenBarY, sndLenBarW, sndLenBarH;
     private int sndFolderBtnX, sndFolderBtnY, sndFolderBtnW, sndFolderBtnH;
     private int sndResetBtnX, sndResetBtnY, sndResetBtnW, sndResetBtnH;
-    private int sndTestBtnX, sndTestBtnY, sndTestBtnW, sndTestBtnH;
     private int sndDoneBtnX, sndDoneBtnY, sndDoneBtnW, sndDoneBtnH;
     private final List<SoundPresetRect> sndPresetRects = new ArrayList<>();
     private boolean draggingSndVol = false, draggingSndPitch = false, draggingSndLen = false;
@@ -812,7 +811,7 @@ public class CarpetGuiScreen extends Screen {
                     case TOGGLE -> synthClickToggle();
                     case STAR -> synthClickStar();
                     case BACK -> synthClickBack();
-                    case CLOSE -> synthClickClose();
+                    case CLOSE -> synthSoftClose();
                 };
                 case RETRO -> switch (sfx) {
                     case TAP -> synthRetroTap();
@@ -1008,16 +1007,6 @@ public class CarpetGuiScreen extends Screen {
                 double t = i / (double) SR;
                 ph += 2 * Math.PI * (520 + 600 * Math.exp(-t * 380)) / SR;
                 b[i] = (float) (((r.nextDouble() * 2 - 1) * Math.exp(-t * 1100) * 0.7 + Math.sin(ph) * Math.exp(-t * 240) * 0.4) * 0.62);
-            }
-            return b;
-        }
-
-        private static float[] synthClickClose() {
-            int n = (int) (SR * 0.16f); float[] b = new float[n]; Random r = new Random(909);
-            for (int i = 0; i < n; i++) {
-                double t = i / (double) SR;
-                double burst = ((i % 420) < 35) ? (r.nextDouble() * 2 - 1) * 0.55 : 0.0;
-                b[i] = (float) (burst * Math.exp(-t * 18));
             }
             return b;
         }
@@ -2109,7 +2098,7 @@ public class CarpetGuiScreen extends Screen {
             this.sndLenBarW = barW;
             this.sndLenBarH = 6;
 
-            // フッター：フォルダを開く / 初期化 / 試聴 / 完了
+            // フッター：フォルダを開く / 戻す / 完了
             this.sndFolderBtnX = lx;
             this.sndFolderBtnY = footerY;
             this.sndFolderBtnW = 62;
@@ -2124,11 +2113,6 @@ public class CarpetGuiScreen extends Screen {
             this.sndDoneBtnH = footerH;
             this.sndDoneBtnX = rx - this.sndDoneBtnW;
             this.sndDoneBtnY = footerY;
-
-            this.sndTestBtnW = 38;
-            this.sndTestBtnH = footerH;
-            this.sndTestBtnX = this.sndDoneBtnX - 4 - this.sndTestBtnW;
-            this.sndTestBtnY = footerY;
         } else {
             this.pickerListX = this.modalX + 7;
             this.pickerListY = topY;
@@ -2338,8 +2322,6 @@ public class CarpetGuiScreen extends Screen {
                 trUi("フォルダを開く", "Open Folder"), 0xFFD4DEE9, mx, my, false);
         drawModalBtn(ctx, this.sndResetBtnX, this.sndResetBtnY, this.sndResetBtnW, this.sndResetBtnH,
                 trUi("戻す", "Reset"), 0xFFFFC8A2, mx, my, false);
-        drawModalBtn(ctx, this.sndTestBtnX, this.sndTestBtnY, this.sndTestBtnW, this.sndTestBtnH,
-                trUi("試聴", "Test"), 0xFF9FD0FF, mx, my, false);
         drawModalBtn(ctx, this.sndDoneBtnX, this.sndDoneBtnY, this.sndDoneBtnW, this.sndDoneBtnH,
                 trUi("完了", "Done"), 0xFFFFFFFF, mx, my, true);
     }
@@ -2542,11 +2524,6 @@ public class CarpetGuiScreen extends Screen {
                 GlassSoundEngine.rebuildBankIfNeeded(true);
                 saveSettingsToDisk();
                 playSfx(UiSfx.BACK);
-                return true;
-            }
-            if (isInside(mx, my, this.sndTestBtnX, this.sndTestBtnY, this.sndTestBtnW, this.sndTestBtnH)) {
-                GlassSoundEngine.rebuildBankIfNeeded(true);
-                playSfx(UiSfx.TOGGLE);
                 return true;
             }
             if (isInside(mx, my, this.sndDoneBtnX, this.sndDoneBtnY, this.sndDoneBtnW, this.sndDoneBtnH)) {
@@ -3022,8 +2999,8 @@ public class CarpetGuiScreen extends Screen {
         updateFilteredRules();
 
         StringBuilder warm = new StringBuilder(
-                "すべて変更済みプリセット永続的一時キャンセル変更を保存選択肢デフォルトオンオフ適用件空背景写真ワールド設定カラー言語サウンド明るさ不透明度完了戻す全初期化使用中の色コピー済貼付選択フォルダを開く閉じるありません内蔵音量音程長さ試聴ガラスソフトメカニカルレトロカスタムJPEN"
-                        + "AllModifiedPresetsPermanentTempCancelSaveOptionsDefaultOnOffAppliedEmptyBackgroundPhotoWorldSettingsColorLangSoundBrightnessOpacityDoneResetAllUsedColorsCopiedPasteSelectOpenFolderCloseNoimagesBuilt-inLanguageSFXVolPitchLengthTestGlassSoftClickRetroCustomJPEN");
+                "すべて変更済みプリセット永続的一時キャンセル変更を保存選択肢デフォルトオンオフ適用件空背景写真ワールド設定カラー言語サウンド明るさ不透明度完了戻す全初期化使用中の色コピー済貼付選択フォルダを開く閉じるありません内蔵音量音程長さガラスソフトメカニカルレトロカスタムJPEN"
+                        + "AllModifiedPresetsPermanentTempCancelSaveOptionsDefaultOnOffAppliedEmptyBackgroundPhotoWorldSettingsColorLangSoundBrightnessOpacityDoneResetAllUsedColorsCopiedPasteSelectOpenFolderCloseNoimagesBuilt-inLanguageSFXVolPitchLengthGlassSoftClickRetroCustomJPEN");
         for (ColorSlot s : ColorSlot.values()) warm.append(s.jaLabel).append(s.enLabel);
         for (SettingsTab st : SettingsTab.values()) warm.append(st.jaLabel).append(st.enLabel);
         SmoothFont.ensureChars(warm.toString(), false);

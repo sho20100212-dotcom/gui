@@ -79,7 +79,6 @@ public class CarpetGuiScreen extends Screen {
     private static final int ICON_TEX_SIZE = 64, ROUND_TEX_SIZE = 128, ROUND_TEX_CORNER = 48;
     private static final int WHEEL_TEX_SIZE = 256, WHEEL_RING_TEX_SIZE = 48;
     private static final int PICKER_BAR_TEX_W = 160, PICKER_BAR_TEX_H = 24;
-    private static final int PICKER_PREV_TEX_W = 96, PICKER_PREV_TEX_H = 44;
     private static final int THUMB_TEX_W = 32, THUMB_TEX_H = 52;
     private static final int PICKER_ITEM_H = 12;
 
@@ -99,14 +98,12 @@ public class CarpetGuiScreen extends Screen {
     private static final Identifier TEX_SLIDER_THUMB = Identifier.of("carpetgui", "dynamic/slider_thumb");
     private static final Identifier TEX_PICKER_BRIGHT = Identifier.of("carpetgui", "dynamic/picker_bright");
     private static final Identifier TEX_PICKER_ALPHA = Identifier.of("carpetgui", "dynamic/picker_alpha");
-    private static final Identifier TEX_PICKER_PREV_OLD = Identifier.of("carpetgui", "dynamic/picker_prev_old");
-    private static final Identifier TEX_PICKER_PREV_NEW = Identifier.of("carpetgui", "dynamic/picker_prev_new");
     private static final Identifier TEX_CUSTOM_BG = Identifier.of("carpetgui", "dynamic/custom_bg");
     private static final Identifier TEX_DISSOLVE = Identifier.of("carpetgui", "dynamic/dissolve_frame");
 
     private static boolean uiTexturesReady = false;
-    private static NativeImage pickerBrightImg, pickerAlphaImg, pickerPrevOldImg, pickerPrevNewImg;
-    private static NativeImageBackedTexture pickerBrightTex, pickerAlphaTex, pickerPrevOldTex, pickerPrevNewTex;
+    private static NativeImage pickerBrightImg, pickerAlphaImg;
+    private static NativeImageBackedTexture pickerBrightTex, pickerAlphaTex;
 
     private static final int CUSTOM_BG_MAX_DIM = 1920;
     private static boolean usePhotoBackground = true, settingsLoaded = false, customBgAvailable = false;
@@ -128,7 +125,7 @@ public class CarpetGuiScreen extends Screen {
     private static final int FIX_PANEL_BG = 0x761D232D;
     private static final int FIX_SLIDER_FILL = 0xCC5E81AC;
 
-    // スッキリ整理した21項目（詳細説明・検索マーク除外、右下ボタン統一）
+    // 21項目（詳細説明・検索マーク除外、右下ボタン統一）
     private enum ColorSlot {
         RULE_JP("ルール名 (日本語)", "colRuleJp", "colTxtMain", 0xFFF5F8FC),
         RULE_EN("ルール名 (英語ID)", "colRuleEn", "colTxtSub", 0xFFC6D0DE),
@@ -241,7 +238,6 @@ public class CarpetGuiScreen extends Screen {
     private int modalX, modalY, modalW, modalH, modalCloseX, modalCloseY, modalCloseSize;
     private int pickerListX, pickerListY, pickerListW, pickerListH;
     private int wheelX, wheelY, wheelSize, usedLabelY, usedSwatchesY;
-    private int prevOldX, prevOldY, prevNewX, prevNewY, prevW, prevH;
     private int hexBoxX, hexBoxY, hexBoxW, hexBoxH;
     private int brightBarX, brightBarY, brightBarW, brightBarH;
     private int alphaBarX, alphaBarY, alphaBarW, alphaBarH;
@@ -1076,10 +1072,6 @@ public class CarpetGuiScreen extends Screen {
         pickerBrightTex = registerSmoothTex(mc, TEX_PICKER_BRIGHT, pickerBrightImg);
         pickerAlphaImg = new NativeImage(PICKER_BAR_TEX_W, PICKER_BAR_TEX_H, true);
         pickerAlphaTex = registerSmoothTex(mc, TEX_PICKER_ALPHA, pickerAlphaImg);
-        pickerPrevOldImg = new NativeImage(PICKER_PREV_TEX_W, PICKER_PREV_TEX_H, true);
-        pickerPrevOldTex = registerSmoothTex(mc, TEX_PICKER_PREV_OLD, pickerPrevOldImg);
-        pickerPrevNewImg = new NativeImage(PICKER_PREV_TEX_W, PICKER_PREV_TEX_H, true);
-        pickerPrevNewTex = registerSmoothTex(mc, TEX_PICKER_PREV_NEW, pickerPrevNewImg);
     }
 
     private static NativeImageBackedTexture registerSmoothTex(MinecraftClient mc, Identifier id, NativeImage img) {
@@ -1271,7 +1263,7 @@ public class CarpetGuiScreen extends Screen {
         return next;
     }
 
-    // コンパクト21項目カラーピッカーモーダル＋ドラッグ移動＋高視認スロー点滅
+    // コンパクト21項目カラーピッカーモーダル
     private void openColorPicker() {
         clearTextFieldFocus();
         this.presetMenuOpen = false;
@@ -1342,8 +1334,8 @@ public class CarpetGuiScreen extends Screen {
     }
 
     private void layoutColorPicker() {
-        this.modalW = Math.min(296, Math.max(236, this.width - 20));
-        this.modalH = Math.min(162, Math.max(142, this.height - 20));
+        this.modalW = Math.min(286, Math.max(230, this.width - 20));
+        this.modalH = Math.min(148, Math.max(134, this.height - 20));
         int baseX = (this.width - this.modalW) / 2;
         int baseY = (this.height - this.modalH) / 2;
         int minX = 4, minY = 4;
@@ -1355,15 +1347,15 @@ public class CarpetGuiScreen extends Screen {
         this.modalOffsetY = this.modalY - baseY;
 
         this.modalCloseSize = 10;
-        this.modalCloseX = this.modalX + this.modalW - 15;
-        this.modalCloseY = this.modalY + 5;
+        this.modalCloseX = this.modalX + this.modalW - 14;
+        this.modalCloseY = this.modalY + 4;
 
         int footerH = 13, footerY = this.modalY + this.modalH - footerH - 5;
-        int topY = this.modalY + 19, availH = Math.max(88, (footerY - 4) - topY);
+        int topY = this.modalY + 15, availH = Math.max(84, (footerY - 4) - topY);
 
         this.pickerListX = this.modalX + 7;
         this.pickerListY = topY;
-        this.pickerListW = Math.max(76, Math.min(92, (int) (this.modalW * 0.31)));
+        this.pickerListW = Math.max(76, Math.min(90, (int) (this.modalW * 0.31)));
         this.pickerListH = availH;
         this.pickerListScroll = Math.max(0, Math.min(getPickerListMaxScroll(), this.pickerListScroll));
 
@@ -1371,31 +1363,32 @@ public class CarpetGuiScreen extends Screen {
         int restW = (this.modalX + this.modalW - 7) - restX;
         int usedAreaH = 28;
         int wheelAvailH = Math.max(54, availH - usedAreaH - 2);
-        this.wheelSize = Math.min(76, Math.min(wheelAvailH, (int) (restW * 0.44)));
+        this.wheelSize = Math.min(74, Math.min(wheelAvailH, (int) (restW * 0.44)));
         this.wheelX = restX;
         this.wheelY = topY + (wheelAvailH - this.wheelSize) / 2;
         this.usedLabelY = topY + wheelAvailH + 1;
         this.usedSwatchesY = this.usedLabelY + 9;
 
         int rx = this.wheelX + this.wheelSize + 7;
-        int rw = Math.max(66, (this.modalX + this.modalW - 7) - rx);
-        this.prevW = (rw - 4) / 2; this.prevH = 16;
-        this.prevOldX = rx; this.prevOldY = topY + 1;
-        this.prevNewX = rx + this.prevW + 4; this.prevNewY = topY + 1;
-        this.hexBoxX = rx; this.hexBoxY = this.prevOldY + this.prevH + 4; this.hexBoxW = rw; this.hexBoxH = 12;
+        int rw = Math.max(64, (this.modalX + this.modalW - 7) - rx);
+
+        // 右側要素（プレビューなし・上からスッキリ配置）
+        int rightContentH = 12 + 11 + 8 + 12 + 8 + 7 + 10;
+        int rStartY = topY + Math.max(4, (availH - rightContentH) / 2);
+        this.hexBoxX = rx; this.hexBoxY = rStartY; this.hexBoxW = rw; this.hexBoxH = 12;
         this.brightBarX = rx; this.brightBarY = this.hexBoxY + this.hexBoxH + 11; this.brightBarW = rw; this.brightBarH = 8;
         this.alphaBarX = rx; this.alphaBarY = this.brightBarY + this.brightBarH + 12; this.alphaBarW = rw; this.alphaBarH = 8;
 
-        int cpW = (rw - 4) / 2;
-        this.copyBtnX = rx; this.copyBtnY = this.alphaBarY + this.alphaBarH + 6; this.copyBtnW = cpW; this.copyBtnH = 12;
-        this.pasteBtnX = rx + cpW + 4; this.pasteBtnY = this.copyBtnY; this.pasteBtnW = rw - cpW - 4; this.pasteBtnH = 12;
+        int cpW = Math.min(30, (rw - 4) / 2);
+        this.copyBtnX = rx; this.copyBtnY = this.alphaBarY + this.alphaBarH + 7; this.copyBtnW = cpW; this.copyBtnH = 10;
+        this.pasteBtnX = rx + cpW + 4; this.pasteBtnY = this.copyBtnY; this.pasteBtnW = cpW; this.pasteBtnH = 10;
 
         this.pickerResetW = 36; this.pickerResetH = footerH;
         this.pickerResetX = this.modalX + 7; this.pickerResetY = footerY;
         this.pickerResetAllW = 46; this.pickerResetAllH = footerH;
         this.pickerResetAllX = this.pickerResetX + this.pickerResetW + 4; this.pickerResetAllY = footerY;
 
-        int actW = Math.min(48, Math.max(36, (rw - 4) / 2));
+        int actW = Math.min(46, Math.max(36, (rw - 4) / 2));
         this.pickerDoneW = actW; this.pickerDoneH = footerH;
         this.pickerDoneX = this.modalX + this.modalW - 7 - actW; this.pickerDoneY = footerY;
         this.pickerCancelW = actW; this.pickerCancelH = footerH;
@@ -1417,8 +1410,6 @@ public class CarpetGuiScreen extends Screen {
         int curRgb = Color.HSBtoRGB(this.pickerHue, this.pickerSat, this.pickerVal) & 0x00FFFFFF;
         fillRoundedGradientBar(pickerBrightImg, 0x000000, fullRgb, false); pickerBrightTex.upload();
         fillRoundedGradientBar(pickerAlphaImg, curRgb, curRgb, true); pickerAlphaTex.upload();
-        fillRoundedPreviewBox(pickerPrevOldImg, this.pickerBackupColors.getOrDefault(this.activeColorSlot, this.activeColorSlot.defaultColor)); pickerPrevOldTex.upload();
-        fillRoundedPreviewBox(pickerPrevNewImg, composeCurrentPickerArgb()); pickerPrevNewTex.upload();
     }
 
     private static void fillRoundedGradientBar(NativeImage img, int lRgb, int rRgb, boolean alphaMode) {
@@ -1440,23 +1431,6 @@ public class CarpetGuiScreen extends Screen {
                     oR = (int) Math.round(lr + (rr - lr) * t); oG = (int) Math.round(lg + (rg - lg) * t); oB = (int) Math.round(lb + (rb - lb) * t);
                 }
                 img.setColorArgb(x, y, (clampByte((int) Math.round(255 * cov)) << 24) | (clampByte(oR) << 16) | (clampByte(oG) << 8) | clampByte(oB));
-            }
-    }
-
-    private static void fillRoundedPreviewBox(NativeImage img, int argb) {
-        int w = img.getWidth(), h = img.getHeight();
-        double hw = (w - 1.0) / 2.0, hh = (h - 1.0) / 2.0, r = 10.0, bx = Math.max(0.0, hw - r - 1.0), by = Math.max(0.0, hh - r - 1.0);
-        double fgA = ((argb >>> 24) & 0xFF) / 255.0;
-        int fgR = (argb >>> 16) & 0xFF, fgG = (argb >>> 8) & 0xFF, fgB = argb & 0xFF;
-        for (int y = 0; y < h; y++)
-            for (int x = 0; x < w; x++) {
-                double cov = clamp01(0.5 - (Math.hypot(Math.max(0.0, Math.abs(x - hw) - bx), Math.max(0.0, Math.abs(y - hh) - by)) - r) / 1.5);
-                if (cov <= 0.001) { img.setColorArgb(x, y, 0); continue; }
-                int bg = (((x / 8) + (y / 8)) & 1) == 0 ? 132 : 206;
-                img.setColorArgb(x, y, (clampByte((int) Math.round(255 * cov)) << 24)
-                        | (clampByte((int) Math.round(bg * (1 - fgA) + fgR * fgA)) << 16)
-                        | (clampByte((int) Math.round(bg * (1 - fgA) + fgG * fgA)) << 8)
-                        | clampByte((int) Math.round(bg * (1 - fgA) + fgB * fgA)));
             }
     }
 
@@ -1491,10 +1465,6 @@ public class CarpetGuiScreen extends Screen {
         rebuildPickerTexturesIfDirty();
         ctx.fill(0, 0, this.width, this.height, 0x20060A12);
         drawGlassBox(ctx, this.modalX, this.modalY, this.modalW, this.modalH, 9, 0xC61D2738, 0xDCE6F0FF);
-
-        // タイトルバー（ドラッグ移動可能・ホバーやドラッグで光らせない）
-        String headerTitle = trimSmoothText("カラー - " + this.activeColorSlot.label, Math.max(40, this.modalW - 30), true);
-        drawSmoothText(ctx, headerTitle, this.modalX + 8, this.modalY + 6, 0xFFF5F8FC, true);
 
         boolean cHov = !this.draggingModal && isInside(mx, my, this.modalCloseX, this.modalCloseY, this.modalCloseSize, this.modalCloseSize);
         drawGlassBox(ctx, this.modalCloseX, this.modalCloseY, this.modalCloseSize, this.modalCloseSize, 5,
@@ -1553,13 +1523,6 @@ public class CarpetGuiScreen extends Screen {
             this.usedSwatchRects.add(new SwatchRect(c, sx, sy, swSz));
         }
 
-        ctx.drawTexture(RenderLayer::getGuiTextured, TEX_PICKER_PREV_OLD, this.prevOldX, this.prevOldY, 0f, 0f,
-                this.prevW, this.prevH, PICKER_PREV_TEX_W, PICKER_PREV_TEX_H, PICKER_PREV_TEX_W, PICKER_PREV_TEX_H, 0xFFFFFFFF);
-        drawNineSlice(ctx, TEX_GLASS_BORDER, this.prevOldX, this.prevOldY, this.prevW, this.prevH, 4, 0x80FFFFFF);
-        ctx.drawTexture(RenderLayer::getGuiTextured, TEX_PICKER_PREV_NEW, this.prevNewX, this.prevNewY, 0f, 0f,
-                this.prevW, this.prevH, PICKER_PREV_TEX_W, PICKER_PREV_TEX_H, PICKER_PREV_TEX_W, PICKER_PREV_TEX_H, 0xFFFFFFFF);
-        drawNineSlice(ctx, TEX_GLASS_BORDER, this.prevNewX, this.prevNewY, this.prevW, this.prevH, 4, 0xB8FFFFFF);
-
         boolean hexF = this.colorHexField != null && this.colorHexField.isFocused();
         drawGlassBox(ctx, this.hexBoxX, this.hexBoxY, this.hexBoxW, this.hexBoxH, 6, 0x881A222E, hexF ? 0xFF88CCFF : 0x70DCE8F8);
         if (this.colorHexField != null) { this.colorHexField.visible = true; this.colorHexField.render(ctx, mx, my, delta); }
@@ -1577,14 +1540,24 @@ public class CarpetGuiScreen extends Screen {
         drawPickerThumb(ctx, this.alphaBarX, this.alphaBarY, this.alphaBarW, this.alphaBarH, this.pickerAlpha);
 
         boolean copiedNow = System.currentTimeMillis() < this.copyFeedbackUntilMs;
-        drawModalBtn(ctx, this.copyBtnX, this.copyBtnY, this.copyBtnW, this.copyBtnH,
-                copiedNow ? "コピー済" : "コピー", copiedNow ? 0xFF6EE7A0 : 0xFFE6F0FF, mx, my, false);
-        drawModalBtn(ctx, this.pasteBtnX, this.pasteBtnY, this.pasteBtnW, this.pasteBtnH, "貼付", 0xFF9FD0FF, mx, my, false);
+        drawMiniModalBtn(ctx, this.copyBtnX, this.copyBtnY, this.copyBtnW, this.copyBtnH,
+                copiedNow ? "コピー済" : "コピー", copiedNow ? 0xFF6EE7A0 : 0xFFE6F0FF, mx, my);
+        drawMiniModalBtn(ctx, this.pasteBtnX, this.pasteBtnY, this.pasteBtnW, this.pasteBtnH, "貼付", 0xFF9FD0FF, mx, my);
 
         drawModalBtn(ctx, this.pickerResetX, this.pickerResetY, this.pickerResetW, this.pickerResetH, "戻す", 0xFFD4DEE9, mx, my, false);
         drawModalBtn(ctx, this.pickerResetAllX, this.pickerResetAllY, this.pickerResetAllW, this.pickerResetAllH, "全初期化", 0xFFFFC8A2, mx, my, false);
         drawModalBtn(ctx, this.pickerCancelX, this.pickerCancelY, this.pickerCancelW, this.pickerCancelH, "キャンセル", 0xFFF5F8FC, mx, my, false);
         drawModalBtn(ctx, this.pickerDoneX, this.pickerDoneY, this.pickerDoneW, this.pickerDoneH, "完了", 0xFFFFFFFF, mx, my, true);
+    }
+
+    private void drawMiniModalBtn(DrawContext ctx, int x, int y, int w, int h, String label, int col, int mx, int my) {
+        boolean hov = !this.draggingModal && isInside(mx, my, x, y, w, h);
+        drawGlassBox(ctx, x, y, w, h, 5, hov ? 0x8C3A4658 : 0x68242D3B, hov ? 0xDDFFFFFF : 0x88DCE8F8);
+        ctx.getMatrices().push();
+        ctx.getMatrices().translate(x + w * 0.5f, y + h * 0.5f, 0f);
+        ctx.getMatrices().scale(0.84f, 0.84f, 1f);
+        drawSmoothCenteredText(ctx, label, 0f, -4f, col, false, false);
+        ctx.getMatrices().pop();
     }
 
     private void drawModalBtn(DrawContext ctx, int x, int y, int w, int h, String label, int col, int mx, int my, boolean primary) {
@@ -1617,7 +1590,7 @@ public class CarpetGuiScreen extends Screen {
                 || isInside(mx, my, this.pickerCancelX, this.pickerCancelY, this.pickerCancelW, this.pickerCancelH)) {
             playSfx(UiSfx.BACK); closeColorPicker(false); return true;
         }
-        if (isInside(mx, my, this.modalX, this.modalY, this.modalW, 18)) {
+        if (isInside(mx, my, this.modalX, this.modalY, this.modalW, 15)) {
             this.draggingModal = true;
             this.modalDragGrabX = mx - this.modalX;
             this.modalDragGrabY = my - this.modalY;
@@ -1676,10 +1649,6 @@ public class CarpetGuiScreen extends Screen {
                 selectColorSlot(slots[idx]); playSfx(UiSfx.TAP);
             }
             return true;
-        }
-        if (isInside(mx, my, this.prevOldX, this.prevOldY, this.prevW, this.prevH)) {
-            applyArgbToActiveSlot(this.pickerBackupColors.getOrDefault(this.activeColorSlot, this.activeColorSlot.defaultColor));
-            playSfx(UiSfx.BACK); return true;
         }
         if (clickedHex && this.colorHexField != null) {
             this.colorHexField.setFocused(true); this.colorHexField.mouseClicked(mx, my, btn); playSfx(UiSfx.TAP); return true;

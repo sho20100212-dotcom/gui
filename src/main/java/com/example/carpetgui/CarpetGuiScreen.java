@@ -256,10 +256,10 @@ public class CarpetGuiScreen extends Screen {
         CLOSE
     }
 
-    // 実モニター解像度1:1 ＋ 2倍スーパーサンプリングによるコンパクト・モダンサンセリフ描画エンジン
+    // 実モニター解像度1:1 ＋ 2倍スーパーサンプリングによる細身・コンパクト描画エンジン
     private static final class SmoothFont {
         private static final int ATLAS_SIZE = 2048;
-        private static final float BASE_GUI_FONT_SIZE = 7.5f;
+        private static final float BASE_GUI_FONT_SIZE = 6.4f;
         private static final int SS = 2;
         private static final int PAD_1X = 1;
 
@@ -322,7 +322,7 @@ public class CarpetGuiScreen extends Screen {
         private static final Map<Integer, Glyph> GLYPHS = new HashMap<>();
         private static BufferedImage scratch;
         private static Graphics2D g2;
-        private static float baselineOffsetGui = 6.2f;
+        private static float baselineOffsetGui = 5.8f;
 
         private static void loadCustomFontIfPresent() {
             if (customFontChecked) return;
@@ -354,7 +354,7 @@ public class CarpetGuiScreen extends Screen {
 
             try {
                 builtGuiScale = curScale;
-                float bakePx = (float) Math.max(15.0, BASE_GUI_FONT_SIZE * curScale * SS);
+                float bakePx = (float) Math.max(13.0, BASE_GUI_FONT_SIZE * curScale * SS);
 
                 loadCustomFontIfPresent();
                 buildFontChains(bakePx);
@@ -407,11 +407,10 @@ public class CarpetGuiScreen extends Screen {
 
             if (customFontBase != null) {
                 Font customReg = customFontBase.deriveFont(Font.PLAIN, bakePx);
-                Font customTitle = customFontBase.deriveFont(Font.BOLD, bakePx);
                 LATIN_CHAIN.add(customReg);
                 CJK_CHAIN.add(customReg);
-                TITLE_LATIN_CHAIN.add(customTitle);
-                TITLE_CJK_CHAIN.add(customTitle);
+                TITLE_LATIN_CHAIN.add(customReg);
+                TITLE_CJK_CHAIN.add(customReg);
             }
 
             Set<String> installed = new HashSet<>();
@@ -422,6 +421,7 @@ public class CarpetGuiScreen extends Screen {
             } catch (Throwable ignored) {
             }
 
+            // 今の字形を保ちつつ細身ウェイトを優先
             String[] latinCandidates = {
                     "Inter",
                     "MiSans",
@@ -432,9 +432,11 @@ public class CarpetGuiScreen extends Screen {
                     "Roboto",
                     "Aptos",
                     "BIZ UDPGothic",
-                    "Yu Gothic Medium",
+                    "Yu Gothic UI Semilight",
+                    "Yu Gothic",
                     "Hiragino Sans",
                     "Yu Gothic UI",
+                    "Segoe UI Semilight",
                     "Segoe UI",
                     "Arial"
             };
@@ -443,9 +445,9 @@ public class CarpetGuiScreen extends Screen {
                     "Noto Sans JP",
                     "Noto Sans CJK JP",
                     "Hiragino Sans",
-                    "Yu Gothic Medium",
-                    "Yu Gothic UI",
+                    "Yu Gothic UI Semilight",
                     "Yu Gothic",
+                    "Yu Gothic UI",
                     "Meiryo UI",
                     "Meiryo",
                     "MS UI Gothic"
@@ -453,14 +455,16 @@ public class CarpetGuiScreen extends Screen {
 
             for (String name : latinCandidates) {
                 if (installed.contains(name)) {
-                    LATIN_CHAIN.add(new Font(name, Font.PLAIN, 1).deriveFont(Font.PLAIN, bakePx));
-                    TITLE_LATIN_CHAIN.add(new Font(name, Font.PLAIN, 1).deriveFont(Font.PLAIN, bakePx));
+                    Font f = new Font(name, Font.PLAIN, 1).deriveFont(Font.PLAIN, bakePx);
+                    LATIN_CHAIN.add(f);
+                    TITLE_LATIN_CHAIN.add(f);
                 }
             }
             for (String name : cjkCandidates) {
                 if (installed.contains(name)) {
-                    CJK_CHAIN.add(new Font(name, Font.PLAIN, 1).deriveFont(Font.PLAIN, bakePx));
-                    TITLE_CJK_CHAIN.add(new Font(name, Font.PLAIN, 1).deriveFont(Font.PLAIN, bakePx));
+                    Font f = new Font(name, Font.PLAIN, 1).deriveFont(Font.PLAIN, bakePx);
+                    CJK_CHAIN.add(f);
+                    TITLE_CJK_CHAIN.add(f);
                 }
             }
 
@@ -555,7 +559,8 @@ public class CarpetGuiScreen extends Screen {
             int pageIdx = PAGES.size() - 1;
             int u = page.cursorX;
             int v = page.cursorY;
-            double gamma = title ? 0.88 : 0.96;
+            // 細身ガンマ補正（本文はより細く、タイトルはわずかにクッキリ）
+            double gamma = title ? 1.10 : 1.26;
 
             for (int py = 0; py < cellH; py++) {
                 int by = sy0 + py * SS;
@@ -566,7 +571,7 @@ public class CarpetGuiScreen extends Screen {
                             + ((scratch.getRGB(bx, by + 1) >>> 24) & 0xFF)
                             + ((scratch.getRGB(bx + 1, by + 1) >>> 24) & 0xFF);
                     int a = (aSum + 2) >> 2;
-                    int outA = (a >= 6) ? (int) Math.round(255.0 * Math.pow(a / 255.0, gamma)) : 0;
+                    int outA = (a >= 8) ? (int) Math.round(255.0 * Math.pow(a / 255.0, gamma)) : 0;
                     page.image.setColorArgb(u + px, v + py, (outA << 24) | 0x00FFFFFF);
                 }
             }
@@ -940,7 +945,6 @@ public class CarpetGuiScreen extends Screen {
         Path cfgDir = FabricLoader.getInstance().getConfigDir();
         if (!Files.isDirectory(cfgDir)) return null;
 
-        // 定番ファイル名を優先チェック
         String[] exactNames = {
                 "carpetgui-bg.png",
                 "carpetgui-bg.jpg",
@@ -954,7 +958,6 @@ public class CarpetGuiScreen extends Screen {
             if (Files.isRegularFile(p)) return p;
         }
 
-        // その他 "carpetgui-bg*" で始まる画像ファイルも自動検出
         try (var stream = Files.list(cfgDir)) {
             return stream
                     .filter(Files::isRegularFile)
@@ -975,7 +978,6 @@ public class CarpetGuiScreen extends Screen {
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc == null || mc.getTextureManager() == null) return;
 
-        // 1. config フォルダ内のカスタム画像を最優先
         Path configFile = findConfigBackgroundFile();
         if (configFile != null) {
             try {
@@ -992,7 +994,6 @@ public class CarpetGuiScreen extends Screen {
             }
         }
 
-        // 2. Mod内蔵リソース（assets/carpetgui/textures/gui/bg.jpg or bg.png）
         String[] bundledPaths = {
                 "/assets/carpetgui/textures/gui/bg.jpg",
                 "/assets/carpetgui/textures/gui/bg.png",
@@ -1076,7 +1077,6 @@ public class CarpetGuiScreen extends Screen {
             regW = customBgW;
             regH = Math.max(1, Math.min(customBgH, (int) Math.round(customBgW / screenAspect)));
             u = 0.0f;
-            // 正方形・縦長イラストで顔が見切れにくいよう中央よりやや上寄りにフィット
             v = (customBgH - regH) * 0.42f;
         }
 
@@ -1237,7 +1237,7 @@ public class CarpetGuiScreen extends Screen {
                 }
                 if (this.isFocused() && ((System.currentTimeMillis() / 500L) % 2L == 0L)) {
                     int cx = Math.round(fx + curX - scrollX);
-                    ctx.fill(cx, fy, cx + 1, fy + Math.min(fh, 9), ACCENT_SKY);
+                    ctx.fill(cx, fy + 1, cx + 1, fy + Math.min(fh, 8), ACCENT_SKY);
                 }
                 ctx.disableScissor();
             }
@@ -3254,8 +3254,8 @@ public class CarpetGuiScreen extends Screen {
             String jpName = extractJapaneseNameOnly(rule.name());
             String enName = rule.name();
 
-            drawSmoothText(context, trimSmoothText(jpName, availW, true), nameStartX, y + 4.5f, TXT_MAIN);
-            drawSmoothText(context, trimSmoothText(enName, availW, true), nameStartX, y + 14.5f, TXT_SUB);
+            drawSmoothText(context, trimSmoothText(jpName, availW, true), nameStartX, y + 5.0f, TXT_MAIN);
+            drawSmoothText(context, trimSmoothText(enName, availW, true), nameStartX, y + 14.0f, TXT_SUB);
 
             if (isOn || isOff) {
                 drawToggleSwitch(context, rule.name(), resetSepX - 6, y + boxH / 2, isOn);
@@ -3342,8 +3342,8 @@ public class CarpetGuiScreen extends Screen {
             List<String> titleLines = wrapSmoothLines(titleStr, Math.max(40, panelWidth - 20), true);
             List<String> descLines = wrapSmoothLines(desc, panelWidth - 20, false);
 
-            int lineStep = 10;
-            int totalContentH = 2 + (titleLines.size() * lineStep) + 3 + 13 + (descLines.size() * lineStep);
+            int lineStep = 9;
+            int totalContentH = 2 + (titleLines.size() * lineStep) + 3 + 12 + (descLines.size() * lineStep);
             this.detailMaxScroll = Math.max(0, totalContentH - contentViewH);
             this.detailScrollOffset = Math.max(0, Math.min(this.detailMaxScroll, this.detailScrollOffset));
 
@@ -3361,7 +3361,7 @@ public class CarpetGuiScreen extends Screen {
             if (curY + lineStep >= contentTop && curY <= contentBottom) {
                 drawSmoothText(context, trimSmoothText(modTag, panelWidth - 20, false), panelX + 8, curY, ACCENT_SKY);
             }
-            curY += 13;
+            curY += 12;
 
             for (String line : descLines) {
                 if (curY + lineStep >= contentTop && curY <= contentBottom && !line.isEmpty()) {

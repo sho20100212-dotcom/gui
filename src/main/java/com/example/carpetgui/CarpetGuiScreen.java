@@ -119,6 +119,9 @@ public class CarpetGuiScreen extends Screen {
     private static int lastBotInterval = 20;
     private static int lastBotPerTick = 1;
     private static int playerAfterExecMode = 0; // 0: GUIに戻す, 1: 画面を閉じる, 2: 閉じない
+    private static boolean playerSpawnAtLastPos = false;
+    private record BotPos(double x, double y, double z, float yaw, float pitch, String dim) {}
+    private static final Map<String, BotPos> BOT_LAST_POS = new LinkedHashMap<>();
     private static final List<String> RECENT_BOT_NAMES = new ArrayList<>();
     private static boolean ruleDetailForceJa = false;
     private static final String[] SUPPORTED_LANGS = {"ja", "en"};
@@ -409,6 +412,7 @@ public class CarpetGuiScreen extends Screen {
     private int playerKillX, playerKillY, playerKillW, playerKillH;
     private int playerKillAllX, playerKillAllY, playerKillAllW, playerKillAllH;
     private int playerStopX, playerStopY, playerStopW, playerStopH;
+    private int playerSpawnPosRowY, playerSpawnPosPrevX, playerSpawnPosNextX, playerSpawnPosArrowY, playerSpawnPosValCenterX;
     private int playerAtkRowY, playerAtkPrevX, playerAtkNextX, playerAtkArrowY, playerAtkValCenterX;
     private int playerUseRowY, playerUsePrevX, playerUseNextX, playerUseArrowY, playerUseValCenterX;
     private int playerTickBarX, playerTickBarY, playerTickBarW, playerTickBarH, playerTickRstX, playerTickRstY;
@@ -1625,6 +1629,22 @@ public class CarpetGuiScreen extends Screen {
                 if (obj.has("lastBotPerTick")) lastBotPerTick = Math.max(1, Math.min(64, obj.get("lastBotPerTick").getAsInt()));
                 if (obj.has("playerAfterExecMode")) playerAfterExecMode = Math.max(0, Math.min(2, obj.get("playerAfterExecMode").getAsInt()));
                 else if (obj.has("playerCloseAllOnExec")) playerAfterExecMode = obj.get("playerCloseAllOnExec").getAsBoolean() ? 1 : 0;
+                if (obj.has("playerSpawnAtLastPos")) playerSpawnAtLastPos = obj.get("playerSpawnAtLastPos").getAsBoolean();
+                if (obj.has("botLastPos") && obj.get("botLastPos").isJsonObject()) {
+                    BOT_LAST_POS.clear();
+                    for (var e : obj.getAsJsonObject("botLastPos").entrySet()) {
+                        if (e.getValue().isJsonObject()) {
+                            JsonObject po = e.getValue().getAsJsonObject();
+                            if (po.has("x") && po.has("y") && po.has("z")) {
+                                double x = po.get("x").getAsDouble(), y = po.get("y").getAsDouble(), z = po.get("z").getAsDouble();
+                                float yaw = po.has("yaw") ? po.get("yaw").getAsFloat() : 0f;
+                                float pitch = po.has("pitch") ? po.get("pitch").getAsFloat() : 0f;
+                                String dim = po.has("dim") ? po.get("dim").getAsString() : "minecraft:overworld";
+                                BOT_LAST_POS.put(e.getKey(), new BotPos(x, y, z, yaw, pitch, dim));
+                            }
+                        }
+                    }
+                }
                 if (obj.has("sfxEnabled")) sfxEnabled = obj.get("sfxEnabled").getAsBoolean();
                 if (obj.has("sfxVolume")) sfxVolume = (float) clamp01(obj.get("sfxVolume").getAsDouble());
                 if (obj.has("sfxPitch")) sfxPitch = Math.max(0.5f, Math.min(1.8f, obj.get("sfxPitch").getAsFloat()));
@@ -1662,6 +1682,21 @@ public class CarpetGuiScreen extends Screen {
             sb.append(",\n  \"lastBotInterval\": ").append(lastBotInterval);
             sb.append(",\n  \"lastBotPerTick\": ").append(lastBotPerTick);
             sb.append(",\n  \"playerAfterExecMode\": ").append(playerAfterExecMode);
+            sb.append(",\n  \"playerSpawnAtLastPos\": ").append(playerSpawnAtLastPos);
+            sb.append(",\n  \"botLastPos\": {");
+            int bpi = 0;
+            for (var e : BOT_LAST_POS.entrySet()) {
+                if (bpi++ > 0) sb.append(", ");
+                BotPos bp = e.getValue();
+                sb.append("\"").append(escapeJson(e.getKey())).append("\": {")
+                        .append("\"x\": ").append(String.format(Locale.ROOT, "%.3f", bp.x))
+                        .append(", \"y\": ").append(String.format(Locale.ROOT, "%.3f", bp.y))
+                        .append(", \"z\": ").append(String.format(Locale.ROOT, "%.3f", bp.z))
+                        .append(", \"yaw\": ").append(String.format(Locale.ROOT, "%.2f", bp.yaw))
+                        .append(", \"pitch\": ").append(String.format(Locale.ROOT, "%.2f", bp.pitch))
+                        .append(", \"dim\": \"").append(escapeJson(bp.dim)).append("\"}");
+            }
+            sb.append("}");
             sb.append(",\n  \"sfxEnabled\": ").append(sfxEnabled);
             sb.append(",\n  \"sfxVolume\": ").append(String.format(Locale.ROOT, "%.3f", sfxVolume));
             sb.append(",\n  \"sfxPitch\": ").append(String.format(Locale.ROOT, "%.3f", sfxPitch));
@@ -2582,7 +2617,7 @@ public class CarpetGuiScreen extends Screen {
 
     private void layoutPlayerModal() {
         this.playerModalW = Math.min(238, Math.max(212, this.width - 20));
-        this.playerModalH = Math.min(182, Math.max(170, this.height - 16));
+        this.playerModalH = Math.min(204, Math.max(190, this.height - 14));
         int baseX = (this.width - this.playerModalW) / 2;
         int baseY = (this.height - this.playerModalH) / 2;
         int maxX = Math.max(4, this.width - this.playerModalW - 4);
@@ -2614,10 +2649,16 @@ public class CarpetGuiScreen extends Screen {
         this.playerRowX = lx; this.playerRowW = inW; this.playerRowH = 18;
         this.playerArrowSz = 10;
 
-        this.playerAtkRowY = this.playerSpawnY + 19;
+        this.playerSpawnPosRowY = this.playerSpawnY + 19;
+        this.playerSpawnPosArrowY = this.playerSpawnPosRowY + (this.playerRowH - this.playerArrowSz) / 2;
+        this.playerSpawnPosNextX = lx + inW - 6 - this.playerArrowSz;
+        this.playerSpawnPosPrevX = this.playerSpawnPosNextX - 72 - this.playerArrowSz;
+        this.playerSpawnPosValCenterX = (this.playerSpawnPosPrevX + this.playerArrowSz + this.playerSpawnPosNextX) / 2;
+
+        this.playerAtkRowY = this.playerSpawnPosRowY + 21;
         this.playerAtkArrowY = this.playerAtkRowY + (this.playerRowH - this.playerArrowSz) / 2;
-        this.playerAtkNextX = lx + inW - 6 - this.playerArrowSz;
-        this.playerAtkPrevX = this.playerAtkNextX - 68 - this.playerArrowSz;
+        this.playerAtkNextX = this.playerSpawnPosNextX;
+        this.playerAtkPrevX = lx + inW - 6 - this.playerArrowSz - 68 - this.playerArrowSz;
         this.playerAtkValCenterX = (this.playerAtkPrevX + this.playerArrowSz + this.playerAtkNextX) / 2;
 
         this.playerUseRowY = this.playerAtkRowY + 21;
@@ -2659,6 +2700,30 @@ public class CarpetGuiScreen extends Screen {
         while (RECENT_BOT_NAMES.size() > 30) RECENT_BOT_NAMES.remove(RECENT_BOT_NAMES.size() - 1);
     }
 
+    private boolean captureBotPosition(String targetName) {
+        if (this.client == null || targetName == null || targetName.isEmpty()) return false;
+        try {
+            if (this.client.getServer() != null) {
+                var sp = this.client.getServer().getPlayerManager().getPlayer(targetName);
+                if (sp != null) {
+                    String dim = sp.getWorld().getRegistryKey().getValue().toString();
+                    BOT_LAST_POS.put(targetName, new BotPos(sp.getX(), sp.getY(), sp.getZ(), sp.getYaw(), sp.getPitch(), dim));
+                    return true;
+                }
+            }
+            if (this.client.world != null) {
+                String dim = this.client.world.getRegistryKey().getValue().toString();
+                for (var p : this.client.world.getPlayers()) {
+                    if (p.getGameProfile() != null && targetName.equals(p.getGameProfile().getName())) {
+                        BOT_LAST_POS.put(targetName, new BotPos(p.getX(), p.getY(), p.getZ(), p.getYaw(), p.getPitch(), dim));
+                        return true;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
     private void syncActivePlayersToHistory() {
         if (this.client == null || this.client.player == null || this.client.player.networkHandler == null) return;
         String selfName = this.client.player.getGameProfile().getName();
@@ -2666,9 +2731,12 @@ public class CarpetGuiScreen extends Screen {
         for (var entry : this.client.player.networkHandler.getPlayerList()) {
             if (entry.getProfile() != null) {
                 String pName = entry.getProfile().getName();
-                if (pName != null && !pName.isEmpty() && !pName.equals(selfName) && !RECENT_BOT_NAMES.contains(pName)) {
-                    RECENT_BOT_NAMES.add(0, pName);
-                    changed = true;
+                if (pName != null && !pName.isEmpty() && !pName.equals(selfName)) {
+                    if (!RECENT_BOT_NAMES.contains(pName)) {
+                        RECENT_BOT_NAMES.add(0, pName);
+                        changed = true;
+                    }
+                    if (captureBotPosition(pName)) changed = true;
                 }
             }
         }
@@ -2711,6 +2779,13 @@ public class CarpetGuiScreen extends Screen {
     }
 
     private String resolveFullPlayerAction() {
+        if ("spawn".equals(this.selectedPlayerAction) && playerSpawnAtLastPos) {
+            BotPos bp = BOT_LAST_POS.get(resolveBotNameInput());
+            if (bp != null) {
+                return String.format(Locale.ROOT, "spawn at %.2f %.2f %.2f facing %.1f %.1f in %s",
+                        bp.x, bp.y, bp.z, bp.yaw, bp.pitch, bp.dim);
+            }
+        }
         if ("attack interval".equals(this.selectedPlayerAction)) {
             return "attack interval " + lastBotInterval;
         }
@@ -2745,16 +2820,19 @@ public class CarpetGuiScreen extends Screen {
                     if (entry.getProfile() != null) {
                         String pName = entry.getProfile().getName();
                         if (pName != null && !pName.isEmpty() && !pName.equals(selfName)) {
+                            captureBotPosition(pName);
                             this.client.player.networkHandler.sendChatCommand("player " + pName + " kill");
                         }
                     }
                 }
+                saveSettingsToDisk();
             }
             playSfx(UiSfx.BACK);
         } else {
             String name = resolveBotNameInput();
             lastBotName = name;
             recordBotHistory(name);
+            if ("kill".equals(this.selectedPlayerAction)) captureBotPosition(name);
             saveSettingsToDisk();
             String cmd = "player " + name + " " + resolveFullPlayerAction();
             if (this.client != null && this.client.player != null && this.client.player.networkHandler != null) {
@@ -2832,6 +2910,19 @@ public class CarpetGuiScreen extends Screen {
         drawPlayerActionBtn(ctx, this.playerKillX, this.playerKillY, this.playerKillW, this.playerKillH, "Kill", "kill", 0xFFFF9B9B, mx, my);
         drawPlayerActionBtn(ctx, this.playerKillAllX, this.playerKillAllY, this.playerKillAllW, this.playerKillAllH, trUi("全Kill", "Kill All"), "killall", 0xFFFF7A7A, mx, my);
         drawPlayerActionBtn(ctx, this.playerStopX, this.playerStopY, this.playerStopW, this.playerStopH, "Stop", "stop", 0xFFFFC8A2, mx, my);
+
+        boolean spRowHov = !this.draggingPlayerModal && !this.draggingPlayerTick && isInside(mx, my, this.playerRowX, this.playerSpawnPosRowY, this.playerRowW, this.playerRowH);
+        drawGlassBox(ctx, this.playerRowX, this.playerSpawnPosRowY, this.playerRowW, this.playerRowH, 5,
+                spRowHov ? 0x7A253042 : 0x5C19212E, spRowHov ? 0xB0DCE8F8 : 0x78DCE8F8);
+        drawSmoothText(ctx, trUi("Spawn位置", "Spawn Pos"), this.playerRowX + 8, this.playerSpawnPosRowY + (this.playerRowH - 8) * 0.5f, 0xFFF5F8FC);
+        boolean spPrevHov = !this.draggingPlayerModal && isInside(mx, my, this.playerSpawnPosPrevX - 4, this.playerSpawnPosRowY, this.playerArrowSz + 8, this.playerRowH);
+        boolean spNextHov = !this.draggingPlayerModal && isInside(mx, my, this.playerSpawnPosNextX - 4, this.playerSpawnPosRowY, this.playerArrowSz + 8, this.playerRowH);
+        drawIcon(ctx, TEX_TRI_LEFT, this.playerSpawnPosPrevX, this.playerSpawnPosArrowY, this.playerArrowSz, spPrevHov ? 0xFFFFFFFF : 0xFF7CC4FF);
+        drawIcon(ctx, TEX_TRI_RIGHT, this.playerSpawnPosNextX, this.playerSpawnPosArrowY, this.playerArrowSz, spNextHov ? 0xFFFFFFFF : 0xFF7CC4FF);
+        boolean hasSavedPos = BOT_LAST_POS.containsKey(resolveBotNameInput());
+        String spVal = playerSpawnAtLastPos ? (hasSavedPos ? trUi("最後の位置", "Last Pos") : trUi("記録なし", "No Pos")) : trUi("自分のもと", "At Me");
+        drawSmoothCenteredText(ctx, spVal, this.playerSpawnPosValCenterX, this.playerSpawnPosRowY + (this.playerRowH - 8) * 0.5f,
+                playerSpawnAtLastPos ? (hasSavedPos ? 0xFF6EE7A0 : 0xFFFFC8A2) : 0xFFFFFFFF);
 
         boolean atkSel = this.selectedPlayerAction.startsWith("attack");
         boolean atkHov = !this.draggingPlayerModal && !this.draggingPlayerTick && isInside(mx, my, this.playerRowX, this.playerAtkRowY, this.playerRowW, this.playerRowH);
@@ -2951,6 +3042,14 @@ public class CarpetGuiScreen extends Screen {
         if (isInside(mx, my, this.playerKillX, this.playerKillY, this.playerKillW, this.playerKillH)) { this.selectedPlayerAction = "kill"; playSfx(UiSfx.TAP); return true; }
         if (isInside(mx, my, this.playerKillAllX, this.playerKillAllY, this.playerKillAllW, this.playerKillAllH)) { this.selectedPlayerAction = "killall"; playSfx(UiSfx.TAP); return true; }
         if (isInside(mx, my, this.playerStopX, this.playerStopY, this.playerStopW, this.playerStopH)) { this.selectedPlayerAction = "stop"; playSfx(UiSfx.TAP); return true; }
+
+        if (isInside(mx, my, this.playerRowX, this.playerSpawnPosRowY, this.playerRowW, this.playerRowH)) {
+            playerSpawnAtLastPos = !playerSpawnAtLastPos;
+            this.selectedPlayerAction = "spawn";
+            saveSettingsToDisk();
+            playSfx(UiSfx.TOGGLE);
+            return true;
+        }
 
         if (isInside(mx, my, this.playerRowX, this.playerAtkRowY, this.playerRowW, this.playerRowH)) {
             if (mx >= this.playerAtkPrevX - 4) {

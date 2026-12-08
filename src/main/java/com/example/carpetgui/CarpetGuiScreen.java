@@ -3698,9 +3698,7 @@ public class CarpetGuiScreen extends Screen {
     }
 
     private void drawGlassBox(DrawContext ctx, int x, int y, int w, int h, int r, int fill, int border) {
-        ensureUiTextures();
-        drawNineSlice(ctx, TEX_GLASS_FILL, x, y, w, h, r, fill);
-        drawNineSlice(ctx, TEX_GLASS_BORDER, x, y, w, h, r, border);
+        drawLiquidGlassBox(ctx, x, y, w, h, r, fill, lerpArgb(border, 0xCCF4F9FF, 0.30f), false);
     }
 
     private void drawLiquidGlassBox(DrawContext ctx, int x, int y, int w, int h, int r, int fill, int rimCol, boolean elevated) {
@@ -3813,16 +3811,24 @@ public class CarpetGuiScreen extends Screen {
             }
         }
         String q = searchField != null ? searchField.getText() : "";
+        boolean sFoc = searchField != null && searchField.isFocused();
+        boolean lh = mx >= getSearchIconX() - 2 && mx <= this.width - 2 && my >= 0 && my <= TOP_BAR_HEIGHT;
+        boolean sExpanded = sFoc || !q.isEmpty();
+        int smx = sExpanded ? getSearchInputX() - 5 : getSearchIconX() - 3;
+        int smw = (this.width - 2) - smx;
+        int sFill = sExpanded ? scaleAlpha(uiCol(ColorSlot.TAB_BAR_BG), 0.90f)
+                : (lh ? uiHoverBg(ColorSlot.BOTTOM_BTN_BG) : scaleAlpha(uiCol(ColorSlot.TAB_BAR_BG), 0.84f));
+        int sRim = sFoc ? lerpArgb(uiCol(ColorSlot.TAB_ACTIVE_BORDER), 0xFFFFFFFF, 0.45f)
+                : lerpArgb(scaleAlpha(uiCol(ColorSlot.BORDER), 0.72f), 0xCCF4F9FF, lh ? 0.55f : 0.40f);
+        drawLiquidGlassBox(ctx, smx, barY, smw, barH, 9, sFill, sRim, sExpanded);
         if (!q.isEmpty()) {
             int cx = getSearchClearX();
             boolean ch = mx >= cx - 2 && mx < getSearchIconX() - 1 && my >= 0 && my <= TOP_BAR_HEIGHT;
             drawClearIcon(ctx, cx - 1, barY + (barH - CLEAR_ICON_SIZE) / 2, CLEAR_ICON_SIZE, ch ? FIX_TXT_MAIN : FIX_TXT_SUB);
         }
-        boolean lh = mx >= getSearchIconX() - 2 && mx <= this.width - 2 && my >= 0 && my <= TOP_BAR_HEIGHT;
-        int lc = ((searchField != null && searchField.isFocused()) || !q.isEmpty()) ? FIX_SKY : (lh ? FIX_TXT_MAIN : FIX_TXT_SUB);
+        int lc = sExpanded ? FIX_SKY : (lh ? FIX_TXT_MAIN : FIX_TXT_SUB);
         drawSearchIcon(ctx, getSearchIconX() + 2, barY + (barH - SEARCH_ICON_SIZE) / 2, SEARCH_ICON_SIZE, lc);
-        int smx = q.isEmpty() ? getSearchIconX() - 2 : getSearchInputX() - 2;
-        recordMaskRect(smx, 4, this.width - 4 - smx, 16, 5);
+        recordMaskRect(smx, barY, smw, barH, 9);
     }
 
     private void drawToggleSwitch(DrawContext ctx, String key, int rightX, int cy, boolean isOn) {
@@ -3972,7 +3978,7 @@ public class CarpetGuiScreen extends Screen {
             if (sliderActive && selectedRule != null) renderSleekSlider(ctx, mx, my);
             if (!currentRuleIsBoolean && selectedRule != null) {
                 boolean foc = valueEditField != null && valueEditField.isFocused();
-                drawGlassBox(ctx, editFieldX, editFieldY, editFieldW, editFieldH, 6, uiCol(ColorSlot.BOTTOM_BTN_BG), foc ? uiBorderHover() : uiCol(ColorSlot.BORDER));
+                drawLiquidGlassBox(ctx, editFieldX, editFieldY, editFieldW, editFieldH, 7, scaleAlpha(uiCol(ColorSlot.BOTTOM_BTN_BG), 0.90f), lerpArgb(foc ? uiBorderHover() : uiCol(ColorSlot.BORDER), 0xCCF4F9FF, foc ? 0.50f : 0.35f), foc);
                 recordMaskRect(editFieldX, editFieldY, editFieldW, editFieldH, 6);
             }
         }
@@ -3989,7 +3995,7 @@ public class CarpetGuiScreen extends Screen {
         int borderHov = uiBorderHover();
 
         boolean tHov = isInside(mx, my, presetAreaX, presetToggleY, presetAreaW, presetToggleH);
-        drawGlassBox(ctx, presetAreaX, presetToggleY, presetAreaW, presetToggleH, 7, tHov ? btnHov : btnBg, tHov ? borderHov : border);
+        drawLiquidGlassBox(ctx, presetAreaX, presetToggleY, presetAreaW, presetToggleH, 7, scaleAlpha(tHov ? btnHov : btnBg, 0.90f), lerpArgb(tHov ? borderHov : border, 0xCCF4F9FF, tHov ? 0.50f : 0.35f), tHov);
         recordMaskRect(presetAreaX, presetToggleY, presetAreaW, presetToggleH, 7);
 
         if (!presetMenuOpen && System.currentTimeMillis() < presetStatusExpireMs && !presetStatusKey.isEmpty()) {
@@ -4010,7 +4016,7 @@ public class CarpetGuiScreen extends Screen {
                 int sx = presetAreaX + (s - 1) * (slotW + gap), sw = (s == 3) ? (presetAreaX + presetAreaW - sx) : slotW;
                 boolean sel = selectedPresetSlot == s, hov = isInside(mx, my, sx, presetSlotsY, sw, presetSlotsH);
                 int sBg = sel ? adjustArgb(btnBg, 34, 24, 34, 52) : (hov ? btnHov : btnBg);
-                drawGlassBox(ctx, sx, presetSlotsY, sw, presetSlotsH, 6, sBg, (sel || hov) ? borderHov : border);
+                drawLiquidGlassBox(ctx, sx, presetSlotsY, sw, presetSlotsH, 6, scaleAlpha(sBg, 0.90f), lerpArgb((sel || hov) ? borderHov : border, 0xCCF4F9FF, (sel || hov) ? 0.50f : 0.35f), sel);
                 recordMaskRect(sx, presetSlotsY, sw, presetSlotsH, 6);
                 drawSmoothCenteredText(ctx, String.valueOf(s), sx + sw * 0.5f, presetSlotsY + 3, sel ? btnText : uiColDim(ColorSlot.BOTTOM_BTN_TEXT));
             }
@@ -4040,8 +4046,8 @@ public class CarpetGuiScreen extends Screen {
 
     private void drawBottomBtn(DrawContext ctx, int x, int y, int w, int h, String label, int mx, int my) {
         boolean hov = mx >= x && mx <= x + w && my >= y && my <= y + h;
-        drawGlassBox(ctx, x, y, w, h, 7, hov ? uiHoverBg(ColorSlot.BOTTOM_BTN_BG) : uiCol(ColorSlot.BOTTOM_BTN_BG),
-                hov ? uiBorderHover() : uiCol(ColorSlot.BORDER));
+        drawLiquidGlassBox(ctx, x, y, w, h, 7, scaleAlpha(hov ? uiHoverBg(ColorSlot.BOTTOM_BTN_BG) : uiCol(ColorSlot.BOTTOM_BTN_BG), 0.90f),
+                lerpArgb(hov ? uiBorderHover() : uiCol(ColorSlot.BORDER), 0xCCF4F9FF, hov ? 0.50f : 0.35f), hov);
         recordMaskRect(x, y, w, h, 7);
         drawSmoothCenteredText(ctx, label, x + w * 0.5f, y + (h - 8) * 0.5f, uiCol(ColorSlot.BOTTOM_BTN_TEXT));
     }
@@ -4059,7 +4065,7 @@ public class CarpetGuiScreen extends Screen {
             if (cx + bw > maxR && cx > this.rightPanelX) { cx = this.rightPanelX; by += bh + 3; }
             boolean cur = opt.equalsIgnoreCase(active);
             int bg = cur ? adjustArgb(uiCol(ColorSlot.BOTTOM_BTN_BG), 34, 24, 34, 52) : uiCol(ColorSlot.BOTTOM_BTN_BG);
-            drawGlassBox(ctx, cx, by, bw, bh, 6, bg, cur ? uiBorderHover() : uiCol(ColorSlot.BORDER));
+            drawLiquidGlassBox(ctx, cx, by, bw, bh, 6, scaleAlpha(bg, 0.90f), lerpArgb(cur ? uiBorderHover() : uiCol(ColorSlot.BORDER), 0xCCF4F9FF, cur ? 0.50f : 0.35f), cur);
             recordMaskRect(cx, by, bw, bh, 6);
             drawSmoothCenteredText(ctx, trimSmoothText(opt, Math.max(8, bw - 4), false), cx + bw * 0.5f, by + 3, uiCol(ColorSlot.BOTTOM_BTN_TEXT));
             optionRects.add(new OptionRect(opt, cx, by, bw, bh));

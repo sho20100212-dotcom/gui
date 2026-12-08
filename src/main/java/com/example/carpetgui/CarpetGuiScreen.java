@@ -3710,11 +3710,6 @@ public class CarpetGuiScreen extends Screen {
         }
         drawNineSlice(ctx, TEX_LIQUID_FILL, x, y, w, h, r, fill);
         drawNineSlice(ctx, TEX_LIQUID_RIM, x, y, w, h, r, rimCol);
-        int hiW = Math.max(4, w - r * 2);
-        if (hiW > 4 && h >= 10) {
-            int hiX = x + (w - hiW) / 2;
-            ctx.fill(hiX, y + 1, hiX + hiW, y + 2, elevated ? 0x58FFFFFF : 0x30FFFFFF);
-        }
     }
 
     private void drawIcon(DrawContext ctx, Identifier tex, int x, int y, int sz, int col) {

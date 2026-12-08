@@ -5720,7 +5720,29 @@ public class CarpetGuiScreen extends Screen {
         return false;
     }
 
+    private static List<KeyBinding> cachedOpenKeyBindings = null;
+
+    private static List<KeyBinding> getClientOpenKeyBindings() {
+        if (cachedOpenKeyBindings != null) return cachedOpenKeyBindings;
+        List<KeyBinding> list = new ArrayList<>();
+        try {
+            Class<?> cls = Class.forName("com.example.carpetgui.CarpetGuiClient");
+            for (Field f : cls.getDeclaredFields()) {
+                if (Modifier.isStatic(f.getModifiers()) && KeyBinding.class.isAssignableFrom(f.getType())) {
+                    f.setAccessible(true);
+                    Object v = f.get(null);
+                    if (v instanceof KeyBinding kb) list.add(kb);
+                }
+            }
+        } catch (Throwable ignored) {}
+        cachedOpenKeyBindings = list;
+        return list;
+    }
+
     private boolean isOpenKey(int key, int scan) {
+        for (KeyBinding kb : getClientOpenKeyBindings()) {
+            if (kb != null && kb.matchesKey(key, scan)) return true;
+        }
         if (this.client == null || this.client.options == null) return false;
         for (KeyBinding kb : this.client.options.allKeys) {
             if (kb == null) continue;

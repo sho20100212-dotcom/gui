@@ -243,6 +243,10 @@ public class CarpetGuiScreen extends Screen {
         BOTTOM_BTN_BG("右下ボタン (背景)", "Bottom Btn BG", "colBottomBtnBg", "colBtnBg", 0x84262E3C),
         SEARCH_TEXT("検索文字", "Search Text", "colSearchText", null, 0xFFF5F8FC),
         EMPTY_TEXT("該当なし文字", "Empty Msg Text", "colEmptyText", null, 0xFFFFFFFF),
+        DETAIL_BG("詳細パネル背景", "Detail Panel BG", "colDetailBg", null, 0x761D232D),
+        DETAIL_TITLE("詳細タイトル", "Detail Title", "colDetailTitle", null, 0xFFF5F8FC),
+        DETAIL_TAG("詳細デフォルト/元", "Detail Tag/Default", "colDetailTag", null, 0xFF9FD0FF),
+        DETAIL_DESC("詳細説明文", "Detail Description", "colDetailDesc", null, 0xFFC6D0DE),
         BG_OVERLAY("背景暗幕", "Backdrop Tint", "colBgOverlay", null, 0x6A060A10);
 
         final String jaLabel, enLabel, jsonKey, legacyKey;
@@ -4573,7 +4577,7 @@ public class CarpetGuiScreen extends Screen {
         int botTop = (!currentRuleOptions.isEmpty() && selectedRule != null) ? (this.modeBtnY - 46)
                 : ((!currentRuleIsBoolean && selectedRule != null) ? ((sliderActive ? sliderY - 5 : editFieldY) - 4) : (this.modeBtnY - 4));
         int pH = Math.max(48, botTop - pY - 4);
-        drawGlassBox(ctx, pX, pY, pW, pH, 8, FIX_PANEL_BG, uiCol(ColorSlot.BORDER));
+        drawGlassBox(ctx, pX, pY, pW, pH, 8, uiCol(ColorSlot.DETAIL_BG), uiCol(ColorSlot.BORDER));
         recordMaskRect(pX, pY, pW, pH, 8);
 
         int cTop = pY + 6, cBot = pY + pH - 6, cView = Math.max(10, cBot - cTop);
@@ -4604,11 +4608,11 @@ public class CarpetGuiScreen extends Screen {
 
             ctx.enableScissor(pX + 2, cTop, pX + pW - 2, cBot);
             int curY = pY + 8 - this.detailScrollOffset;
-            for (String l : tLines) { if (curY + step >= cTop && curY <= cBot) drawSmoothText(ctx, l, pX + 8, curY, FIX_TXT_MAIN, true); curY += step; }
+            for (String l : tLines) { if (curY + step >= cTop && curY <= cBot) drawSmoothText(ctx, l, pX + 8, curY, uiCol(ColorSlot.DETAIL_TITLE), true); curY += step; }
             curY += 3;
-            if (curY + step >= cTop && curY <= cBot) drawSmoothText(ctx, tag, pX + 8, curY, FIX_SKY);
+            if (curY + step >= cTop && curY <= cBot) drawSmoothText(ctx, tag, pX + 8, curY, uiCol(ColorSlot.DETAIL_TAG));
             curY += 12;
-            for (String l : dLines) { if (curY + step >= cTop && curY <= cBot && !l.isEmpty()) drawSmoothText(ctx, l, pX + 8, curY, FIX_TXT_SUB); curY += step; }
+            for (String l : dLines) { if (curY + step >= cTop && curY <= cBot && !l.isEmpty()) drawSmoothText(ctx, l, pX + 8, curY, uiCol(ColorSlot.DETAIL_DESC)); curY += step; }
             ctx.disableScissor();
 
             if (this.detailMaxScroll > 0 && cView > 24) {

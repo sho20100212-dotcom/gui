@@ -4696,6 +4696,13 @@ public class CarpetGuiScreen extends Screen {
         if (this.draggingTabs && btn == 0) { selectTabAtX(mx, true); return true; }
         if (this.draggingScrollbar && btn == 0) { updateScrollFromMouseY(my); return true; }
         if (this.draggingSlider && btn == 0) { updateValueFromMouseSlider(mx); return true; }
+        if (btn == 0 && my >= 0 && my <= TOP_BAR_HEIGHT
+                && (this.searchField == null || !this.searchField.isFocused())
+                && (this.valueEditField == null || !this.valueEditField.isFocused())
+                && selectTabAtX(mx, false)) {
+            this.draggingTabs = true;
+            return true;
+        }
         return super.mouseDragged(mx, my, btn, dx, dy);
     }
 

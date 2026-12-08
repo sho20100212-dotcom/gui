@@ -1577,7 +1577,7 @@ public class CarpetGuiScreen extends Screen {
                 if (obj.has("bgBrightness")) bgBrightness = Math.max(0.4f, Math.min(1.4f, obj.get("bgBrightness").getAsFloat()));
                 if (obj.has("bgPosX")) bgPosX = (float) clamp01(obj.get("bgPosX").getAsDouble());
                 if (obj.has("bgPosY")) bgPosY = (float) clamp01(obj.get("bgPosY").getAsDouble());
-                if (obj.has("bgScale")) bgScale = Math.max(1.0f, Math.min(2.5f, obj.get("bgScale").getAsFloat()));
+                if (obj.has("bgScale")) bgScale = Math.max(0.20f, Math.min(2.50f, obj.get("bgScale").getAsFloat()));
                 if (obj.has("bgRandom")) bgRandom = obj.get("bgRandom").getAsBoolean();
                 for (ColorSlot s : ColorSlot.values()) {
                     Integer v = parseHexColor(obj, s.jsonKey);
@@ -1952,21 +1952,38 @@ public class CarpetGuiScreen extends Screen {
 
     private void renderCustomBackground(DrawContext ctx, float alpha) {
         if (!customBgAvailable || customBgW <= 0 || customBgH <= 0 || alpha <= 0.005f) return;
-        double sA = (double) this.width / Math.max(1, this.height), iA = (double) customBgW / Math.max(1, customBgH);
-        double baseW, baseH;
-        if (iA > sA) { baseH = customBgH; baseW = customBgH * sA; }
-        else { baseW = customBgW; baseH = customBgW / sA; }
-        float zoom = Math.max(1.0f, Math.min(2.5f, bgScale));
-        int rW = Math.max(1, Math.min(customBgW, (int) Math.round(baseW / zoom)));
-        int rH = Math.max(1, Math.min(customBgH, (int) Math.round(baseH / zoom)));
-        float u = (customBgW - rW) * (float) clamp01(bgPosX);
-        float v = (customBgH - rH) * (float) clamp01(bgPosY);
+        double coverScale = Math.max((double) this.width / customBgW, (double) this.height / customBgH);
+        float zoom = Math.max(0.20f, Math.min(2.50f, bgScale));
+        double drawW = customBgW * coverScale * zoom;
+        double drawH = customBgH * coverScale * zoom;
+        int destX, destW, rW;
+        float u;
+        if (drawW >= this.width) {
+            destX = 0; destW = this.width;
+            rW = Math.max(1, Math.min(customBgW, (int) Math.round(customBgW * (this.width / drawW))));
+            u = (customBgW - rW) * (float) clamp01(bgPosX);
+        } else {
+            destW = Math.max(1, (int) Math.round(drawW));
+            destX = (int) Math.round((this.width - destW) * clamp01(bgPosX));
+            rW = customBgW; u = 0f;
+        }
+        int destY, destH, rH;
+        float v;
+        if (drawH >= this.height) {
+            destY = 0; destH = this.height;
+            rH = Math.max(1, Math.min(customBgH, (int) Math.round(customBgH * (this.height / drawH))));
+            v = (customBgH - rH) * (float) clamp01(bgPosY);
+        } else {
+            destH = Math.max(1, (int) Math.round(drawH));
+            destY = (int) Math.round((this.height - destH) * clamp01(bgPosY));
+            rH = customBgH; v = 0f;
+        }
         int br = clampByte(Math.round(Math.min(1.0f, bgBrightness) * 255f));
         int tint = (clampByte(Math.round(255f * alpha)) << 24) | (br << 16) | (br << 8) | br;
-        ctx.drawTexture(RenderLayer::getGuiTextured, TEX_CUSTOM_BG, 0, 0, u, v, this.width, this.height, rW, rH, customBgW, customBgH, tint);
+        ctx.drawTexture(RenderLayer::getGuiTextured, TEX_CUSTOM_BG, destX, destY, u, v, destW, destH, rW, rH, customBgW, customBgH, tint);
         if (bgBrightness > 1.005f) {
             int liftA = clampByte(Math.round((bgBrightness - 1.0f) * 0.45f * 255f * alpha));
-            if (liftA > 0) ctx.fill(0, 0, this.width, this.height, (liftA << 24) | 0x00FFFFFF);
+            if (liftA > 0) ctx.fill(destX, destY, destX + destW, destY + destH, (liftA << 24) | 0x00FFFFFF);
         }
     }
 
@@ -3036,19 +3053,29 @@ public class CarpetGuiScreen extends Screen {
 
     private void updateBgScaleFromMouse(double mx) {
         float ratio = (float) clamp01((mx - this.bgScaleBarX) / Math.max(1.0, (double) this.bgScaleBarW));
-        bgScale = Math.round((1.0f + ratio * 1.5f) * 20f) / 20f;
+        bgScale = Math.round((0.20f + ratio * 2.30f) * 20f) / 20f;
     }
 
     private void panBgByDelta(double dx, double dy) {
         if (!customBgAvailable || customBgW <= 0 || customBgH <= 0) return;
-        double sA = (double) this.width / Math.max(1, this.height), iA = (double) customBgW / Math.max(1, customBgH);
-        double baseW = (iA > sA) ? customBgH * sA : customBgW;
-        double baseH = (iA > sA) ? customBgH : customBgW / sA;
-        float zoom = Math.max(1.0f, Math.min(2.5f, bgScale));
-        int rW = Math.max(1, Math.min(customBgW, (int) Math.round(baseW / zoom)));
-        int rH = Math.max(1, Math.min(customBgH, (int) Math.round(baseH / zoom)));
-        if (customBgW > rW) bgPosX = (float) clamp01(bgPosX - (dx * rW / Math.max(1.0, this.width)) / (customBgW - rW));
-        if (customBgH > rH) bgPosY = (float) clamp01(bgPosY - (dy * rH / Math.max(1.0, this.height)) / (customBgH - rH));
+        double coverScale = Math.max((double) this.width / customBgW, (double) this.height / customBgH);
+        float zoom = Math.max(0.20f, Math.min(2.50f, bgScale));
+        double drawW = customBgW * coverScale * zoom;
+        double drawH = customBgH * coverScale * zoom;
+        if (drawW >= this.width) {
+            int rW = Math.max(1, Math.min(customBgW, (int) Math.round(customBgW * (this.width / drawW))));
+            if (customBgW > rW) bgPosX = (float) clamp01(bgPosX - (dx * rW / Math.max(1.0, this.width)) / (customBgW - rW));
+        } else {
+            int destW = Math.max(1, (int) Math.round(drawW));
+            if (this.width > destW) bgPosX = (float) clamp01(bgPosX + dx / (this.width - destW));
+        }
+        if (drawH >= this.height) {
+            int rH = Math.max(1, Math.min(customBgH, (int) Math.round(customBgH * (this.height / drawH))));
+            if (customBgH > rH) bgPosY = (float) clamp01(bgPosY - (dy * rH / Math.max(1.0, this.height)) / (customBgH - rH));
+        } else {
+            int destH = Math.max(1, (int) Math.round(drawH));
+            if (this.height > destH) bgPosY = (float) clamp01(bgPosY + dy / (this.height - destH));
+        }
     }
 
     private void updatePickerListScrollFromMouse(double my) {
@@ -3200,10 +3227,10 @@ public class CarpetGuiScreen extends Screen {
                 (float) clamp01(bgPosY), usePhotoBackground ? 0xCC529BFF : 0x666C7A8E, mx, my);
         drawMiniResetBtn(ctx, this.bgPosYRstX, this.bgPosYRstY, Math.abs(bgPosY - 0.42f) < 0.01f, mx, my);
 
-        drawSmoothText(ctx, String.format(Locale.ROOT, "%s %d%%", trUi("拡大", "Zoom"), Math.round(bgScale * 100f)),
+        drawSmoothText(ctx, String.format(Locale.ROOT, "%s %d%%", trUi("サイズ", "Scale"), Math.round(bgScale * 100f)),
                 this.modalX + 8, this.bgScaleBarY - 1, 0xFFDCE6F4);
         drawModalSlider(ctx, this.bgScaleBarX, this.bgScaleBarY, this.bgScaleBarW, this.bgScaleBarH,
-                (float) clamp01((bgScale - 1.0f) / 1.5f), usePhotoBackground ? 0xCC529BFF : 0x666C7A8E, mx, my);
+                (float) clamp01((bgScale - 0.20f) / 2.30f), usePhotoBackground ? 0xCC529BFF : 0x666C7A8E, mx, my);
         drawMiniResetBtn(ctx, this.bgScaleRstX, this.bgScaleRstY, Math.abs(bgScale - 1.0f) < 0.01f, mx, my);
 
         drawModalBtn(ctx, this.bgTabRandBtnX, this.bgTabRandBtnY, this.bgTabRandBtnW, this.bgTabRandBtnH,
@@ -5040,7 +5067,7 @@ public class CarpetGuiScreen extends Screen {
             if (this.activeSettingsTab == SettingsTab.COLOR && isInside(mx, my, this.pickerListX, this.pickerListY, this.pickerListW, this.pickerListH)) {
                 this.pickerListScroll = (int) Math.max(0, Math.min(getPickerListMaxScroll(), this.pickerListScroll - vAmt * 18));
             } else if (this.activeSettingsTab == SettingsTab.BG && !isInside(mx, my, this.modalX, this.modalY, this.modalW, this.modalH) && usePhotoBackground && customBgAvailable) {
-                bgScale = Math.max(1.0f, Math.min(2.5f, Math.round((bgScale + (float) (vAmt * 0.1)) * 20f) / 20f));
+                bgScale = Math.max(0.20f, Math.min(2.50f, Math.round((bgScale + (float) (vAmt * 0.05)) * 20f) / 20f));
                 saveSettingsToDisk();
             }
             return true;

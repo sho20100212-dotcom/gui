@@ -102,6 +102,8 @@ public class CarpetGuiScreen extends Screen {
     private static final Identifier TEX_PICKER_ALPHA = Identifier.of("carpetgui", "dynamic/picker_alpha");
     private static final Identifier TEX_CUSTOM_BG = Identifier.of("carpetgui", "dynamic/custom_bg");
     private static final Identifier TEX_DISSOLVE = Identifier.of("carpetgui", "dynamic/dissolve_frame");
+    private static final Identifier TEX_LIQUID_FILL = Identifier.of("carpetgui", "dynamic/liquid_glass_fill");
+    private static final Identifier TEX_LIQUID_RIM = Identifier.of("carpetgui", "dynamic/liquid_glass_rim");
 
     private static boolean uiTexturesReady = false;
     private static NativeImage pickerBrightImg, pickerAlphaImg;
@@ -240,6 +242,7 @@ public class CarpetGuiScreen extends Screen {
     private final List<String> tabs = new ArrayList<>();
     private final List<TabRect> tabRects = new ArrayList<>();
     private String selectedTab = TAB_ALL_ID;
+    private float liquidTabX = -1f, liquidTabW = -1f;
 
     private final List<CarpetRule<?>> allRules = new ArrayList<>();
     private final Map<CarpetRule<?>, String> ruleSources = new IdentityHashMap<>();
@@ -1919,6 +1922,8 @@ public class CarpetGuiScreen extends Screen {
         registerSmoothTex(mc, TEX_KNOB, buildKnobImage(KNOB_TEX_SIZE));
         registerSmoothTex(mc, TEX_GLASS_FILL, buildGlassImage(ROUND_TEX_SIZE, ROUND_TEX_CORNER, false));
         registerSmoothTex(mc, TEX_GLASS_BORDER, buildGlassImage(ROUND_TEX_SIZE, ROUND_TEX_CORNER, true));
+        registerSmoothTex(mc, TEX_LIQUID_FILL, buildLiquidGlassImage(ROUND_TEX_SIZE, ROUND_TEX_CORNER, false));
+        registerSmoothTex(mc, TEX_LIQUID_RIM, buildLiquidGlassImage(ROUND_TEX_SIZE, ROUND_TEX_CORNER, true));
         registerSmoothTex(mc, TEX_STAR_OFF, buildStarImage(ICON_TEX_SIZE, false));
         registerSmoothTex(mc, TEX_STAR_ON, buildStarImage(ICON_TEX_SIZE, true));
         registerSmoothTex(mc, TEX_RESET, buildResetIconImage(ICON_TEX_SIZE));
@@ -1954,6 +1959,41 @@ public class CarpetGuiScreen extends Screen {
                 double dist = Math.hypot(Math.max(0.0, Math.abs(x - half) - b), Math.max(0.0, Math.abs(y - half) - b)) - r;
                 double cov = border ? clamp01(clamp01(0.5 - dist / aa) - clamp01(0.5 - (dist + 5.4) / aa)) * rim : clamp01(0.5 - dist / aa);
                 img.setColorArgb(x, y, ((int) Math.round(255.0 * cov) << 24) | (lum << 16) | (lum << 8) | lum);
+            }
+        }
+        return img;
+    }
+
+    private static NativeImage buildLiquidGlassImage(int size, int cornerR, boolean rimOnly) {
+        NativeImage img = new NativeImage(size, size, true);
+        double half = (size - 1.0) / 2.0, r = cornerR - 2.5, b = half - r - 1.5, aa = 2.2;
+        for (int y = 0; y < size; y++) {
+            double ny = y / (double) (size - 1);
+            // 上部の艶やかなスペキュラと下部の柔らかな環境反射
+            double topGloss = Math.exp(-Math.pow(ny / 0.24, 2.0)) * 0.34;
+            double bottomBounce = Math.exp(-Math.pow((1.0 - ny) / 0.18, 2.0)) * 0.14;
+            double bodyLum = clamp01(0.76 - ny * 0.18 + topGloss + bottomBounce);
+            double rimVert = clamp01(0.42 + Math.exp(-ny * 6.5) * 0.58 + Math.exp(-(1.0 - ny) * 8.0) * 0.28);
+            for (int x = 0; x < size; x++) {
+                double nx = x / (double) (size - 1);
+                double dist = Math.hypot(Math.max(0.0, Math.abs(x - half) - b), Math.max(0.0, Math.abs(y - half) - b)) - r;
+                double outerCov = clamp01(0.5 - dist / aa);
+                if (outerCov <= 0.001) { img.setColorArgb(x, y, 0); continue; }
+                double innerDist = -dist;
+                if (rimOnly) {
+                    // フレネル反射風のシャープな外縁＋内側の柔らかな光の滲み
+                    double sharpEdge = clamp01(outerCov - clamp01(0.5 - (dist + 3.6) / aa));
+                    double innerGlow = Math.exp(-Math.max(0.0, innerDist) / 9.5) * 0.34 * outerCov;
+                    double diagSheen = Math.exp(-Math.pow((nx - 0.28) / 0.32, 2.0)) * Math.exp(-ny * 5.0) * 0.22 * outerCov;
+                    double alpha = clamp01(sharpEdge * rimVert + innerGlow * (0.55 + 0.45 * rimVert) + diagSheen);
+                    img.setColorArgb(x, y, (clampByte((int) Math.round(255.0 * alpha)) << 24) | 0x00FFFFFF);
+                } else {
+                    // ガラス本体の透明感と屈折による縁の明るい集光
+                    double caustic = Math.exp(-Math.max(0.0, innerDist) / 11.0) * 0.18;
+                    int lum = clampByte((int) Math.round(clamp01(bodyLum + caustic) * 255.0));
+                    double fillAlpha = outerCov * (0.86 + 0.14 * Math.exp(-Math.max(0.0, innerDist) / 8.0));
+                    img.setColorArgb(x, y, (clampByte((int) Math.round(255.0 * fillAlpha)) << 24) | (lum << 16) | (lum << 8) | lum);
+                }
             }
         }
         return img;
@@ -3663,6 +3703,20 @@ public class CarpetGuiScreen extends Screen {
         drawNineSlice(ctx, TEX_GLASS_BORDER, x, y, w, h, r, border);
     }
 
+    private void drawLiquidGlassBox(DrawContext ctx, int x, int y, int w, int h, int r, int fill, int rimCol, boolean elevated) {
+        ensureUiTextures();
+        if (elevated) {
+            drawNineSlice(ctx, TEX_LIQUID_FILL, x, y + 1, w, h, r, 0x36000000);
+        }
+        drawNineSlice(ctx, TEX_LIQUID_FILL, x, y, w, h, r, fill);
+        drawNineSlice(ctx, TEX_LIQUID_RIM, x, y, w, h, r, rimCol);
+        int hiW = Math.max(4, w - r * 2);
+        if (hiW > 4 && h >= 10) {
+            int hiX = x + (w - hiW) / 2;
+            ctx.fill(hiX, y + 1, hiX + hiW, y + 2, elevated ? 0x58FFFFFF : 0x30FFFFFF);
+        }
+    }
+
     private void drawIcon(DrawContext ctx, Identifier tex, int x, int y, int sz, int col) {
         ensureUiTextures();
         ctx.drawTexture(RenderLayer::getGuiTextured, tex, x, y, 0f, 0f, sz, sz, ICON_TEX_SIZE, ICON_TEX_SIZE, ICON_TEX_SIZE, ICON_TEX_SIZE, col);
@@ -3692,8 +3746,9 @@ public class CarpetGuiScreen extends Screen {
                 total += ideal[i];
             }
             int barW = Math.min(availW, total + 4);
-            drawGlassBox(ctx, startX, barY, barW, barH, 8, uiCol(ColorSlot.TAB_BAR_BG), scaleAlpha(uiCol(ColorSlot.BORDER), 0.65f));
-            recordMaskRect(startX, barY, barW, barH, 8);
+            int barRim = lerpArgb(scaleAlpha(uiCol(ColorSlot.BORDER), 0.72f), 0xCCF4F9FF, 0.45f);
+            drawLiquidGlassBox(ctx, startX, barY, barW, barH, 9, scaleAlpha(uiCol(ColorSlot.TAB_BAR_BG), 0.84f), barRim, false);
+            recordMaskRect(startX, barY, barW, barH, 9);
 
             int inX = startX + 2, inW = Math.max(20, barW - 4), curX = inX, selIdx = -1, hovIdx = -1;
             boolean fits = total <= inW;
@@ -3705,21 +3760,40 @@ public class CarpetGuiScreen extends Screen {
                 if (mx >= curX && mx < curX + w && my >= barY && my <= barY + barH) hovIdx = i;
                 curX += w;
             }
+            for (int i = 0; i < tabRects.size(); i++) {
+                TabRect tr = tabRects.get(i);
+                boolean sel = i == selIdx, hov = i == hovIdx;
+                if (i > 0 && !sel && !hov && i - 1 != selIdx && i - 1 != hovIdx) {
+                    ctx.fill(tr.x, barY + 5, tr.x + 1, barY + barH - 5, TAB_MODIFIED_ID.equals(tabRects.get(i - 1).name) ? 0x3AFFFFFF : 0x20FFFFFF);
+                }
+                if (!sel && hov) {
+                    drawLiquidGlassBox(ctx, tr.x, barY + 2, tr.w, barH - 4, 8, 0x2EFFFFFF, 0x58FFFFFF, false);
+                }
+            }
+            if (selIdx >= 0) {
+                TabRect selTr = tabRects.get(selIdx);
+                if (this.liquidTabW < 0f) {
+                    this.liquidTabX = selTr.x;
+                    this.liquidTabW = selTr.w;
+                } else {
+                    float k = 1f - (float) Math.exp(-22f * dt);
+                    this.liquidTabX += (selTr.x - this.liquidTabX) * k;
+                    this.liquidTabW += (selTr.w - this.liquidTabW) * k;
+                    if (Math.abs(selTr.x - this.liquidTabX) < 0.25f) this.liquidTabX = selTr.x;
+                    if (Math.abs(selTr.w - this.liquidTabW) < 0.25f) this.liquidTabW = selTr.w;
+                }
+                int lx = Math.round(this.liquidTabX);
+                int lw = Math.max(12, Math.round(this.liquidTabW));
+                int pillFill = adjustArgb(uiCol(ColorSlot.TAB_ACTIVE_BG), 16, 20, 24, 28);
+                int pillRim = lerpArgb(uiCol(ColorSlot.TAB_ACTIVE_BORDER), 0xFFFFFFFF, 0.55f);
+                drawLiquidGlassBox(ctx, lx, barY + 1, lw, barH - 2, 8, pillFill, pillRim, true);
+            }
             float centerY = barY + barH * 0.5f;
             for (int i = 0; i < tabRects.size(); i++) {
                 TabRect tr = tabRects.get(i);
                 String lbl = getTabDisplayLabel(tr.name);
                 boolean sel = i == selIdx, hov = i == hovIdx, fav = TAB_FAVORITES.equals(tr.name);
                 float baseScale = (TAB_ALL_ID.equals(tr.name) || TAB_MODIFIED_ID.equals(tr.name)) ? utilScale : modScale;
-                if (i > 0 && !sel && !hov && i - 1 != selIdx && i - 1 != hovIdx) {
-                    ctx.fill(tr.x, barY + 4, tr.x + 1, barY + barH - 4, TAB_MODIFIED_ID.equals(tabRects.get(i - 1).name) ? 0x48FFFFFF : 0x28FFFFFF);
-                }
-                if (sel) {
-                    drawGlassBox(ctx, tr.x, barY + 1, tr.w, barH - 2, 7, uiCol(ColorSlot.TAB_ACTIVE_BG), uiCol(ColorSlot.TAB_ACTIVE_BORDER));
-                    int lw = fav ? 9 : Math.max(10, Math.min(tr.w - 8, (int) (textWidth(lbl) * baseScale)));
-                    int lx = tr.x + (tr.w - lw) / 2;
-                    ctx.fill(lx, barY + barH - 2, lx + lw, barY + barH - 1, uiCol(ColorSlot.TAB_ACTIVE_BORDER));
-                } else if (hov) drawNineSlice(ctx, TEX_GLASS_FILL, tr.x, barY + 1, tr.w, barH - 2, 7, 0x36FFFFFF);
 
                 if (fav) {
                     int ss = Math.min(STAR_TAB_SIZE, Math.max(9, tr.w - 6));
@@ -3781,7 +3855,7 @@ public class CarpetGuiScreen extends Screen {
                     : (TAB_MODIFIED_ID.equals(selectedTab)
                             ? trUi("変更されたルールはありません", "No modified rules")
                             : trUi("該当するルールが見つかりません", "No matching rules found"));
-            drawSmoothCenteredText(ctx, msg, cardR * 0.5f, CONTENT_TOP + 30, FIX_TXT_MAIN);
+            drawSmoothCenteredText(ctx, msg, cardR * 0.5f, CONTENT_TOP + 30, 0xFFFFFFFF);
             int mw = textWidth(msg) + 8;
             recordMaskRect(cardR / 2 - mw / 2, CONTENT_TOP + 28, mw, 14, 4);
         }

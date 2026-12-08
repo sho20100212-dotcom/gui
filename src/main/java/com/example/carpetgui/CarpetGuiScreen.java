@@ -3781,7 +3781,7 @@ public class CarpetGuiScreen extends Screen {
                     : (TAB_MODIFIED_ID.equals(selectedTab)
                             ? trUi("変更されたルールはありません", "No modified rules")
                             : trUi("該当するルールが見つかりません", "No matching rules found"));
-            drawSmoothCenteredText(ctx, msg, cardR * 0.5f, CONTENT_TOP + 30, FIX_TXT_DIM);
+            drawSmoothCenteredText(ctx, msg, cardR * 0.5f, CONTENT_TOP + 30, FIX_TXT_MAIN);
             int mw = textWidth(msg) + 8;
             recordMaskRect(cardR / 2 - mw / 2, CONTENT_TOP + 28, mw, 14, 4);
         }

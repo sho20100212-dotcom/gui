@@ -2531,6 +2531,7 @@ public class CarpetGuiScreen extends Screen {
 
     private void switchSettingsTab(SettingsTab tab) {
         if (this.activeSettingsTab == tab) return;
+        int prevX = this.modalX, prevY = this.modalY;
         this.draggingWheel = this.draggingBright = this.draggingAlpha = this.draggingPickerListBar = false;
         this.draggingSndVol = this.draggingSndPitch = this.draggingSndLen = false;
         this.draggingBgBlur = this.draggingBgDim = this.draggingBgBright = false;
@@ -2544,6 +2545,11 @@ public class CarpetGuiScreen extends Screen {
         } else if (tab == SettingsTab.SOUND && sfxPreset == SoundPreset.CUSTOM) {
             GlassSoundEngine.rebuildBankIfNeeded(true);
         }
+        layoutSettingsModal();
+        int newBaseX = (this.width - this.modalW) / 2;
+        int newBaseY = (this.height - this.modalH) / 2;
+        this.modalOffsetX = prevX - newBaseX;
+        this.modalOffsetY = prevY - newBaseY;
         layoutSettingsModal();
     }
 
@@ -2608,7 +2614,7 @@ public class CarpetGuiScreen extends Screen {
 
     private void layoutSettingsModal() {
         if (this.activeSettingsTab == SettingsTab.LANG) {
-            this.modalW = Math.min(182, Math.max(152, this.width - 24));
+            this.modalW = Math.min(210, Math.max(196, this.width - 20));
             this.modalH = Math.min(96, Math.max(84, this.height - 24));
         } else if (this.activeSettingsTab == SettingsTab.SOUND) {
             this.modalW = Math.min(254, Math.max(216, this.width - 20));

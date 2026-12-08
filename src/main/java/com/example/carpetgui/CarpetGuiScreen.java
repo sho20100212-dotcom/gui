@@ -95,6 +95,8 @@ public class CarpetGuiScreen extends Screen {
     private static final Identifier TEX_CLEAR = Identifier.of("carpetgui", "dynamic/clear_icon");
     private static final Identifier TEX_ARROW_DOWN = Identifier.of("carpetgui", "dynamic/arrow_down");
     private static final Identifier TEX_ARROW_UP = Identifier.of("carpetgui", "dynamic/arrow_up");
+    private static final Identifier TEX_TRI_LEFT = Identifier.of("carpetgui", "dynamic/tri_left");
+    private static final Identifier TEX_TRI_RIGHT = Identifier.of("carpetgui", "dynamic/tri_right");
     private static final Identifier TEX_COLOR_WHEEL = Identifier.of("carpetgui", "dynamic/color_wheel");
     private static final Identifier TEX_WHEEL_RING = Identifier.of("carpetgui", "dynamic/wheel_ring");
     private static final Identifier TEX_SLIDER_THUMB = Identifier.of("carpetgui", "dynamic/slider_thumb");
@@ -327,7 +329,7 @@ public class CarpetGuiScreen extends Screen {
     private final List<SwatchRect> usedSwatchRects = new ArrayList<>();
 
     // 言語タブ用ボタン矩形
-    private int langJpBtnX, langJpBtnY, langEnBtnX, langEnBtnY, langChoiceBtnW, langChoiceBtnH;
+    private int langRowX, langRowY, langRowW, langRowH, langPrevX, langNextX, langArrowY, langArrowSz, langValCenterX;
     private int langCloseBtnX, langCloseBtnY, langCloseBtnW, langCloseBtnH;
 
     // サウンドタブ用矩形＆ドラッグ状態
@@ -2137,6 +2139,8 @@ public class CarpetGuiScreen extends Screen {
         registerSmoothTex(mc, TEX_CLEAR, buildClearIconImage(ICON_TEX_SIZE));
         registerSmoothTex(mc, TEX_ARROW_DOWN, buildChevronIconImage(ICON_TEX_SIZE, false));
         registerSmoothTex(mc, TEX_ARROW_UP, buildChevronIconImage(ICON_TEX_SIZE, true));
+        registerSmoothTex(mc, TEX_TRI_LEFT, buildTriangleIconImage(ICON_TEX_SIZE, true));
+        registerSmoothTex(mc, TEX_TRI_RIGHT, buildTriangleIconImage(ICON_TEX_SIZE, false));
     }
 
     private static void ensurePickerTextures() {
@@ -2280,6 +2284,26 @@ public class CarpetGuiScreen extends Screen {
             for (int x = 0; x < size; x++) {
                 double sd = Math.min(distToSegment(x, y, lx, ye, mx, yt), distToSegment(x, y, mx, yt, rx, ye)) - size * 0.06;
                 img.setColorArgb(x, y, ((int) Math.round(255.0 * clamp01(0.5 - sd / 2.0)) << 24) | 0x00FFFFFF);
+            }
+        return img;
+    }
+
+    private static NativeImage buildTriangleIconImage(int size, boolean left) {
+        NativeImage img = new NativeImage(size, size, true);
+        double x0 = left ? size * 0.22 : size * 0.78, y0 = size * 0.50;
+        double x1 = left ? size * 0.74 : size * 0.26, y1 = size * 0.18;
+        double x2 = x1, y2 = size * 0.82;
+        double rr = size * 0.06, aa = 1.8;
+        for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++) {
+                double c0 = (x1 - x0) * (y - y0) - (y1 - y0) * (x - x0);
+                double c1 = (x2 - x1) * (y - y1) - (y2 - y1) * (x - x1);
+                double c2 = (x0 - x2) * (y - y2) - (y0 - y2) * (x - x2);
+                boolean inT = (c0 >= 0 && c1 >= 0 && c2 >= 0) || (c0 <= 0 && c1 <= 0 && c2 <= 0);
+                double dT = Math.min(distToSegment(x, y, x0, y0, x1, y1),
+                        Math.min(distToSegment(x, y, x1, y1, x2, y2), distToSegment(x, y, x2, y2, x0, y0)));
+                double sd = (inT ? -dT : dT) - rr;
+                img.setColorArgb(x, y, ((int) Math.round(255.0 * clamp01(0.5 - sd / aa)) << 24) | 0x00FFFFFF);
             }
         return img;
     }
@@ -2654,14 +2678,15 @@ public class CarpetGuiScreen extends Screen {
         int topY = this.modalY + 18, availH = Math.max(82, (footerY - 4) - topY);
 
         if (this.activeSettingsTab == SettingsTab.LANG) {
-            int pairGap = 4, btnW = 36, btnH = 13;
-            int rightEdge = this.modalX + this.modalW - 8;
-            this.langChoiceBtnW = btnW;
-            this.langChoiceBtnH = btnH;
-            this.langEnBtnX = rightEdge - btnW;
-            this.langEnBtnY = topY + 6;
-            this.langJpBtnX = this.langEnBtnX - pairGap - btnW;
-            this.langJpBtnY = this.langEnBtnY;
+            this.langRowX = this.modalX + 8;
+            this.langRowY = topY + 8;
+            this.langRowW = this.modalW - 16;
+            this.langRowH = 22;
+            this.langArrowSz = 10;
+            this.langArrowY = this.langRowY + (this.langRowH - this.langArrowSz) / 2;
+            this.langNextX = this.langRowX + this.langRowW - 6 - this.langArrowSz;
+            this.langPrevX = this.langNextX - 58 - this.langArrowSz;
+            this.langValCenterX = (this.langPrevX + this.langArrowSz + this.langNextX) / 2;
 
             this.langCloseBtnW = 46;
             this.langCloseBtnH = footerH;
@@ -2924,21 +2949,22 @@ public class CarpetGuiScreen extends Screen {
     }
 
     private void renderLangTabContent(DrawContext ctx, int mx, int my) {
-        drawSmoothText(ctx, trUi("言語", "Language"), this.modalX + 8, this.langJpBtnY + 2.5f, 0xFFF5F8FC);
-        drawChoiceBtn(ctx, this.langJpBtnX, this.langJpBtnY, this.langChoiceBtnW, this.langChoiceBtnH, "JP", "ja", mx, my);
-        drawChoiceBtn(ctx, this.langEnBtnX, this.langEnBtnY, this.langChoiceBtnW, this.langChoiceBtnH, "EN", "en", mx, my);
+        boolean rowHov = !this.draggingModal && isInside(mx, my, this.langRowX, this.langRowY, this.langRowW, this.langRowH);
+        drawGlassBox(ctx, this.langRowX, this.langRowY, this.langRowW, this.langRowH, 6,
+                rowHov ? 0x7A253042 : 0x5C19212E, rowHov ? 0xB0DCE8F8 : 0x78DCE8F8);
+
+        drawSmoothText(ctx, trUi("言語", "Language"), this.langRowX + 9, this.langRowY + (this.langRowH - 8) * 0.5f, 0xFFF5F8FC);
+
+        boolean prevHov = !this.draggingModal && isInside(mx, my, this.langPrevX - 4, this.langRowY, this.langArrowSz + 8, this.langRowH);
+        boolean nextHov = !this.draggingModal && isInside(mx, my, this.langNextX - 4, this.langRowY, this.langArrowSz + 8, this.langRowH);
+        drawIcon(ctx, TEX_TRI_LEFT, this.langPrevX, this.langArrowY, this.langArrowSz, prevHov ? 0xFFFFFFFF : 0xFF7CC4FF);
+        drawIcon(ctx, TEX_TRI_RIGHT, this.langNextX, this.langArrowY, this.langArrowSz, nextHov ? 0xFFFFFFFF : 0xFF7CC4FF);
+
+        String langVal = isEn() ? "English" : "日本語";
+        drawSmoothCenteredText(ctx, langVal, this.langValCenterX, this.langRowY + (this.langRowH - 8) * 0.5f, 0xFFFFFFFF);
 
         drawModalBtn(ctx, this.langCloseBtnX, this.langCloseBtnY, this.langCloseBtnW, this.langCloseBtnH,
                 trUi("完了", "Done"), 0xFFFFFFFF, mx, my, true);
-    }
-
-    private void drawChoiceBtn(DrawContext ctx, int x, int y, int w, int h, String label, String targetCode, int mx, int my) {
-        boolean sel = targetCode.equals(appLang);
-        boolean hov = !this.draggingModal && isInside(mx, my, x, y, w, h);
-        int bg = sel ? 0xB83D82E8 : (hov ? 0x8C3A4658 : 0x68242D3B);
-        int bd = sel ? 0xFFAAD4FF : (hov ? 0xDDFFFFFF : 0x88DCE8F8);
-        drawGlassBox(ctx, x, y, w, h, 5, bg, bd);
-        drawSmoothCenteredText(ctx, label, x + w * 0.5f, y + (h - 8) * 0.5f, sel ? 0xFFFFFFFF : 0xFFD4DEE9);
     }
 
     private void renderSoundTabContent(DrawContext ctx, int mx, int my) {
@@ -3172,11 +3198,10 @@ public class CarpetGuiScreen extends Screen {
         }
 
         if (this.activeSettingsTab == SettingsTab.LANG) {
-            if (isInside(mx, my, this.langJpBtnX, this.langJpBtnY, this.langChoiceBtnW, this.langChoiceBtnH)) {
-                setAppLanguage("ja"); playSfx(UiSfx.TOGGLE); return true;
-            }
-            if (isInside(mx, my, this.langEnBtnX, this.langEnBtnY, this.langChoiceBtnW, this.langChoiceBtnH)) {
-                setAppLanguage("en"); playSfx(UiSfx.TOGGLE); return true;
+            if (isInside(mx, my, this.langPrevX - 4, this.langRowY, (this.langNextX + this.langArrowSz + 4) - (this.langPrevX - 4), this.langRowH)) {
+                setAppLanguage(isEn() ? "ja" : "en");
+                playSfx(UiSfx.TOGGLE);
+                return true;
             }
             if (isInside(mx, my, this.langCloseBtnX, this.langCloseBtnY, this.langCloseBtnW, this.langCloseBtnH)) {
                 playSfx(UiSfx.BACK); closeSettingsModal(true); return true;

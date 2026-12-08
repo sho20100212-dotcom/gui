@@ -403,9 +403,9 @@ public class CarpetGuiScreen extends Screen {
     private int playerUseX, playerUseY, playerUseW, playerUseH;
     private int playerStopX, playerStopY, playerStopW, playerStopH;
     private int playerChipY, playerChipH;
+    private int playerExecX, playerExecY, playerExecW, playerExecH;
+    private String selectedPlayerAction = "spawn";
     private double playerDragGrabX, playerDragGrabY;
-    private String playerStatusMsg = "";
-    private long playerStatusExpireMs = 0L;
 
     // 背景写真選択モーダル
     private boolean bgPickerOpen = false;
@@ -2544,7 +2544,7 @@ public class CarpetGuiScreen extends Screen {
 
     private void layoutPlayerModal() {
         this.playerModalW = Math.min(224, Math.max(198, this.width - 20));
-        this.playerModalH = Math.min(126, Math.max(114, this.height - 20));
+        this.playerModalH = Math.min(144, Math.max(132, this.height - 20));
         int baseX = (this.width - this.playerModalW) / 2;
         int baseY = (this.height - this.playerModalH) / 2;
         int maxX = Math.max(4, this.width - this.playerModalW - 4);
@@ -2578,6 +2578,11 @@ public class CarpetGuiScreen extends Screen {
 
         this.playerChipY = this.playerAtkY + 19;
         this.playerChipH = 13;
+
+        this.playerExecW = 54;
+        this.playerExecH = 15;
+        this.playerExecX = this.playerModalX + this.playerModalW - 9 - this.playerExecW;
+        this.playerExecY = this.playerModalY + this.playerModalH - this.playerExecH - 6;
     }
 
     private void openPlayerModal() {
@@ -2600,23 +2605,34 @@ public class CarpetGuiScreen extends Screen {
         this.playerModalOpen = false;
     }
 
-    private void runPlayerCommand(String action) {
+    private String resolveBotNameInput() {
         String name = (this.playerNameField != null ? this.playerNameField.getText() : lastBotName).trim();
-        if (name.isEmpty()) name = "Bot";
         name = name.replaceAll("[^A-Za-z0-9_]", "");
-        if (name.isEmpty()) name = "Bot";
+        return name.isEmpty() ? "Bot" : name;
+    }
+
+    private void executeSelectedPlayerCommand() {
+        String name = resolveBotNameInput();
         lastBotName = name;
         RECENT_BOT_NAMES.remove(name);
         RECENT_BOT_NAMES.add(0, name);
         while (RECENT_BOT_NAMES.size() > 4) RECENT_BOT_NAMES.remove(RECENT_BOT_NAMES.size() - 1);
         saveSettingsToDisk();
-        String cmd = "player " + name + " " + action;
+        String cmd = "player " + name + " " + this.selectedPlayerAction;
         if (this.client != null && this.client.player != null && this.client.player.networkHandler != null) {
             this.client.player.networkHandler.sendChatCommand(cmd);
         }
-        this.playerStatusMsg = "/" + cmd;
-        this.playerStatusExpireMs = System.currentTimeMillis() + 2600L;
-        playSfx("kill".equals(action) || "stop".equals(action) ? UiSfx.BACK : UiSfx.TOGGLE);
+        playSfx(UiSfx.TOGGLE);
+        closePlayerModal();
+    }
+
+    private void drawPlayerActionBtn(DrawContext ctx, int x, int y, int w, int h, String label, String action, int col, int mx, int my) {
+        boolean sel = action.equals(this.selectedPlayerAction);
+        boolean hov = !this.draggingPlayerModal && isInside(mx, my, x, y, w, h);
+        int fill = sel ? uiCol(ColorSlot.TAB_ACTIVE_BG) : (hov ? 0x802C3A4E : 0x521B2230);
+        int border = sel ? uiCol(ColorSlot.TAB_ACTIVE_BORDER) : (hov ? 0xDDE8F2FF : 0x6ADCE8F8);
+        drawGlassBox(ctx, x, y, w, h, 5, fill, border);
+        drawSmoothCenteredText(ctx, label, x + w * 0.5f, y + (h - 8) * 0.5f, (sel || hov) ? 0xFFFFFFFF : col);
     }
 
     private void renderPlayerModal(DrawContext ctx, int mx, int my, float delta) {
@@ -2637,29 +2653,29 @@ public class CarpetGuiScreen extends Screen {
             }
         }
 
-        drawModalBtn(ctx, this.playerSpawnX, this.playerSpawnY, this.playerSpawnW, this.playerSpawnH, "Spawn", 0xFF6EE7A0, mx, my, true);
-        drawModalBtn(ctx, this.playerKillX, this.playerKillY, this.playerKillW, this.playerKillH, "Kill", 0xFFFF9B9B, mx, my, false);
+        drawPlayerActionBtn(ctx, this.playerSpawnX, this.playerSpawnY, this.playerSpawnW, this.playerSpawnH, "Spawn", "spawn", 0xFF6EE7A0, mx, my);
+        drawPlayerActionBtn(ctx, this.playerKillX, this.playerKillY, this.playerKillW, this.playerKillH, "Kill", "kill", 0xFFFF9B9B, mx, my);
 
-        drawModalBtn(ctx, this.playerAtkX, this.playerAtkY, this.playerAtkW, this.playerAtkH, "Attack", 0xFFDCE6F4, mx, my, false);
-        drawModalBtn(ctx, this.playerUseX, this.playerUseY, this.playerUseW, this.playerUseH, "Use", 0xFFDCE6F4, mx, my, false);
-        drawModalBtn(ctx, this.playerStopX, this.playerStopY, this.playerStopW, this.playerStopH, "Stop", 0xFFFFC8A2, mx, my, false);
+        drawPlayerActionBtn(ctx, this.playerAtkX, this.playerAtkY, this.playerAtkW, this.playerAtkH, "Attack", "attack continuous", 0xFFDCE6F4, mx, my);
+        drawPlayerActionBtn(ctx, this.playerUseX, this.playerUseY, this.playerUseW, this.playerUseH, "Use", "use continuous", 0xFFDCE6F4, mx, my);
+        drawPlayerActionBtn(ctx, this.playerStopX, this.playerStopY, this.playerStopW, this.playerStopH, "Stop", "stop", 0xFFFFC8A2, mx, my);
 
-        if (System.currentTimeMillis() < this.playerStatusExpireMs && !this.playerStatusMsg.isEmpty()) {
-            drawSmoothText(ctx, trimSmoothText(this.playerStatusMsg, this.playerInputW, true),
-                    this.playerInputX + 2, this.playerChipY + 2, 0xFF7CC4FF);
-        } else {
-            int cx = this.playerInputX;
-            int maxR = this.playerInputX + this.playerInputW;
-            for (String rn : RECENT_BOT_NAMES) {
-                int cw = Math.min(68, textWidth(rn) + 10);
-                if (cx + cw > maxR) break;
-                boolean ch = !this.draggingPlayerModal && isInside(mx, my, cx, this.playerChipY, cw, this.playerChipH);
-                drawGlassBox(ctx, cx, this.playerChipY, cw, this.playerChipH, 4,
-                        ch ? 0x802C3A4E : 0x4C1C2432, ch ? 0xCC7CC4FF : 0x58DCE8F8);
-                drawSmoothCenteredText(ctx, trimSmoothText(rn, cw - 6, true), cx + cw * 0.5f, this.playerChipY + 2.5f, ch ? 0xFFFFFFFF : 0xFFC6D0DE);
-                cx += cw + 3;
-            }
+        int cx = this.playerInputX;
+        int maxR = this.playerInputX + this.playerInputW;
+        for (String rn : RECENT_BOT_NAMES) {
+            int cw = Math.min(68, textWidth(rn) + 10);
+            if (cx + cw > maxR) break;
+            boolean ch = !this.draggingPlayerModal && isInside(mx, my, cx, this.playerChipY, cw, this.playerChipH);
+            drawGlassBox(ctx, cx, this.playerChipY, cw, this.playerChipH, 4,
+                    ch ? 0x802C3A4E : 0x4C1C2432, ch ? 0xCC7CC4FF : 0x58DCE8F8);
+            drawSmoothCenteredText(ctx, trimSmoothText(rn, cw - 6, true), cx + cw * 0.5f, this.playerChipY + 2.5f, ch ? 0xFFFFFFFF : 0xFFC6D0DE);
+            cx += cw + 3;
         }
+
+        String preview = "/player " + resolveBotNameInput() + " " + this.selectedPlayerAction;
+        int prevMaxW = Math.max(40, this.playerExecX - this.playerInputX - 6);
+        drawSmoothText(ctx, trimSmoothText(preview, prevMaxW, true), this.playerInputX + 1, this.playerExecY + 3.5f, 0xFF9FD0FF);
+        drawModalBtn(ctx, this.playerExecX, this.playerExecY, this.playerExecW, this.playerExecH, trUi("実行", "Run"), 0xFF6EE7A0, mx, my, true);
     }
 
     private boolean handlePlayerModalClick(double mx, double my, int btn) {
@@ -2692,11 +2708,15 @@ public class CarpetGuiScreen extends Screen {
             return true;
         }
         if (this.playerNameField != null) this.playerNameField.setFocused(false);
-        if (isInside(mx, my, this.playerSpawnX, this.playerSpawnY, this.playerSpawnW, this.playerSpawnH)) { runPlayerCommand("spawn"); return true; }
-        if (isInside(mx, my, this.playerKillX, this.playerKillY, this.playerKillW, this.playerKillH)) { runPlayerCommand("kill"); return true; }
-        if (isInside(mx, my, this.playerAtkX, this.playerAtkY, this.playerAtkW, this.playerAtkH)) { runPlayerCommand("attack continuous"); return true; }
-        if (isInside(mx, my, this.playerUseX, this.playerUseY, this.playerUseW, this.playerUseH)) { runPlayerCommand("use continuous"); return true; }
-        if (isInside(mx, my, this.playerStopX, this.playerStopY, this.playerStopW, this.playerStopH)) { runPlayerCommand("stop"); return true; }
+        if (isInside(mx, my, this.playerSpawnX, this.playerSpawnY, this.playerSpawnW, this.playerSpawnH)) { this.selectedPlayerAction = "spawn"; playSfx(UiSfx.TAP); return true; }
+        if (isInside(mx, my, this.playerKillX, this.playerKillY, this.playerKillW, this.playerKillH)) { this.selectedPlayerAction = "kill"; playSfx(UiSfx.TAP); return true; }
+        if (isInside(mx, my, this.playerAtkX, this.playerAtkY, this.playerAtkW, this.playerAtkH)) { this.selectedPlayerAction = "attack continuous"; playSfx(UiSfx.TAP); return true; }
+        if (isInside(mx, my, this.playerUseX, this.playerUseY, this.playerUseW, this.playerUseH)) { this.selectedPlayerAction = "use continuous"; playSfx(UiSfx.TAP); return true; }
+        if (isInside(mx, my, this.playerStopX, this.playerStopY, this.playerStopW, this.playerStopH)) { this.selectedPlayerAction = "stop"; playSfx(UiSfx.TAP); return true; }
+        if (isInside(mx, my, this.playerExecX, this.playerExecY, this.playerExecW, this.playerExecH)) {
+            executeSelectedPlayerCommand();
+            return true;
+        }
         int cx = this.playerInputX, maxR = this.playerInputX + this.playerInputW;
         for (String rn : RECENT_BOT_NAMES) {
             int cw = Math.min(68, textWidth(rn) + 10);
@@ -5086,7 +5106,7 @@ public class CarpetGuiScreen extends Screen {
             if (keyCode == GLFW.GLFW_KEY_ESCAPE) { playSfx(UiSfx.BACK); closePlayerModal(); return true; }
             if (this.playerNameField != null && this.playerNameField.isFocused()) {
                 if (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) {
-                    runPlayerCommand("spawn");
+                    executeSelectedPlayerCommand();
                     return true;
                 }
                 return this.playerNameField.keyPressed(keyCode, scanCode, modifiers);

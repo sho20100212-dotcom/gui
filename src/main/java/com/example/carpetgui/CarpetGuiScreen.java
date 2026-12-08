@@ -545,13 +545,17 @@ public class CarpetGuiScreen extends Screen {
 
                 PAGES.clear(); GLYPHS.clear(); PAGES.add(new AtlasPage(0, mc));
                 available = true;
-                StringBuilder pre = new StringBuilder();
-                for (char c = 32; c <= 126; c++) pre.append(c);
-                pre.append("…・（）「」【】※→〜／＝");
-                ensureChars(pre.toString(), false);
+                ensureChars("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz ", false);
                 uploadAllDirty();
                 return true;
             } catch (Throwable ignored) { available = false; return false; }
+        }
+
+        static synchronized void prewarmAwtSubsystem() {
+            try {
+                loadCustomFontIfPresent();
+                new Font(Font.SANS_SERIF, Font.PLAIN, 12).getFamily();
+            } catch (Throwable ignored) {}
         }
 
         private static void buildFontChains(float bakePx) {
@@ -564,12 +568,18 @@ public class CarpetGuiScreen extends Screen {
                     "Noto Sans", "Roboto", "Aptos", "BIZ UDPGothic", "Yu Gothic UI Semilight", "Yu Gothic",
                     "Hiragino Sans", "Yu Gothic UI", "Segoe UI Semilight", "Segoe UI", "Arial"}) {
                 Font f = new Font(n, Font.PLAIN, 1);
-                if (f.getFamily().equalsIgnoreCase(n)) LATIN_CHAIN.add(f.deriveFont(Font.PLAIN, bakePx));
+                if (f.getFamily().equalsIgnoreCase(n)) {
+                    LATIN_CHAIN.add(f.deriveFont(Font.PLAIN, bakePx));
+                    if (LATIN_CHAIN.size() >= 2) break;
+                }
             }
             for (String n : new String[]{"BIZ UDPGothic", "Noto Sans JP", "Noto Sans CJK JP", "Hiragino Sans",
                     "Yu Gothic UI Semilight", "Yu Gothic", "Yu Gothic UI", "Meiryo UI", "Meiryo", "MS UI Gothic"}) {
                 Font f = new Font(n, Font.PLAIN, 1);
-                if (f.getFamily().equalsIgnoreCase(n)) CJK_CHAIN.add(f.deriveFont(Font.PLAIN, bakePx));
+                if (f.getFamily().equalsIgnoreCase(n)) {
+                    CJK_CHAIN.add(f.deriveFont(Font.PLAIN, bakePx));
+                    if (CJK_CHAIN.size() >= 2) break;
+                }
             }
             Font d1 = new Font(Font.SANS_SERIF, Font.PLAIN, 1).deriveFont(Font.PLAIN, bakePx);
             Font d2 = new Font(Font.DIALOG, Font.PLAIN, 1).deriveFont(Font.PLAIN, bakePx);
@@ -1948,6 +1958,26 @@ public class CarpetGuiScreen extends Screen {
         DissolveShard(float x, float y, float vx, float vy, float mL, int sz, int rgb) {
             this.x = x; this.y = y; this.vx = vx; this.vy = vy; this.maxLife = mL; this.size = sz; this.rgb = rgb;
         }
+    }
+
+    private static volatile boolean prewarmStarted = false;
+
+    /** クライアント初期化時などに呼ぶと、初回GUIオープン前の裏で重い初期化を完了させます */
+    public static void prewarmAsync() {
+        if (prewarmStarted) return;
+        prewarmStarted = true;
+        ensureSettingsLoaded(); ensureFavoritesLoaded(); ensurePresetsLoaded(); ensureModLangsLoaded();
+        if (usePhotoBackground) reloadCustomBackgroundIfNeeded();
+        Thread t = new Thread(() -> {
+            try {
+                CarpetGuiTranslations.getRuleName("");
+                SmoothFont.prewarmAwtSubsystem();
+                GlassSoundEngine.rebuildBankIfNeeded(false);
+                findCrystalSettingsManagersSync();
+            } catch (Throwable ignored) {}
+        }, "CarpetGui-Prewarm");
+        t.setDaemon(true);
+        t.start();
     }
 
     public CarpetGuiScreen() {
@@ -3702,8 +3732,7 @@ public class CarpetGuiScreen extends Screen {
         this.sliderX = this.rightPanelX; this.sliderWidth = this.rightPanelWidth; this.sliderY = this.editFieldY - 11;
         updateFilteredRules();
 
-        SmoothFont.ensureChars("すべて変更済みプリセット永続的一時キャンセル変更を保存背景写真ワールド設定", false);
-        SmoothFont.uploadAllDirty();
+
     }
 
     private void loadRulesFromCarpet() {
@@ -3720,10 +3749,10 @@ public class CarpetGuiScreen extends Screen {
                 }
             }
         }
-        for (SettingsManager mgr : findCrystalSettingsManagers()) {
-            for (CarpetRule<?> r : mgr.getCarpetRules()) {
-                if (seen.add(r.name())) { allRules.add(r); ccaRules.add(r); ruleSources.put(r, TAB_CCA); }
-            }
+        if (cachedCrystalManagers != null) {
+            mergeCrystalManagers(cachedCrystalManagers);
+        } else {
+            startCrystalScanIfNeeded();
         }
         for (CarpetRule<?> r : allRules) {
             String src = ruleSources.getOrDefault(r, "Carpet");
@@ -3731,9 +3760,40 @@ public class CarpetGuiScreen extends Screen {
         }
     }
 
-    private static List<SettingsManager> cachedCrystalManagers = null;
+    private void mergeCrystalManagers(List<SettingsManager> managers) {
+        if (this.crystalMerged || managers == null) return;
+        this.crystalMerged = true;
+        if (managers.isEmpty()) return;
+        Set<String> seen = new HashSet<>(allRules.size() * 2);
+        for (CarpetRule<?> r : allRules) seen.add(r.name());
+        boolean added = false;
+        for (SettingsManager mgr : managers) {
+            for (CarpetRule<?> r : mgr.getCarpetRules()) {
+                if (seen.add(r.name())) {
+                    allRules.add(r); ccaRules.add(r); ruleSources.put(r, TAB_CCA);
+                    added = true;
+                }
+            }
+        }
+        if (added) {
+            if (!tabs.contains(TAB_CCA)) tabs.add(TAB_CCA);
+            updateFilteredRules();
+        }
+    }
 
-    private List<SettingsManager> findCrystalSettingsManagers() {
+    private static volatile List<SettingsManager> cachedCrystalManagers = null;
+    private static volatile boolean crystalScanStarted = false;
+    private volatile boolean crystalMerged = false;
+
+    private static void startCrystalScanIfNeeded() {
+        if (cachedCrystalManagers != null || crystalScanStarted) return;
+        crystalScanStarted = true;
+        Thread t = new Thread(CarpetGuiScreen::findCrystalSettingsManagersSync, "CarpetGui-CrystalScan");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private static List<SettingsManager> findCrystalSettingsManagersSync() {
         if (cachedCrystalManagers != null) return cachedCrystalManagers;
         List<SettingsManager> found = new ArrayList<>();
         Set<String> classes = new LinkedHashSet<>();
@@ -3944,6 +4004,7 @@ public class CarpetGuiScreen extends Screen {
         lastTimeNs = now;
 
         if (this.closing && !this.capturePending) { renderClosingDissolve(context); return; }
+        if (!this.crystalMerged && cachedCrystalManagers != null) mergeCrystalManagers(cachedCrystalManagers);
 
         if ((usePhotoBackground || this.bgPickerOpen) && !this.closing) {
             applyPendingBgIfReady();

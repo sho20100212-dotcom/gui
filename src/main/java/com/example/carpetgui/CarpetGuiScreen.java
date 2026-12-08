@@ -81,7 +81,7 @@ public class CarpetGuiScreen extends Screen {
     private static final int WHEEL_TEX_SIZE = 256, WHEEL_RING_TEX_SIZE = 48;
     private static final int PICKER_BAR_TEX_W = 160, PICKER_BAR_TEX_H = 24;
     private static final int THUMB_TEX_W = 32, THUMB_TEX_H = 52;
-    private static final int PICKER_ITEM_H = 12;
+    private static final int PICKER_ITEM_H = 13;
     private static final int BG_ITEM_H = 14;
 
     private static final Identifier TEX_TRACK_PILL = Identifier.of("carpetgui", "dynamic/toggle_track_pill");
@@ -352,6 +352,7 @@ public class CarpetGuiScreen extends Screen {
     private int modalX, modalY, modalW, modalH, modalCloseX, modalCloseY, modalCloseSize;
     private int pickerListX, pickerListY, pickerListW, pickerListH;
     private int wheelX, wheelY, wheelSize, usedLabelY, usedSwatchesY;
+    private int previewBoxX, previewBoxY, previewBoxW, previewBoxH;
     private int hexBoxX, hexBoxY, hexBoxW, hexBoxH;
     private int brightBarX, brightBarY, brightBarW, brightBarH;
     private int alphaBarX, alphaBarY, alphaBarW, alphaBarH;
@@ -2616,8 +2617,8 @@ public class CarpetGuiScreen extends Screen {
             this.modalW = Math.min(254, Math.max(216, this.width - 20));
             this.modalH = Math.min(126, Math.max(114, this.height - 20));
         } else {
-            this.modalW = Math.min(286, Math.max(230, this.width - 20));
-            this.modalH = Math.min(154, Math.max(138, this.height - 20));
+            this.modalW = Math.min(320, Math.max(250, this.width - 16));
+            this.modalH = Math.min(176, Math.max(148, this.height - 16));
         }
 
         int baseX = (this.width - this.modalW) / 2;
@@ -2744,37 +2745,41 @@ public class CarpetGuiScreen extends Screen {
         } else {
             this.pickerListX = this.modalX + 7;
             this.pickerListY = topY;
-            this.pickerListW = Math.max(76, Math.min(90, (int) (this.modalW * 0.31)));
+            this.pickerListW = Math.max(92, Math.min(116, (int) (this.modalW * 0.36)));
             this.pickerListH = availH;
             this.pickerListScroll = Math.max(0, Math.min(getPickerListMaxScroll(), this.pickerListScroll));
 
-            int restX = this.pickerListX + this.pickerListW + 7;
+            int restX = this.pickerListX + this.pickerListW + 8;
             int restW = (this.modalX + this.modalW - 7) - restX;
-            int usedAreaH = 28;
-            int wheelAvailH = Math.max(54, availH - usedAreaH - 2);
-            this.wheelSize = Math.min(74, Math.min(wheelAvailH, (int) (restW * 0.44)));
+            int usedAreaH = 34;
+            int controlsH = Math.max(66, availH - usedAreaH - 4);
+            this.wheelSize = Math.min(82, Math.min(controlsH - 4, (int) (restW * 0.45)));
             this.wheelX = restX;
-            this.wheelY = topY + (wheelAvailH - this.wheelSize) / 2;
-            this.usedLabelY = topY + wheelAvailH + 1;
-            this.usedSwatchesY = this.usedLabelY + 9;
+            this.wheelY = topY + (controlsH - this.wheelSize) / 2;
 
-            int rx = this.wheelX + this.wheelSize + 7;
-            int rw = Math.max(64, (this.modalX + this.modalW - 7) - rx);
+            this.usedLabelY = topY + controlsH + 2;
+            this.usedSwatchesY = this.usedLabelY + 10;
 
-            int rightContentH = 12 + 11 + 8 + 12 + 8 + 7 + 11;
-            int rStartY = topY + Math.max(4, (availH - rightContentH) / 2);
-            this.hexBoxX = rx; this.hexBoxY = rStartY; this.hexBoxW = rw; this.hexBoxH = 12;
-            this.brightBarX = rx; this.brightBarY = this.hexBoxY + this.hexBoxH + 11; this.brightBarW = rw; this.brightBarH = 8;
-            this.alphaBarX = rx; this.alphaBarY = this.brightBarY + this.brightBarH + 12; this.alphaBarW = rw; this.alphaBarH = 8;
+            int rx = this.wheelX + this.wheelSize + 8;
+            int rw = Math.max(68, (this.modalX + this.modalW - 7) - rx);
 
-            int cpW = Math.min(34, (rw - 4) / 2);
-            this.copyBtnX = rx; this.copyBtnY = this.alphaBarY + this.alphaBarH + 7; this.copyBtnW = cpW; this.copyBtnH = 11;
-            this.pasteBtnX = rx + cpW + 4; this.pasteBtnY = this.copyBtnY; this.pasteBtnW = cpW; this.pasteBtnH = 11;
+            int rightTotalH = 14 + 4 + 12 + 12 + 9 + 12 + 9;
+            int rStartY = topY + Math.max(0, (controlsH - rightTotalH) / 2);
 
-            this.pickerResetAllW = 46; this.pickerResetAllH = footerH;
+            this.previewBoxX = rx; this.previewBoxY = rStartY; this.previewBoxW = 18; this.previewBoxH = 14;
+            this.hexBoxX = rx + 21; this.hexBoxY = rStartY; this.hexBoxW = Math.max(36, rw - 21); this.hexBoxH = 14;
+
+            int cpW = (rw - 4) / 2;
+            this.copyBtnX = rx; this.copyBtnY = this.hexBoxY + this.hexBoxH + 4; this.copyBtnW = cpW; this.copyBtnH = 12;
+            this.pasteBtnX = rx + cpW + 4; this.pasteBtnY = this.copyBtnY; this.pasteBtnW = rw - cpW - 4; this.pasteBtnH = 12;
+
+            this.brightBarX = rx; this.brightBarY = this.copyBtnY + this.copyBtnH + 12; this.brightBarW = rw; this.brightBarH = 9;
+            this.alphaBarX = rx; this.alphaBarY = this.brightBarY + this.brightBarH + 12; this.alphaBarW = rw; this.alphaBarH = 9;
+
+            this.pickerResetAllW = 50; this.pickerResetAllH = footerH;
             this.pickerResetAllX = this.modalX + 7; this.pickerResetAllY = footerY;
 
-            int actW = Math.min(46, Math.max(36, (rw - 4) / 2));
+            int actW = Math.min(50, Math.max(38, (rw - 4) / 2));
             this.pickerDoneW = actW; this.pickerDoneH = footerH;
             this.pickerDoneX = this.modalX + this.modalW - 7 - actW; this.pickerDoneY = footerY;
             this.pickerCancelW = actW; this.pickerCancelH = footerH;
@@ -2782,7 +2787,7 @@ public class CarpetGuiScreen extends Screen {
 
             if (this.colorHexField != null) {
                 this.colorHexField.setX(this.hexBoxX + 5);
-                this.colorHexField.setY(this.hexBoxY + 2);
+                this.colorHexField.setY(this.hexBoxY + 3);
                 this.colorHexField.setWidth(Math.max(20, this.hexBoxW - 10));
             }
         }
@@ -3059,12 +3064,14 @@ public class CarpetGuiScreen extends Screen {
         ctx.drawTexture(RenderLayer::getGuiTextured, TEX_WHEEL_RING, (int) Math.round(px - 5.0), (int) Math.round(py - 5.0),
                 0f, 0f, 10, 10, WHEEL_RING_TEX_SIZE, WHEEL_RING_TEX_SIZE, WHEEL_RING_TEX_SIZE, WHEEL_RING_TEX_SIZE, 0xFFFFFFFF);
 
+        int curPickerArgb = composeCurrentPickerArgb();
+
         drawSmoothText(ctx, trUi("使用中の色", "Used Colors"), this.wheelX, this.usedLabelY, 0xFFDCE6F4);
         this.usedSwatchRects.clear();
         List<Integer> used = collectUsedColors();
-        int swSz = 8, swGap = 2, cols = Math.max(1, (this.wheelSize + swGap) / (swSz + swGap));
+        int swAreaW = Math.max(20, (this.modalX + this.modalW - 7) - this.wheelX);
+        int swSz = 10, swGap = 3, cols = Math.max(1, (swAreaW + swGap) / (swSz + swGap));
         int maxSwatches = Math.min(used.size(), cols * 2);
-        int curPickerArgb = composeCurrentPickerArgb();
         for (int i = 0; i < maxSwatches; i++) {
             int sx = this.wheelX + (i % cols) * (swSz + swGap);
             int sy = this.usedSwatchesY + (i / cols) * (swSz + swGap);
@@ -3074,17 +3081,25 @@ public class CarpetGuiScreen extends Screen {
             this.usedSwatchRects.add(new SwatchRect(c, sx, sy, swSz));
         }
 
+        // プレビュー（チェッカー背景＋選択色）とHEX入力欄
+        int phX = this.previewBoxX, phY = this.previewBoxY, phW = this.previewBoxW, phH = this.previewBoxH;
+        ctx.fill(phX, phY, phX + phW, phY + phH, 0xFF7A8594);
+        ctx.fill(phX, phY, phX + phW / 2, phY + phH / 2, 0xFFBCC6D4);
+        ctx.fill(phX + phW / 2, phY + phH / 2, phX + phW, phY + phH, 0xFFBCC6D4);
+        ctx.fill(phX, phY, phX + phW, phY + phH, curPickerArgb);
+        ctx.drawBorder(phX, phY, phW, phH, 0xCCDCE8F8);
+
         boolean hexF = this.colorHexField != null && this.colorHexField.isFocused();
         drawGlassBox(ctx, this.hexBoxX, this.hexBoxY, this.hexBoxW, this.hexBoxH, 6, 0x881A222E, hexF ? 0xFF88CCFF : 0x70DCE8F8);
         if (this.colorHexField != null) { this.colorHexField.visible = true; this.colorHexField.render(ctx, mx, my, delta); }
 
-        drawSmoothText(ctx, trUi("明るさ", "Brightness"), this.brightBarX + 1, this.brightBarY - 8, 0xFFDCE6F4);
+        drawSmoothText(ctx, trUi("明るさ ", "Bright ") + Math.round(this.pickerVal * 100f) + "%", this.brightBarX + 1, this.brightBarY - 8, 0xFFDCE6F4);
         ctx.drawTexture(RenderLayer::getGuiTextured, TEX_PICKER_BRIGHT, this.brightBarX, this.brightBarY, 0f, 0f,
                 this.brightBarW, this.brightBarH, PICKER_BAR_TEX_W, PICKER_BAR_TEX_H, PICKER_BAR_TEX_W, PICKER_BAR_TEX_H, 0xFFFFFFFF);
         drawNineSlice(ctx, TEX_GLASS_BORDER, this.brightBarX, this.brightBarY, this.brightBarW, this.brightBarH, 4, 0x66FFFFFF);
         drawPickerThumb(ctx, this.brightBarX, this.brightBarY, this.brightBarW, this.brightBarH, this.pickerVal);
 
-        drawSmoothText(ctx, trUi("不透明度", "Opacity"), this.alphaBarX + 1, this.alphaBarY - 8, 0xFFDCE6F4);
+        drawSmoothText(ctx, trUi("不透明度 ", "Opacity ") + Math.round(this.pickerAlpha * 100f) + "%", this.alphaBarX + 1, this.alphaBarY - 8, 0xFFDCE6F4);
         ctx.drawTexture(RenderLayer::getGuiTextured, TEX_PICKER_ALPHA, this.alphaBarX, this.alphaBarY, 0f, 0f,
                 this.alphaBarW, this.alphaBarH, PICKER_BAR_TEX_W, PICKER_BAR_TEX_H, PICKER_BAR_TEX_W, PICKER_BAR_TEX_H, 0xFFFFFFFF);
         drawNineSlice(ctx, TEX_GLASS_BORDER, this.alphaBarX, this.alphaBarY, this.alphaBarW, this.alphaBarH, 4, 0x66FFFFFF);

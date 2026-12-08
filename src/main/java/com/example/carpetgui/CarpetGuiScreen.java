@@ -5722,9 +5722,13 @@ public class CarpetGuiScreen extends Screen {
 
     private boolean isOpenKey(int key, int scan) {
         if (this.client == null || this.client.options == null) return false;
-        for (KeyBinding kb : this.client.options.allKeys)
-            if (kb != null && (kb.getTranslationKey().toLowerCase(Locale.ROOT).contains("carpet")
-                    || kb.getCategory().toLowerCase(Locale.ROOT).contains("carpet")) && kb.matchesKey(key, scan)) return true;
+        for (KeyBinding kb : this.client.options.allKeys) {
+            if (kb == null) continue;
+            String tk = kb.getTranslationKey().toLowerCase(Locale.ROOT);
+            String cat = kb.getCategory().toLowerCase(Locale.ROOT);
+            if ((tk.contains("carpet") || cat.contains("carpet") || tk.contains("opengui") || tk.contains("open_gui"))
+                    && kb.matchesKey(key, scan)) return true;
+        }
         return false;
     }
 
@@ -5762,6 +5766,7 @@ public class CarpetGuiScreen extends Screen {
         }
         if (this.bgPickerOpen) {
             if (keyCode == GLFW.GLFW_KEY_ESCAPE) { playSfx(UiSfx.BACK); closeBgPicker(); }
+            else if (isOpenKey(keyCode, scanCode)) { playSfx(UiSfx.BACK); this.close(); }
             return true;
         }
         if (this.playerModalOpen) {
@@ -5773,6 +5778,7 @@ public class CarpetGuiScreen extends Screen {
                 }
                 return this.playerNameField.keyPressed(keyCode, scanCode, modifiers);
             }
+            if (isOpenKey(keyCode, scanCode)) { playSfx(UiSfx.BACK); this.close(); return true; }
             return true;
         }
         if (this.settingsModalOpen) {
@@ -5789,6 +5795,7 @@ public class CarpetGuiScreen extends Screen {
                 }
                 return this.bgSlideField.keyPressed(keyCode, scanCode, modifiers);
             }
+            if (isOpenKey(keyCode, scanCode)) { playSfx(UiSfx.BACK); this.close(); return true; }
             return true;
         }
         if (keyCode == GLFW.GLFW_KEY_ESCAPE) return super.keyPressed(keyCode, scanCode, modifiers);
@@ -5818,12 +5825,17 @@ public class CarpetGuiScreen extends Screen {
             if (!presetMenuOpen && usePhotoBackground && isInside(mx, my, presetAreaX, presetSlotsY, presetAreaW, presetSlotsH)) {
                 playSfx(UiSfx.TAP); openBgPicker(); return true;
             }
-            boolean cleared = false;
             boolean inVal = valueEditField != null && valueEditField.visible && isInside(mx, my, editFieldX, editFieldY, editFieldW, editFieldH);
-            if (valueEditField != null && (valueEditField.isFocused() || inVal)) { valueEditField.setText(""); cleared = true; }
-            if (searchField != null && !searchField.getText().isEmpty()) { searchField.setText(""); this.scrollOffset = 0; updateFilteredRules(); cleared = true; }
+            if (inVal && valueEditField != null && !valueEditField.getText().isEmpty()) {
+                valueEditField.setText(""); clearTextFieldFocus(); playSfx(UiSfx.BACK); return true;
+            }
+            boolean inSearchR = my >= 0 && my <= TOP_BAR_HEIGHT && mx >= getSearchInputX() - 2;
+            if (inSearchR && searchField != null && !searchField.getText().isEmpty()) {
+                searchField.setText(""); this.scrollOffset = 0; updateFilteredRules(); clearTextFieldFocus(); playSfx(UiSfx.BACK); return true;
+            }
             clearTextFieldFocus();
-            if (cleared) playSfx(UiSfx.BACK);
+            playSfx(UiSfx.BACK);
+            this.close();
             return true;
         }
 

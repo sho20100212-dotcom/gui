@@ -3787,6 +3787,12 @@ public class CarpetGuiScreen extends Screen {
                 int pillFill = adjustArgb(uiCol(ColorSlot.TAB_ACTIVE_BG), 16, 20, 24, 28);
                 int pillRim = lerpArgb(uiCol(ColorSlot.TAB_ACTIVE_BORDER), 0xFFFFFFFF, 0.55f);
                 drawLiquidGlassBox(ctx, lx, barY + 1, lw, barH - 2, 8, pillFill, pillRim, true);
+                String selLbl = getTabDisplayLabel(selTr.name);
+                boolean selFav = TAB_FAVORITES.equals(selTr.name);
+                float selScale = (TAB_ALL_ID.equals(selTr.name) || TAB_MODIFIED_ID.equals(selTr.name)) ? utilScale : modScale;
+                int ulW = selFav ? 9 : Math.max(10, Math.min(lw - 8, (int) (textWidth(selLbl) * selScale)));
+                int ulX = lx + (lw - ulW) / 2;
+                ctx.fill(ulX, barY + barH - 2, ulX + ulW, barY + barH - 1, uiCol(ColorSlot.TAB_ACTIVE_BORDER));
             }
             float centerY = barY + barH * 0.5f;
             for (int i = 0; i < tabRects.size(); i++) {
@@ -3866,9 +3872,11 @@ public class CarpetGuiScreen extends Screen {
             boolean sel = rule == selectedRule, mod = pendingChanges.containsKey(rule.name());
             int boxH = ROW_HEIGHT - 2;
             boolean hov = mx >= 4 && mx <= cardR && my >= y && my < y + boxH;
-            drawGlassBox(ctx, 4, y, cardR - 4, boxH, 8,
-                    sel ? uiCol(ColorSlot.CARD_ACTIVE_BG) : (hov ? uiHoverBg(ColorSlot.CARD_BG) : uiCol(ColorSlot.CARD_BG)),
-                    sel ? uiCol(ColorSlot.CARD_ACTIVE_BORDER) : (mod ? FIX_MODIFIED_BORDER : (hov ? uiBorderHover() : uiCol(ColorSlot.BORDER))));
+            int cardFill = sel ? adjustArgb(uiCol(ColorSlot.CARD_ACTIVE_BG), 14, 18, 22, 26)
+                    : (hov ? uiHoverBg(ColorSlot.CARD_BG) : scaleAlpha(uiCol(ColorSlot.CARD_BG), 0.88f));
+            int cardRim = sel ? lerpArgb(uiCol(ColorSlot.CARD_ACTIVE_BORDER), 0xFFFFFFFF, 0.45f)
+                    : (mod ? FIX_MODIFIED_BORDER : (hov ? lerpArgb(uiBorderHover(), 0xFFFFFFFF, 0.35f) : lerpArgb(uiCol(ColorSlot.BORDER), 0xCCF4F9FF, 0.35f)));
+            drawLiquidGlassBox(ctx, 4, y, cardR - 4, boxH, 8, cardFill, cardRim, sel);
             int cTop = Math.max(CONTENT_TOP, y), cBot = Math.min(listBottom, y + boxH);
             if (cBot > cTop) recordMaskRect(4, cTop, cardR - 4, cBot - cTop, 8);
 
@@ -3926,7 +3934,8 @@ public class CarpetGuiScreen extends Screen {
         int botTop = (!currentRuleOptions.isEmpty() && selectedRule != null) ? (this.modeBtnY - 46)
                 : ((!currentRuleIsBoolean && selectedRule != null) ? ((sliderActive ? sliderY - 5 : editFieldY) - 4) : (this.modeBtnY - 4));
         int pH = Math.max(48, botTop - pY - 4);
-        drawGlassBox(ctx, pX, pY, pW, pH, 8, FIX_PANEL_BG, uiCol(ColorSlot.BORDER));
+        int panelRim = lerpArgb(uiCol(ColorSlot.BORDER), 0xCCF4F9FF, 0.35f);
+        drawLiquidGlassBox(ctx, pX, pY, pW, pH, 8, scaleAlpha(FIX_PANEL_BG, 0.90f), panelRim, false);
         recordMaskRect(pX, pY, pW, pH, 8);
 
         int cTop = pY + 6, cBot = pY + pH - 6, cView = Math.max(10, cBot - cTop);

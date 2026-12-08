@@ -152,7 +152,8 @@ public class CarpetGuiScreen extends Screen {
     private enum SettingsTab {
         COLOR("カラー", "Color"),
         LANG("言語", "Lang"),
-        SOUND("サウンド", "Sound");
+        SOUND("サウンド", "Sound"),
+        BG("背景", "BG");
 
         final String jaLabel, enLabel;
         SettingsTab(String jaLabel, String enLabel) {
@@ -168,7 +169,11 @@ public class CarpetGuiScreen extends Screen {
     private static final int CUSTOM_BG_MAX_DIM = 1920;
     private static boolean usePhotoBackground = true, settingsLoaded = false, customBgAvailable = false;
     private static String selectedBgKey = "";
-    private static int customBgW = 0, customBgH = 0;
+    private static float bgBlur = 0.0f, bgDim = 1.0f, bgBrightness = 1.0f, bgUiOpacity = 1.0f;
+    private static int customBgW = 0, customBgH = 0, customBgRawW = 0, customBgRawH = 0;
+    private static int[] customBgRawPixels = null;
+    private static float appliedBgBlur = -1.0f;
+    private static long lastBgBlurUpdateMs = 0L;
     private static String customBgSourceKey = null;
     private static long customBgLastModified = -1L;
     private static final List<BgEntry> AVAILABLE_BACKGROUNDS = new ArrayList<>();
@@ -318,6 +323,16 @@ public class CarpetGuiScreen extends Screen {
     private int sndDoneBtnX, sndDoneBtnY, sndDoneBtnW, sndDoneBtnH;
     private final List<SoundPresetRect> sndPresetRects = new ArrayList<>();
     private boolean draggingSndVol = false, draggingSndPitch = false, draggingSndLen = false;
+
+    // 背景タブ用矩形＆ドラッグ状態
+    private int bgBlurBarX, bgBlurBarY, bgBlurBarW, bgBlurBarH;
+    private int bgDimBarX, bgDimBarY, bgDimBarW, bgDimBarH;
+    private int bgBrightBarX, bgBrightBarY, bgBrightBarW, bgBrightBarH;
+    private int bgUiOpBarX, bgUiOpBarY, bgUiOpBarW, bgUiOpBarH;
+    private int bgTabPickBtnX, bgTabPickBtnY, bgTabPickBtnW, bgTabPickBtnH;
+    private int bgTabResetBtnX, bgTabResetBtnY, bgTabResetBtnW, bgTabResetBtnH;
+    private int bgTabDoneBtnX, bgTabDoneBtnY, bgTabDoneBtnW, bgTabDoneBtnH;
+    private boolean draggingBgBlur = false, draggingBgDim = false, draggingBgBright = false, draggingBgUiOp = false;
 
     private int modalX, modalY, modalW, modalH, modalCloseX, modalCloseY, modalCloseSize;
     private int pickerListX, pickerListY, pickerListW, pickerListH;
@@ -1511,6 +1526,10 @@ public class CarpetGuiScreen extends Screen {
                 if (obj.has("sfxPitch")) sfxPitch = Math.max(0.5f, Math.min(1.8f, obj.get("sfxPitch").getAsFloat()));
                 if (obj.has("sfxLength")) sfxLength = Math.max(0.5f, Math.min(1.8f, obj.get("sfxLength").getAsFloat()));
                 if (obj.has("sfxPreset")) sfxPreset = SoundPreset.fromId(obj.get("sfxPreset").getAsString());
+                if (obj.has("bgBlur")) bgBlur = (float) clamp01(obj.get("bgBlur").getAsDouble());
+                if (obj.has("bgDim")) bgDim = Math.max(0.0f, Math.min(1.5f, obj.get("bgDim").getAsFloat()));
+                if (obj.has("bgBrightness")) bgBrightness = Math.max(0.4f, Math.min(1.4f, obj.get("bgBrightness").getAsFloat()));
+                if (obj.has("bgUiOpacity")) bgUiOpacity = Math.max(0.25f, Math.min(1.0f, obj.get("bgUiOpacity").getAsFloat()));
                 for (ColorSlot s : ColorSlot.values()) {
                     Integer v = parseHexColor(obj, s.jsonKey);
                     if (v == null) v = parseHexColor(obj, s.legacyKey);
@@ -1532,6 +1551,10 @@ public class CarpetGuiScreen extends Screen {
             sb.append(",\n  \"sfxPitch\": ").append(String.format(Locale.ROOT, "%.3f", sfxPitch));
             sb.append(",\n  \"sfxLength\": ").append(String.format(Locale.ROOT, "%.3f", sfxLength));
             sb.append(",\n  \"sfxPreset\": \"").append(escapeJson(sfxPreset.id)).append("\"");
+            sb.append(",\n  \"bgBlur\": ").append(String.format(Locale.ROOT, "%.3f", bgBlur));
+            sb.append(",\n  \"bgDim\": ").append(String.format(Locale.ROOT, "%.3f", bgDim));
+            sb.append(",\n  \"bgBrightness\": ").append(String.format(Locale.ROOT, "%.3f", bgBrightness));
+            sb.append(",\n  \"bgUiOpacity\": ").append(String.format(Locale.ROOT, "%.3f", bgUiOpacity));
             for (ColorSlot s : ColorSlot.values()) {
                 sb.append(",\n  \"").append(s.jsonKey).append("\": \"").append(String.format(Locale.ROOT, "%08X", rawCol(s))).append("\"");
             }
@@ -1657,11 +1680,104 @@ public class CarpetGuiScreen extends Screen {
         g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
         g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
         g.drawImage(src, 0, 0, dw, dh, null); g.dispose();
-        NativeImage img = new NativeImage(dw, dh, true);
-        for (int y = 0; y < dh; y++) for (int x = 0; x < dw; x++) img.setColorArgb(x, y, argb.getRGB(x, y));
-        registerSmoothTex(mc, TEX_CUSTOM_BG, img);
-        customBgW = dw; customBgH = dh; customBgSourceKey = key; customBgLastModified = lm; customBgAvailable = true;
+        int[] raw = new int[dw * dh];
+        argb.getRGB(0, 0, dw, dh, raw, 0, dw);
+        customBgRawPixels = raw;
+        customBgRawW = dw;
+        customBgRawH = dh;
+        customBgSourceKey = key;
+        customBgLastModified = lm;
+        customBgAvailable = true;
+        appliedBgBlur = -1.0f;
+        rebuildCustomBgTextureIfNeeded(true);
         return true;
+    }
+
+    private static synchronized void rebuildCustomBgTextureIfNeeded(boolean force) {
+        if (!customBgAvailable || customBgRawPixels == null || customBgRawW <= 0 || customBgRawH <= 0) return;
+        if (!force && Math.abs(bgBlur - appliedBgBlur) < 0.005f) return;
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (mc == null || mc.getTextureManager() == null) return;
+        appliedBgBlur = bgBlur;
+        if (bgBlur <= 0.01f) {
+            NativeImage img = new NativeImage(customBgRawW, customBgRawH, true);
+            for (int y = 0; y < customBgRawH; y++) {
+                int row = y * customBgRawW;
+                for (int x = 0; x < customBgRawW; x++) img.setColorArgb(x, y, customBgRawPixels[row + x]);
+            }
+            registerSmoothTex(mc, TEX_CUSTOM_BG, img);
+            customBgW = customBgRawW;
+            customBgH = customBgRawH;
+            return;
+        }
+        int maxD = 480;
+        double sc = Math.min(1.0, (double) maxD / Math.max(customBgRawW, customBgRawH));
+        int bw = Math.max(8, (int) Math.round(customBgRawW * sc));
+        int bh = Math.max(8, (int) Math.round(customBgRawH * sc));
+        int[] buf = new int[bw * bh];
+        for (int y = 0; y < bh; y++) {
+            int sy = Math.min(customBgRawH - 1, (int) ((y + 0.5) / bh * customBgRawH));
+            int sRow = sy * customBgRawW, dRow = y * bw;
+            for (int x = 0; x < bw; x++) {
+                int sx = Math.min(customBgRawW - 1, (int) ((x + 0.5) / bw * customBgRawW));
+                buf[dRow + x] = customBgRawPixels[sRow + sx];
+            }
+        }
+        int rad = Math.max(1, Math.round(bgBlur * 18.0f * (Math.max(bw, bh) / (float) maxD)));
+        int[] tmp = new int[bw * bh];
+        for (int pass = 0; pass < 3; pass++) {
+            boxBlurH(buf, tmp, bw, bh, rad);
+            boxBlurV(tmp, buf, bw, bh, rad);
+        }
+        NativeImage img = new NativeImage(bw, bh, true);
+        for (int y = 0; y < bh; y++) {
+            int row = y * bw;
+            for (int x = 0; x < bw; x++) img.setColorArgb(x, y, buf[row + x]);
+        }
+        registerSmoothTex(mc, TEX_CUSTOM_BG, img);
+        customBgW = bw;
+        customBgH = bh;
+    }
+
+    private static void boxBlurH(int[] src, int[] dst, int w, int h, int r) {
+        float inv = 1.0f / (r * 2 + 1);
+        for (int y = 0; y < h; y++) {
+            int row = y * w;
+            int sumR = 0, sumG = 0, sumB = 0;
+            for (int i = -r; i <= r; i++) {
+                int p = src[row + Math.max(0, Math.min(w - 1, i))];
+                sumR += (p >>> 16) & 0xFF; sumG += (p >>> 8) & 0xFF; sumB += p & 0xFF;
+            }
+            for (int x = 0; x < w; x++) {
+                dst[row + x] = 0xFF000000 | (clampByte(Math.round(sumR * inv)) << 16)
+                        | (clampByte(Math.round(sumG * inv)) << 8) | clampByte(Math.round(sumB * inv));
+                int addX = Math.min(w - 1, x + r + 1), remX = Math.max(0, x - r);
+                int pAdd = src[row + addX], pRem = src[row + remX];
+                sumR += ((pAdd >>> 16) & 0xFF) - ((pRem >>> 16) & 0xFF);
+                sumG += ((pAdd >>> 8) & 0xFF) - ((pRem >>> 8) & 0xFF);
+                sumB += (pAdd & 0xFF) - (pRem & 0xFF);
+            }
+        }
+    }
+
+    private static void boxBlurV(int[] src, int[] dst, int w, int h, int r) {
+        float inv = 1.0f / (r * 2 + 1);
+        for (int x = 0; x < w; x++) {
+            int sumR = 0, sumG = 0, sumB = 0;
+            for (int i = -r; i <= r; i++) {
+                int p = src[Math.max(0, Math.min(h - 1, i)) * w + x];
+                sumR += (p >>> 16) & 0xFF; sumG += (p >>> 8) & 0xFF; sumB += p & 0xFF;
+            }
+            for (int y = 0; y < h; y++) {
+                dst[y * w + x] = 0xFF000000 | (clampByte(Math.round(sumR * inv)) << 16)
+                        | (clampByte(Math.round(sumG * inv)) << 8) | clampByte(Math.round(sumB * inv));
+                int addY = Math.min(h - 1, y + r + 1), remY = Math.max(0, y - r);
+                int pAdd = src[addY * w + x], pRem = src[remY * w + x];
+                sumR += ((pAdd >>> 16) & 0xFF) - ((pRem >>> 16) & 0xFF);
+                sumG += ((pAdd >>> 8) & 0xFF) - ((pRem >>> 8) & 0xFF);
+                sumB += (pAdd & 0xFF) - (pRem & 0xFF);
+            }
+        }
     }
 
     private boolean isPhotoBackgroundActive() { return usePhotoBackground && customBgAvailable; }
@@ -1672,7 +1788,13 @@ public class CarpetGuiScreen extends Screen {
         int rW, rH; float u, v;
         if (iA > sA) { rH = customBgH; rW = Math.max(1, Math.min(customBgW, (int) Math.round(customBgH * sA))); u = (customBgW - rW) * 0.5f; v = 0f; }
         else { rW = customBgW; rH = Math.max(1, Math.min(customBgH, (int) Math.round(customBgW / sA))); u = 0f; v = (customBgH - rH) * 0.42f; }
-        ctx.drawTexture(RenderLayer::getGuiTextured, TEX_CUSTOM_BG, 0, 0, u, v, this.width, this.height, rW, rH, customBgW, customBgH, (clampByte(Math.round(255f * alpha)) << 24) | 0x00FFFFFF);
+        int br = clampByte(Math.round(Math.min(1.0f, bgBrightness) * 255f));
+        int tint = (clampByte(Math.round(255f * alpha)) << 24) | (br << 16) | (br << 8) | br;
+        ctx.drawTexture(RenderLayer::getGuiTextured, TEX_CUSTOM_BG, 0, 0, u, v, this.width, this.height, rW, rH, customBgW, customBgH, tint);
+        if (bgBrightness > 1.005f) {
+            int liftA = clampByte(Math.round((bgBrightness - 1.0f) * 0.45f * 255f * alpha));
+            if (liftA > 0) ctx.fill(0, 0, this.width, this.height, (liftA << 24) | 0x00FFFFFF);
+        }
     }
 
     // テキストヘルパー
@@ -2336,6 +2458,7 @@ public class CarpetGuiScreen extends Screen {
         this.activeSettingsTab = tab;
         this.draggingWheel = this.draggingBright = this.draggingAlpha = this.draggingPickerListBar = this.draggingModal = false;
         this.draggingSndVol = this.draggingSndPitch = this.draggingSndLen = false;
+        this.draggingBgBlur = this.draggingBgDim = this.draggingBgBright = this.draggingBgUiOp = false;
         layoutSettingsModal();
         selectColorSlot(this.activeColorSlot);
     }
@@ -2343,6 +2466,7 @@ public class CarpetGuiScreen extends Screen {
     private void closeSettingsModal(boolean saveColors) {
         this.draggingWheel = this.draggingBright = this.draggingAlpha = this.draggingPickerListBar = this.draggingModal = false;
         this.draggingSndVol = this.draggingSndPitch = this.draggingSndLen = false;
+        this.draggingBgBlur = this.draggingBgDim = this.draggingBgBright = this.draggingBgUiOp = false;
         if (this.colorHexField != null) this.colorHexField.setFocused(false);
         if (saveColors) saveSettingsToDisk();
         else for (var e : this.pickerBackupColors.entrySet()) THEME_COLORS.put(e.getKey(), e.getValue());
@@ -2353,6 +2477,7 @@ public class CarpetGuiScreen extends Screen {
         if (this.activeSettingsTab == tab) return;
         this.draggingWheel = this.draggingBright = this.draggingAlpha = this.draggingPickerListBar = false;
         this.draggingSndVol = this.draggingSndPitch = this.draggingSndLen = false;
+        this.draggingBgBlur = this.draggingBgDim = this.draggingBgBright = this.draggingBgUiOp = false;
         if (this.colorHexField != null) this.colorHexField.setFocused(false);
         this.activeSettingsTab = tab;
         if (tab == SettingsTab.COLOR) {
@@ -2432,6 +2557,9 @@ public class CarpetGuiScreen extends Screen {
         } else if (this.activeSettingsTab == SettingsTab.SOUND) {
             this.modalW = Math.min(254, Math.max(216, this.width - 20));
             this.modalH = Math.min(162, Math.max(146, this.height - 20));
+        } else if (this.activeSettingsTab == SettingsTab.BG) {
+            this.modalW = Math.min(254, Math.max(216, this.width - 20));
+            this.modalH = Math.min(148, Math.max(134, this.height - 20));
         } else {
             this.modalW = Math.min(286, Math.max(230, this.width - 20));
             this.modalH = Math.min(154, Math.max(138, this.height - 20));
@@ -2540,6 +2668,21 @@ public class CarpetGuiScreen extends Screen {
             this.sndDoneBtnH = footerH;
             this.sndDoneBtnX = rx - this.sndDoneBtnW;
             this.sndDoneBtnY = footerY;
+        } else if (this.activeSettingsTab == SettingsTab.BG) {
+            int lx = this.modalX + 8;
+            int rx = this.modalX + this.modalW - 8;
+            int barX = lx + 82;
+            int barW = Math.max(60, rx - barX);
+
+            this.bgBlurBarX = barX; this.bgBlurBarY = topY + 8; this.bgBlurBarW = barW; this.bgBlurBarH = 6;
+            this.bgDimBarX = barX; this.bgDimBarY = this.bgBlurBarY + 21; this.bgDimBarW = barW; this.bgDimBarH = 6;
+            this.bgBrightBarX = barX; this.bgBrightBarY = this.bgDimBarY + 21; this.bgBrightBarW = barW; this.bgBrightBarH = 6;
+            this.bgUiOpBarX = barX; this.bgUiOpBarY = this.bgBrightBarY + 21; this.bgUiOpBarW = barW; this.bgUiOpBarH = 6;
+
+            this.bgTabPickBtnX = lx; this.bgTabPickBtnY = footerY; this.bgTabPickBtnW = 62; this.bgTabPickBtnH = footerH;
+            this.bgTabResetBtnX = this.bgTabPickBtnX + this.bgTabPickBtnW + 4; this.bgTabResetBtnY = footerY; this.bgTabResetBtnW = 38; this.bgTabResetBtnH = footerH;
+            this.bgTabDoneBtnW = 42; this.bgTabDoneBtnH = footerH;
+            this.bgTabDoneBtnX = rx - this.bgTabDoneBtnW; this.bgTabDoneBtnY = footerY;
         } else {
             this.pickerListX = this.modalX + 7;
             this.pickerListY = topY;
@@ -2646,6 +2789,30 @@ public class CarpetGuiScreen extends Screen {
         sfxLength = Math.round((0.5f + ratio * 1.3f) * 20f) / 20f;
     }
 
+    private void updateBgBlurFromMouse(double mx, boolean immediate) {
+        bgBlur = (float) clamp01((mx - this.bgBlurBarX) / Math.max(1.0, (double) this.bgBlurBarW));
+        long nowMs = System.currentTimeMillis();
+        if (immediate || nowMs - lastBgBlurUpdateMs >= 75L) {
+            lastBgBlurUpdateMs = nowMs;
+            rebuildCustomBgTextureIfNeeded(false);
+        }
+    }
+
+    private void updateBgDimFromMouse(double mx) {
+        float ratio = (float) clamp01((mx - this.bgDimBarX) / Math.max(1.0, (double) this.bgDimBarW));
+        bgDim = Math.round(ratio * 1.5f * 20f) / 20f;
+    }
+
+    private void updateBgBrightFromMouse(double mx) {
+        float ratio = (float) clamp01((mx - this.bgBrightBarX) / Math.max(1.0, (double) this.bgBrightBarW));
+        bgBrightness = Math.round((0.4f + ratio * 1.0f) * 20f) / 20f;
+    }
+
+    private void updateBgUiOpFromMouse(double mx) {
+        float ratio = (float) clamp01((mx - this.bgUiOpBarX) / Math.max(1.0, (double) this.bgUiOpBarW));
+        bgUiOpacity = Math.round((0.25f + ratio * 0.75f) * 20f) / 20f;
+    }
+
     private void updatePickerListScrollFromMouse(double my) {
         int maxS = getPickerListMaxScroll(); if (maxS <= 0) return;
         int tTop = this.pickerListY + 3, tH = this.pickerListH - 6;
@@ -2666,7 +2833,7 @@ public class CarpetGuiScreen extends Screen {
         layoutSettingsModal();
         if (this.activeSettingsTab == SettingsTab.COLOR) rebuildPickerTexturesIfDirty();
 
-        ctx.fill(0, 0, this.width, this.height, 0x20060A12);
+        if (this.activeSettingsTab != SettingsTab.BG) ctx.fill(0, 0, this.width, this.height, 0x20060A12);
         drawGlassBox(ctx, this.modalX, this.modalY, this.modalW, this.modalH, 9, 0xC61D2738, 0xDCE6F0FF);
 
         for (SettingsTabRect tr : this.settingsTabRects) {
@@ -2687,6 +2854,8 @@ public class CarpetGuiScreen extends Screen {
             renderLangTabContent(ctx, mx, my);
         } else if (this.activeSettingsTab == SettingsTab.SOUND) {
             renderSoundTabContent(ctx, mx, my);
+        } else if (this.activeSettingsTab == SettingsTab.BG) {
+            renderBgTabContent(ctx, mx, my);
         } else {
             renderColorTabContent(ctx, mx, my, delta);
         }
@@ -2750,6 +2919,35 @@ public class CarpetGuiScreen extends Screen {
         drawModalBtn(ctx, this.sndResetBtnX, this.sndResetBtnY, this.sndResetBtnW, this.sndResetBtnH,
                 trUi("戻す", "Reset"), 0xFFFFC8A2, mx, my, false);
         drawModalBtn(ctx, this.sndDoneBtnX, this.sndDoneBtnY, this.sndDoneBtnW, this.sndDoneBtnH,
+                trUi("完了", "Done"), 0xFFFFFFFF, mx, my, true);
+    }
+
+    private void renderBgTabContent(DrawContext ctx, int mx, int my) {
+        drawSmoothText(ctx, String.format(Locale.ROOT, "%s %d%%", trUi("ぼかし", "Blur"), Math.round(bgBlur * 100f)),
+                this.modalX + 8, this.bgBlurBarY - 1, 0xFFDCE6F4);
+        drawModalSlider(ctx, this.bgBlurBarX, this.bgBlurBarY, this.bgBlurBarW, this.bgBlurBarH, bgBlur,
+                usePhotoBackground ? 0xCC529BFF : 0x666C7A8E, mx, my);
+
+        drawSmoothText(ctx, String.format(Locale.ROOT, "%s %d%%", trUi("暗幕の濃さ", "Tint"), Math.round(bgDim * 100f)),
+                this.modalX + 8, this.bgDimBarY - 1, 0xFFDCE6F4);
+        drawModalSlider(ctx, this.bgDimBarX, this.bgDimBarY, this.bgDimBarW, this.bgDimBarH,
+                (float) clamp01(bgDim / 1.5f), 0xCC529BFF, mx, my);
+
+        drawSmoothText(ctx, String.format(Locale.ROOT, "%s %d%%", trUi("背景明るさ", "Bright"), Math.round(bgBrightness * 100f)),
+                this.modalX + 8, this.bgBrightBarY - 1, 0xFFDCE6F4);
+        drawModalSlider(ctx, this.bgBrightBarX, this.bgBrightBarY, this.bgBrightBarW, this.bgBrightBarH,
+                (float) clamp01((bgBrightness - 0.4f) / 1.0f), usePhotoBackground ? 0xCC529BFF : 0x666C7A8E, mx, my);
+
+        drawSmoothText(ctx, String.format(Locale.ROOT, "%s %d%%", trUi("UIの濃さ", "UI Alpha"), Math.round(bgUiOpacity * 100f)),
+                this.modalX + 8, this.bgUiOpBarY - 1, 0xFFDCE6F4);
+        drawModalSlider(ctx, this.bgUiOpBarX, this.bgUiOpBarY, this.bgUiOpBarW, this.bgUiOpBarH,
+                (float) clamp01((bgUiOpacity - 0.25f) / 0.75f), 0xCC529BFF, mx, my);
+
+        drawModalBtn(ctx, this.bgTabPickBtnX, this.bgTabPickBtnY, this.bgTabPickBtnW, this.bgTabPickBtnH,
+                trUi("写真を選択", "Pick Photo"), 0xFFD4DEE9, mx, my, false);
+        drawModalBtn(ctx, this.bgTabResetBtnX, this.bgTabResetBtnY, this.bgTabResetBtnW, this.bgTabResetBtnH,
+                trUi("戻す", "Reset"), 0xFFFFC8A2, mx, my, false);
+        drawModalBtn(ctx, this.bgTabDoneBtnX, this.bgTabDoneBtnY, this.bgTabDoneBtnW, this.bgTabDoneBtnH,
                 trUi("完了", "Done"), 0xFFFFFFFF, mx, my, true);
     }
 
@@ -2954,6 +3152,47 @@ public class CarpetGuiScreen extends Screen {
                 return true;
             }
             if (isInside(mx, my, this.sndDoneBtnX, this.sndDoneBtnY, this.sndDoneBtnW, this.sndDoneBtnH)) {
+                playSfx(UiSfx.BACK);
+                closeSettingsModal(true);
+                return true;
+            }
+            return true;
+        }
+
+        if (this.activeSettingsTab == SettingsTab.BG) {
+            if (isInside(mx, my, this.bgBlurBarX - 2, this.bgBlurBarY - 3, this.bgBlurBarW + 4, this.bgBlurBarH + 6)) {
+                this.draggingBgBlur = true;
+                updateBgBlurFromMouse(mx, true);
+                return true;
+            }
+            if (isInside(mx, my, this.bgDimBarX - 2, this.bgDimBarY - 3, this.bgDimBarW + 4, this.bgDimBarH + 6)) {
+                this.draggingBgDim = true;
+                updateBgDimFromMouse(mx);
+                return true;
+            }
+            if (isInside(mx, my, this.bgBrightBarX - 2, this.bgBrightBarY - 3, this.bgBrightBarW + 4, this.bgBrightBarH + 6)) {
+                this.draggingBgBright = true;
+                updateBgBrightFromMouse(mx);
+                return true;
+            }
+            if (isInside(mx, my, this.bgUiOpBarX - 2, this.bgUiOpBarY - 3, this.bgUiOpBarW + 4, this.bgUiOpBarH + 6)) {
+                this.draggingBgUiOp = true;
+                updateBgUiOpFromMouse(mx);
+                return true;
+            }
+            if (isInside(mx, my, this.bgTabPickBtnX, this.bgTabPickBtnY, this.bgTabPickBtnW, this.bgTabPickBtnH)) {
+                playSfx(UiSfx.TAP);
+                openBgPicker();
+                return true;
+            }
+            if (isInside(mx, my, this.bgTabResetBtnX, this.bgTabResetBtnY, this.bgTabResetBtnW, this.bgTabResetBtnH)) {
+                bgBlur = 0.0f; bgDim = 1.0f; bgBrightness = 1.0f; bgUiOpacity = 1.0f;
+                rebuildCustomBgTextureIfNeeded(true);
+                saveSettingsToDisk();
+                playSfx(UiSfx.BACK);
+                return true;
+            }
+            if (isInside(mx, my, this.bgTabDoneBtnX, this.bgTabDoneBtnY, this.bgTabDoneBtnW, this.bgTabDoneBtnH)) {
                 playSfx(UiSfx.BACK);
                 closeSettingsModal(true);
                 return true;
@@ -3193,7 +3432,7 @@ public class CarpetGuiScreen extends Screen {
         float p = this.closeProgress, bgFade = Math.max(0f, 1f - p * 1.25f);
         if (bgFade > 0.01f) {
             if (isPhotoBackgroundActive()) renderCustomBackground(ctx, bgFade);
-            int ov = rawCol(ColorSlot.BG_OVERLAY);
+            int ov = scaleAlpha(rawCol(ColorSlot.BG_OVERLAY), bgDim);
             ctx.fillGradient(0, 0, this.width, this.height, scaleAlpha(ov, 0.65f * bgFade), scaleAlpha(ov, bgFade));
         }
         int threshold = Math.round(((float) Math.pow(p, 1.08) * 1.14f - 0.04f) * 10000f);
@@ -3431,6 +3670,7 @@ public class CarpetGuiScreen extends Screen {
         for (ColorSlot s : ColorSlot.values()) warm.append(s.jaLabel).append(s.enLabel);
         for (SettingsTab st : SettingsTab.values()) warm.append(st.jaLabel).append(st.enLabel);
         for (SoundPreset sp : SoundPreset.values()) warm.append(sp.jaLabel).append(sp.enLabel);
+        warm.append("ぼかし暗幕の濃さ背景明るさUIの濃さ写真を選択BlurTintBrightUIAlphaPickPhoto");
         SmoothFont.ensureChars(warm.toString(), false);
         SmoothFont.uploadAllDirty();
     }
@@ -3662,7 +3902,7 @@ public class CarpetGuiScreen extends Screen {
 
         if (isPhotoBackgroundActive()) renderCustomBackground(context, 1f);
         else this.applyBlur();
-        int ov = uiCol(ColorSlot.BG_OVERLAY);
+        int ov = scaleAlpha(uiCol(ColorSlot.BG_OVERLAY), bgDim);
         context.fillGradient(0, 0, this.width, this.height, scaleAlpha(ov, 0.65f), ov);
 
         boolean modalOpen = this.settingsModalOpen || this.bgPickerOpen;
@@ -3740,7 +3980,7 @@ public class CarpetGuiScreen extends Screen {
             }
             int barW = Math.min(availW, total + 4);
             int barRim = lerpArgb(scaleAlpha(uiCol(ColorSlot.BORDER), 0.72f), 0xCCF4F9FF, 0.45f);
-            drawLiquidGlassBox(ctx, startX, barY, barW, barH, 9, scaleAlpha(uiCol(ColorSlot.TAB_BAR_BG), 0.84f), barRim, false);
+            drawLiquidGlassBox(ctx, startX, barY, barW, barH, 9, scaleAlpha(uiCol(ColorSlot.TAB_BAR_BG), 0.84f * bgUiOpacity), barRim, false);
             recordMaskRect(startX, barY, barW, barH, 9);
 
             int inX = startX + 2, inW = Math.max(20, barW - 4), curX = inX, selIdx = -1, hovIdx = -1;
@@ -3877,7 +4117,7 @@ public class CarpetGuiScreen extends Screen {
                     : (hov ? uiHoverBg(ColorSlot.CARD_BG) : scaleAlpha(uiCol(ColorSlot.CARD_BG), 0.88f));
             int cardRim = sel ? lerpArgb(uiCol(ColorSlot.CARD_ACTIVE_BORDER), 0xFFFFFFFF, 0.45f)
                     : (mod ? FIX_MODIFIED_BORDER : (hov ? lerpArgb(uiBorderHover(), 0xFFFFFFFF, 0.35f) : lerpArgb(uiCol(ColorSlot.BORDER), 0xCCF4F9FF, 0.35f)));
-            drawLiquidGlassBox(ctx, 4, y, cardR - 4, boxH, 8, cardFill, cardRim, sel);
+            drawLiquidGlassBox(ctx, 4, y, cardR - 4, boxH, 8, scaleAlpha(cardFill, bgUiOpacity), cardRim, sel);
             int cTop = Math.max(CONTENT_TOP, y), cBot = Math.min(listBottom, y + boxH);
             if (cBot > cTop) recordMaskRect(4, cTop, cardR - 4, cBot - cTop, 8);
 
@@ -3936,7 +4176,7 @@ public class CarpetGuiScreen extends Screen {
                 : ((!currentRuleIsBoolean && selectedRule != null) ? ((sliderActive ? sliderY - 5 : editFieldY) - 4) : (this.modeBtnY - 4));
         int pH = Math.max(48, botTop - pY - 4);
         int panelRim = lerpArgb(uiCol(ColorSlot.BORDER), 0xCCF4F9FF, 0.35f);
-        drawLiquidGlassBox(ctx, pX, pY, pW, pH, 8, scaleAlpha(FIX_PANEL_BG, 0.90f), panelRim, false);
+        drawLiquidGlassBox(ctx, pX, pY, pW, pH, 8, scaleAlpha(FIX_PANEL_BG, 0.90f * bgUiOpacity), panelRim, false);
         recordMaskRect(pX, pY, pW, pH, 8);
 
         int cTop = pY + 6, cBot = pY + pH - 6, cView = Math.max(10, cBot - cTop);
@@ -4342,6 +4582,11 @@ public class CarpetGuiScreen extends Screen {
                     if (this.draggingSndVol) { updateSndVolFromMouse(mx); return true; }
                     if (this.draggingSndPitch) { updateSndPitchFromMouse(mx); return true; }
                     if (this.draggingSndLen) { updateSndLenFromMouse(mx); return true; }
+                } else if (this.activeSettingsTab == SettingsTab.BG) {
+                    if (this.draggingBgBlur) { updateBgBlurFromMouse(mx, false); return true; }
+                    if (this.draggingBgDim) { updateBgDimFromMouse(mx); return true; }
+                    if (this.draggingBgBright) { updateBgBrightFromMouse(mx); return true; }
+                    if (this.draggingBgUiOp) { updateBgUiOpFromMouse(mx); return true; }
                 } else if (this.activeSettingsTab == SettingsTab.COLOR) {
                     if (this.draggingWheel) { updateWheelFromMouse(mx, my); return true; }
                     if (this.draggingBright) { updateBrightFromMouse(mx); return true; }
@@ -4366,8 +4611,14 @@ public class CarpetGuiScreen extends Screen {
                 saveSettingsToDisk();
                 playSfx(UiSfx.TAP);
             }
+            if (this.draggingBgBlur || this.draggingBgDim || this.draggingBgBright || this.draggingBgUiOp) {
+                if (this.draggingBgBlur) rebuildCustomBgTextureIfNeeded(false);
+                saveSettingsToDisk();
+                playSfx(UiSfx.TAP);
+            }
             if (this.draggingWheel || this.draggingBright || this.draggingAlpha) this.blinkStartMs = System.currentTimeMillis();
             this.draggingSndVol = this.draggingSndPitch = this.draggingSndLen = false;
+        this.draggingBgBlur = this.draggingBgDim = this.draggingBgBright = this.draggingBgUiOp = false;
             this.draggingWheel = this.draggingBright = this.draggingAlpha = this.draggingPickerListBar = this.draggingModal = false;
             return true;
         }

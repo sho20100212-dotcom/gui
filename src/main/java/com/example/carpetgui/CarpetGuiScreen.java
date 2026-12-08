@@ -77,7 +77,7 @@ public class CarpetGuiScreen extends Screen {
     private static final int KNOB_TEX_SIZE = TOGGLE_DRAW_H * TEX_SCALE;
     private static final int STAR_LIST_SIZE = 10, STAR_TAB_SIZE = 11, RESET_DRAW_SIZE = 10;
     private static final int SEARCH_ICON_SIZE = 10, CLEAR_ICON_SIZE = 8, ARROW_ICON_SIZE = 6;
-    private static final int ICON_TEX_SIZE = 32, ROUND_TEX_SIZE = 64, ROUND_TEX_CORNER = 24;
+    private static final int ICON_TEX_SIZE = 48, ROUND_TEX_SIZE = 128, ROUND_TEX_CORNER = 48;
     private static final int WHEEL_TEX_SIZE = 256, WHEEL_RING_TEX_SIZE = 48;
     private static final int PICKER_BAR_TEX_W = 160, PICKER_BAR_TEX_H = 24;
     private static final int THUMB_TEX_W = 32, THUMB_TEX_H = 52;
@@ -2144,14 +2144,14 @@ public class CarpetGuiScreen extends Screen {
 
     private static NativeImage buildGlassImage(int size, int cornerR, boolean border) {
         NativeImage img = new NativeImage(size, size, true);
-        double half = (size - 1.0) / 2.0, r = cornerR - 1.5, b = half - r - 1.0, aa = 1.6;
+        double half = (size - 1.0) / 2.0, r = cornerR - 2.5, b = half - r - 1.5, aa = 2.6;
         for (int y = 0; y < size; y++) {
             double ny = y / (double) (size - 1);
             int lum = border ? 255 : (int) Math.round(clamp01(0.92 - ny * 0.30 + Math.exp(-ny * 5.0) * 0.28) * 255.0);
             double rim = border ? clamp01(1.0 - ny * 0.45 + Math.exp(-ny * 7.0) * 0.15) : 1.0;
             for (int x = 0; x < size; x++) {
                 double dist = Math.hypot(Math.max(0.0, Math.abs(x - half) - b), Math.max(0.0, Math.abs(y - half) - b)) - r;
-                double cov = border ? clamp01(clamp01(0.5 - dist / aa) - clamp01(0.5 - (dist + 2.8) / aa)) * rim : clamp01(0.5 - dist / aa);
+                double cov = border ? clamp01(clamp01(0.5 - dist / aa) - clamp01(0.5 - (dist + 5.4) / aa)) * rim : clamp01(0.5 - dist / aa);
                 img.setColorArgb(x, y, ((int) Math.round(255.0 * cov) << 24) | (lum << 16) | (lum << 8) | lum);
             }
         }
@@ -2160,7 +2160,7 @@ public class CarpetGuiScreen extends Screen {
 
     private static NativeImage buildLiquidGlassImage(int size, int cornerR, boolean rimOnly) {
         NativeImage img = new NativeImage(size, size, true);
-        double half = (size - 1.0) / 2.0, r = cornerR - 1.5, b = half - r - 1.0, aa = 1.5;
+        double half = (size - 1.0) / 2.0, r = cornerR - 2.5, b = half - r - 1.5, aa = 2.8;
         for (int y = 0; y < size; y++) {
             double ny = y / (double) (size - 1);
             double topGloss = Math.exp(-Math.pow(ny / 0.24, 2.0)) * 0.34;
@@ -2174,15 +2174,15 @@ public class CarpetGuiScreen extends Screen {
                 if (outerCov <= 0.001) { img.setColorArgb(x, y, 0); continue; }
                 double innerDist = -dist;
                 if (rimOnly) {
-                    double sharpEdge = clamp01(outerCov - clamp01(0.5 - (dist + 2.0) / aa));
-                    double innerGlow = Math.exp(-Math.max(0.0, innerDist) / 5.0) * 0.34 * outerCov;
+                    double sharpEdge = clamp01(outerCov - clamp01(0.5 - (dist + 4.0) / aa));
+                    double innerGlow = Math.exp(-Math.max(0.0, innerDist) / 9.5) * 0.34 * outerCov;
                     double diagSheen = Math.exp(-Math.pow((nx - 0.28) / 0.32, 2.0)) * Math.exp(-ny * 5.0) * 0.22 * outerCov;
                     double alpha = clamp01(sharpEdge * rimVert + innerGlow * (0.55 + 0.45 * rimVert) + diagSheen);
                     img.setColorArgb(x, y, (clampByte((int) Math.round(255.0 * alpha)) << 24) | 0x00FFFFFF);
                 } else {
-                    double caustic = Math.exp(-Math.max(0.0, innerDist) / 5.5) * 0.18;
+                    double caustic = Math.exp(-Math.max(0.0, innerDist) / 11.0) * 0.18;
                     int lum = clampByte((int) Math.round(clamp01(bodyLum + caustic) * 255.0));
-                    double fillAlpha = outerCov * (0.86 + 0.14 * Math.exp(-Math.max(0.0, innerDist) / 4.2));
+                    double fillAlpha = outerCov * (0.86 + 0.14 * Math.exp(-Math.max(0.0, innerDist) / 8.0));
                     img.setColorArgb(x, y, (clampByte((int) Math.round(255.0 * fillAlpha)) << 24) | (lum << 16) | (lum << 8) | lum);
                 }
             }

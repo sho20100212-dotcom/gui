@@ -192,7 +192,7 @@ public class CarpetGuiScreen extends Screen {
     private static volatile long suppressGameMsgUntilMs = 0L;
     private static boolean chatFilterRegistered = false;
     private static final float CLOSE_DURATION_SEC = 0.58f;
-    private static final int MAX_SHARDS = 180, DISSOLVE_TILE_SIZE = 12, DISSOLVE_MAX_DIM = 960;
+    private static final int MAX_SHARDS = 180, DISSOLVE_TILE_SIZE = 16, DISSOLVE_MAX_DIM = 2560;
 
     // 固定色（詳細パネル・検索欄・星・トグル・変更済み枠線等の標準表示色）
     private static final int FIX_TXT_MAIN = 0xFFF5F8FC;
@@ -3448,7 +3448,7 @@ public class CarpetGuiScreen extends Screen {
                 }
             }
             NativeImageBackedTexture tex = new NativeImageBackedTexture(img);
-            tex.setFilter(true, false);
+            tex.setFilter(!exact, false);
             this.client.getTextureManager().registerTexture(TEX_DISSOLVE, tex);
             this.dissolveImage = img; this.dissolveTexture = tex; this.dissolveRngState = s1 ^ 0x5A5A5A5A;
             if (this.searchField != null) this.searchField.visible = false;

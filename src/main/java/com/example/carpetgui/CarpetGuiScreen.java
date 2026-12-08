@@ -105,7 +105,7 @@ public class CarpetGuiScreen extends Screen {
     private static final Identifier TEX_LIQUID_FILL = Identifier.of("carpetgui", "dynamic/liquid_glass_fill");
     private static final Identifier TEX_LIQUID_RIM = Identifier.of("carpetgui", "dynamic/liquid_glass_rim");
 
-    private static boolean uiTexturesReady = false;
+    private static boolean uiTexturesReady = false, pickerTexturesReady = false;
     private static NativeImage pickerBrightImg, pickerAlphaImg;
     private static NativeImageBackedTexture pickerBrightTex, pickerAlphaTex;
 
@@ -175,6 +175,8 @@ public class CarpetGuiScreen extends Screen {
     private static float appliedBgBlur = -1.0f;
     private static long lastBgBlurUpdateMs = 0L;
     private static String customBgSourceKey = null;
+    private static Path customBgSourcePath = null;
+    private static String customBgResourcePath = null;
     private static long customBgLastModified = -1L;
     private static final List<BgEntry> AVAILABLE_BACKGROUNDS = new ArrayList<>();
     private long lastBgPollMs = 0L;
@@ -340,7 +342,6 @@ public class CarpetGuiScreen extends Screen {
     private int alphaBarX, alphaBarY, alphaBarW, alphaBarH;
     private int copyBtnX, copyBtnY, copyBtnW, copyBtnH;
     private int pasteBtnX, pasteBtnY, pasteBtnW, pasteBtnH;
-    private int pickerResetX, pickerResetY, pickerResetW, pickerResetH;
     private int pickerResetAllX, pickerResetAllY, pickerResetAllW, pickerResetAllH;
     private int pickerCancelX, pickerCancelY, pickerCancelW, pickerCancelH;
     private int pickerDoneX, pickerDoneY, pickerDoneW, pickerDoneH;
@@ -1644,24 +1645,40 @@ public class CarpetGuiScreen extends Screen {
     private static synchronized void reloadCustomBackgroundIfNeeded() {
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc == null || mc.getTextureManager() == null) return;
+        if (customBgAvailable && customBgSourceKey != null && (selectedBgKey == null || selectedBgKey.isEmpty() || selectedBgKey.equals(customBgSourceKey))) {
+            try {
+                if (customBgSourcePath != null && Files.isRegularFile(customBgSourcePath)) {
+                    long lm = Files.getLastModifiedTime(customBgSourcePath).toMillis();
+                    if (lm == customBgLastModified) return;
+                } else if (customBgResourcePath != null) {
+                    return;
+                }
+            } catch (Throwable ignored) {}
+        }
         BgEntry entry = resolveActiveBackgroundEntry();
         if (entry == null) {
-            customBgAvailable = false; customBgSourceKey = null; customBgLastModified = -1L;
+            customBgAvailable = false; customBgSourceKey = null; customBgSourcePath = null; customBgResourcePath = null; customBgLastModified = -1L;
             return;
         }
         try {
             if (entry.file != null) {
                 long lm = Files.getLastModifiedTime(entry.file).toMillis();
                 if (customBgAvailable && entry.key.equals(customBgSourceKey) && lm == customBgLastModified) return;
-                if (registerCustomBg(mc, ImageIO.read(entry.file.toFile()), entry.key, lm)) return;
+                if (registerCustomBg(mc, ImageIO.read(entry.file.toFile()), entry.key, lm)) {
+                    customBgSourcePath = entry.file; customBgResourcePath = null;
+                    return;
+                }
             } else if (entry.resourcePath != null) {
                 if (customBgAvailable && entry.key.equals(customBgSourceKey)) return;
                 try (InputStream is = CarpetGuiScreen.class.getResourceAsStream(entry.resourcePath)) {
-                    if (is != null && registerCustomBg(mc, ImageIO.read(is), entry.key, 0L)) return;
+                    if (is != null && registerCustomBg(mc, ImageIO.read(is), entry.key, 0L)) {
+                        customBgSourcePath = null; customBgResourcePath = entry.resourcePath;
+                        return;
+                    }
                 }
             }
         } catch (Throwable ignored) {}
-        customBgAvailable = false; customBgSourceKey = null; customBgLastModified = -1L;
+        customBgAvailable = false; customBgSourceKey = null; customBgSourcePath = null; customBgResourcePath = null; customBgLastModified = -1L;
     }
 
     private static boolean registerCustomBg(MinecraftClient mc, BufferedImage src, String key, long lm) {
@@ -2049,6 +2066,13 @@ public class CarpetGuiScreen extends Screen {
         registerSmoothTex(mc, TEX_CLEAR, buildClearIconImage(ICON_TEX_SIZE));
         registerSmoothTex(mc, TEX_ARROW_DOWN, buildChevronIconImage(ICON_TEX_SIZE, false));
         registerSmoothTex(mc, TEX_ARROW_UP, buildChevronIconImage(ICON_TEX_SIZE, true));
+    }
+
+    private static void ensurePickerTextures() {
+        if (pickerTexturesReady) return;
+        pickerTexturesReady = true;
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (mc == null || mc.getTextureManager() == null) return;
         registerSmoothTex(mc, TEX_COLOR_WHEEL, buildColorWheelImage(WHEEL_TEX_SIZE));
         registerSmoothTex(mc, TEX_WHEEL_RING, buildWheelRingImage(WHEEL_RING_TEX_SIZE));
         registerSmoothTex(mc, TEX_SLIDER_THUMB, buildSliderThumbImage(THUMB_TEX_W, THUMB_TEX_H));
@@ -2712,10 +2736,8 @@ public class CarpetGuiScreen extends Screen {
             this.copyBtnX = rx; this.copyBtnY = this.alphaBarY + this.alphaBarH + 7; this.copyBtnW = cpW; this.copyBtnH = 11;
             this.pasteBtnX = rx + cpW + 4; this.pasteBtnY = this.copyBtnY; this.pasteBtnW = cpW; this.pasteBtnH = 11;
 
-            this.pickerResetW = 36; this.pickerResetH = footerH;
-            this.pickerResetX = this.modalX + 7; this.pickerResetY = footerY;
             this.pickerResetAllW = 46; this.pickerResetAllH = footerH;
-            this.pickerResetAllX = this.pickerResetX + this.pickerResetW + 4; this.pickerResetAllY = footerY;
+            this.pickerResetAllX = this.modalX + 7; this.pickerResetAllY = footerY;
 
             int actW = Math.min(46, Math.max(36, (rw - 4) / 2));
             this.pickerDoneW = actW; this.pickerDoneH = footerH;
@@ -2732,9 +2754,9 @@ public class CarpetGuiScreen extends Screen {
     }
 
     private void rebuildPickerTexturesIfDirty() {
+        ensurePickerTextures();
         if (!this.pickerTexDirty) return;
         this.pickerTexDirty = false;
-        ensureUiTextures();
         if (pickerBrightImg == null) return;
         int fullRgb = Color.HSBtoRGB(this.pickerHue, this.pickerSat, 1f) & 0x00FFFFFF;
         int curRgb = Color.HSBtoRGB(this.pickerHue, this.pickerSat, this.pickerVal) & 0x00FFFFFF;
@@ -2958,6 +2980,7 @@ public class CarpetGuiScreen extends Screen {
     }
 
     private void renderColorTabContent(DrawContext ctx, int mx, int my, float delta) {
+        ensurePickerTextures();
         drawGlassBox(ctx, this.pickerListX, this.pickerListY, this.pickerListW, this.pickerListH, 6, 0x6A131A26, 0x68DCE8F8);
         ColorSlot[] slots = ColorSlot.values();
         int itemRight = this.pickerListX + this.pickerListW - 6;
@@ -3037,7 +3060,6 @@ public class CarpetGuiScreen extends Screen {
                 copiedNow ? trUi("コピー済", "Copied") : trUi("コピー", "Copy"), copiedNow ? 0xFF6EE7A0 : 0xFFE6F0FF, mx, my);
         drawMiniModalBtn(ctx, this.pasteBtnX, this.pasteBtnY, this.pasteBtnW, this.pasteBtnH, trUi("貼付", "Paste"), 0xFF9FD0FF, mx, my);
 
-        drawModalBtn(ctx, this.pickerResetX, this.pickerResetY, this.pickerResetW, this.pickerResetH, trUi("戻す", "Reset"), 0xFFD4DEE9, mx, my, false);
         drawModalBtn(ctx, this.pickerResetAllX, this.pickerResetAllY, this.pickerResetAllW, this.pickerResetAllH, trUi("全初期化", "Reset All"), 0xFFFFC8A2, mx, my, false);
         drawModalBtn(ctx, this.pickerCancelX, this.pickerCancelY, this.pickerCancelW, this.pickerCancelH, trUi("キャンセル", "Cancel"), 0xFFF5F8FC, mx, my, false);
         drawModalBtn(ctx, this.pickerDoneX, this.pickerDoneY, this.pickerDoneW, this.pickerDoneH, trUi("完了", "Done"), 0xFFFFFFFF, mx, my, true);
@@ -3210,9 +3232,6 @@ public class CarpetGuiScreen extends Screen {
         }
         if (isInside(mx, my, this.pickerDoneX, this.pickerDoneY, this.pickerDoneW, this.pickerDoneH)) {
             playSfx(UiSfx.BACK); closeSettingsModal(true); return true;
-        }
-        if (isInside(mx, my, this.pickerResetX, this.pickerResetY, this.pickerResetW, this.pickerResetH)) {
-            applyArgbToActiveSlot(this.activeColorSlot.defaultColor); playSfx(UiSfx.BACK); return true;
         }
         if (isInside(mx, my, this.pickerResetAllX, this.pickerResetAllY, this.pickerResetAllW, this.pickerResetAllH)) {
             for (ColorSlot s : ColorSlot.values()) THEME_COLORS.put(s, s.defaultColor);
@@ -3676,14 +3695,7 @@ public class CarpetGuiScreen extends Screen {
         this.sliderX = this.rightPanelX; this.sliderWidth = this.rightPanelWidth; this.sliderY = this.editFieldY - 11;
         updateFilteredRules();
 
-        StringBuilder warm = new StringBuilder(
-                "すべて変更済みプリセット永続的一時キャンセル変更を保存選択肢デフォルトオンオフ適用件空背景写真ワールド設定カラー言語サウンド明るさ不透明度完了戻す全初期化使用中の色コピー済貼付選択フォルダを開く閉じるありません内蔵音量音程長さガラスソフトメカニカルレトロカスタムJPEN"
-                        + "AllModifiedPresetsPermanentTempCancelSaveOptionsDefaultOnOffAppliedEmptyBackgroundPhotoWorldSettingsColorLangSoundBrightnessOpacityDoneResetAllUsedColorsCopiedPasteSelectOpenFolderCloseNoimagesBuilt-inLanguageSFXVolPitchLengthGlassSoftClickRetroCustomJPEN");
-        for (ColorSlot s : ColorSlot.values()) warm.append(s.jaLabel).append(s.enLabel);
-        for (SettingsTab st : SettingsTab.values()) warm.append(st.jaLabel).append(st.enLabel);
-        for (SoundPreset sp : SoundPreset.values()) warm.append(sp.jaLabel).append(sp.enLabel);
-        warm.append("ぼかし暗幕の濃さ背景明るさBlurTintBright");
-        SmoothFont.ensureChars(warm.toString(), false);
+        SmoothFont.ensureChars("すべて変更済みプリセット永続的一時キャンセル変更を保存背景写真ワールド設定", false);
         SmoothFont.uploadAllDirty();
     }
 
@@ -3712,7 +3724,10 @@ public class CarpetGuiScreen extends Screen {
         }
     }
 
+    private static List<SettingsManager> cachedCrystalManagers = null;
+
     private List<SettingsManager> findCrystalSettingsManagers() {
+        if (cachedCrystalManagers != null) return cachedCrystalManagers;
         List<SettingsManager> found = new ArrayList<>();
         Set<String> classes = new LinkedHashSet<>();
         try {
@@ -3756,7 +3771,8 @@ public class CarpetGuiScreen extends Screen {
                     }
             } catch (Throwable ignored) {}
         }
-        return found;
+        cachedCrystalManagers = Collections.unmodifiableList(found);
+        return cachedCrystalManagers;
     }
 
     private String classifyByCategoryOrName(CarpetRule<?> rule, boolean fromCca) {

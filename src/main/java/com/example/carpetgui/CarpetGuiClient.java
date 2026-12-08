@@ -13,7 +13,7 @@ public class CarpetGuiClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         CarpetGuiConfig.load();
-
+CarpetGuiScreen.prewarmAsync();
         openGuiKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.carpetgui.open",
                 InputUtil.Type.KEYSYM,

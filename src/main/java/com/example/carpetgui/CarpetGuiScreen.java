@@ -405,6 +405,9 @@ public class CarpetGuiScreen extends Screen {
     private boolean playerModalOpen = false, draggingPlayerModal = false, playerHistoryOpen = false;
     private int playerHistBtnX, playerHistBtnY, playerHistBtnW, playerHistBtnH;
     private int playerHistListX, playerHistListY, playerHistListW, playerHistListH, playerHistScroll = 0;
+    private final Set<String> selectedHistoryBots = new LinkedHashSet<>();
+    private int playerHistSelAllX, playerHistSelAllY, playerHistSelAllW, playerHistSelAllH;
+    private int playerHistPosX, playerHistPosW, playerHistSpawnX, playerHistSpawnW;
     private int playerModalX, playerModalY, playerModalW, playerModalH, playerModalOffX = 0, playerModalOffY = 0;
     private int playerCloseX, playerCloseY, playerCloseSz;
     private int playerInputX, playerInputY, playerInputW, playerInputH;
@@ -2691,6 +2694,20 @@ public class CarpetGuiScreen extends Screen {
         this.playerExecH = 15;
         this.playerExecX = this.playerModalX + this.playerModalW - 9 - this.playerExecW;
         this.playerExecY = this.playerModalY + this.playerModalH - this.playerExecH - 6;
+
+        this.playerHistSelAllW = 44;
+        this.playerHistSelAllH = 12;
+        this.playerHistSelAllX = this.playerCloseX - 6 - this.playerHistSelAllW;
+        this.playerHistSelAllY = this.playerModalY + 4;
+
+        int backW = 42;
+        this.playerExecX = this.playerModalX + this.playerModalW - 9 - this.playerExecW;
+        int histBackX = this.playerModalX + this.playerModalW - 9 - backW;
+        int remW = histBackX - lx - 6;
+        this.playerHistPosX = lx;
+        this.playerHistPosW = Math.max(66, (int) (remW * 0.56));
+        this.playerHistSpawnX = this.playerHistPosX + this.playerHistPosW + 3;
+        this.playerHistSpawnW = Math.max(48, histBackX - 3 - this.playerHistSpawnX);
     }
 
     private void recordBotHistory(String name) {
@@ -2754,6 +2771,7 @@ public class CarpetGuiScreen extends Screen {
         this.playerModalOpen = true;
         this.playerHistoryOpen = false;
         this.playerHistScroll = 0;
+        this.selectedHistoryBots.retainAll(RECENT_BOT_NAMES);
         this.draggingPlayerModal = this.draggingPlayerTick = false;
         if (this.searchField != null) this.searchField.setFocused(false);
         if (this.valueEditField != null) this.valueEditField.setFocused(false);
@@ -2812,23 +2830,27 @@ public class CarpetGuiScreen extends Screen {
         }
     }
 
-    private void spawnPlayerFromHistory(String name) {
-        if (name == null || name.isEmpty()) return;
-        lastBotName = name;
-        if (this.playerNameField != null) this.playerNameField.setText(name);
-        recordBotHistory(name);
-        saveSettingsToDisk();
-        String action = "spawn";
-        if (playerSpawnAtLastPos) {
-            BotPos bp = BOT_LAST_POS.get(name);
-            if (bp != null) {
-                action = String.format(Locale.ROOT, "spawn at %.2f %.2f %.2f facing %.1f %.1f in %s",
-                        bp.x, bp.y, bp.z, bp.yaw, bp.pitch, bp.dim);
+    private void spawnSelectedHistoryBots() {
+        if (this.selectedHistoryBots.isEmpty()) return;
+        List<String> targets = new ArrayList<>(this.selectedHistoryBots);
+        for (String name : targets) {
+            if (name == null || name.isEmpty()) continue;
+            lastBotName = name;
+            recordBotHistory(name);
+            String action = "spawn";
+            if (playerSpawnAtLastPos) {
+                BotPos bp = BOT_LAST_POS.get(name);
+                if (bp != null) {
+                    action = String.format(Locale.ROOT, "spawn at %.2f %.2f %.2f facing %.1f %.1f in %s",
+                            bp.x, bp.y, bp.z, bp.yaw, bp.pitch, bp.dim);
+                }
+            }
+            if (this.client != null && this.client.player != null && this.client.player.networkHandler != null) {
+                this.client.player.networkHandler.sendChatCommand("player " + name + " " + action);
             }
         }
-        if (this.client != null && this.client.player != null && this.client.player.networkHandler != null) {
-            this.client.player.networkHandler.sendChatCommand("player " + name + " " + action);
-        }
+        if (this.playerNameField != null) this.playerNameField.setText(lastBotName);
+        saveSettingsToDisk();
         playSfx(UiSfx.TOGGLE);
         if (playerAfterExecMode == 0) {
             closePlayerModal();
@@ -2892,6 +2914,10 @@ public class CarpetGuiScreen extends Screen {
 
         if (this.playerHistoryOpen) {
             if (this.playerNameField != null) this.playerNameField.visible = false;
+            boolean allSel = !RECENT_BOT_NAMES.isEmpty() && this.selectedHistoryBots.containsAll(RECENT_BOT_NAMES);
+            drawModalBtn(ctx, this.playerHistSelAllX, this.playerHistSelAllY, this.playerHistSelAllW, this.playerHistSelAllH,
+                    allSel ? trUi("全解除", "Clear") : trUi("全選択", "All"), 0xFF9FD0FF, mx, my, false);
+
             drawGlassBox(ctx, this.playerHistListX, this.playerHistListY, this.playerHistListW, this.playerHistListH, 6, 0x48141A24, 0x6ADCE8F8);
             if (RECENT_BOT_NAMES.isEmpty()) {
                 drawSmoothCenteredText(ctx, trUi("履歴はありません", "No history yet"),
@@ -2905,29 +2931,30 @@ public class CarpetGuiScreen extends Screen {
                     String rn = RECENT_BOT_NAMES.get(i);
                     if (ry + 14 >= this.playerHistListY && ry <= this.playerHistListY + this.playerHistListH) {
                         int rowX = this.playerHistListX + 3;
-                        int spBtnW = 36, spBtnX = rowX + rw - 15 - spBtnW;
                         boolean rHov = isInside(mx, my, rowX, ry, rw, 14);
-                        boolean spHov = isInside(mx, my, spBtnX, ry + 1, spBtnW, 12);
                         boolean delHov = isInside(mx, my, rowX + rw - 13, ry, 13, 14);
-                        boolean sel = rn.equals(resolveBotNameInput());
+                        boolean sel = this.selectedHistoryBots.contains(rn);
                         drawGlassBox(ctx, rowX, ry, rw, 14, 4,
                                 sel ? uiCol(ColorSlot.TAB_ACTIVE_BG) : (rHov ? 0x7A253042 : 0x381C2432),
                                 sel ? uiCol(ColorSlot.TAB_ACTIVE_BORDER) : (rHov ? 0x90DCE8F8 : 0x38DCE8F8));
-                        drawSmoothText(ctx, trimSmoothText(rn, rw - 58, true), rowX + 6, ry + 3f, rHov || sel ? 0xFFFFFFFF : 0xFFDCE6F4);
-                        drawGlassBox(ctx, spBtnX, ry + 1, spBtnW, 12, 4,
-                                spHov ? 0xA02B5A42 : 0x601C3A2C, spHov ? 0xFF6EE7A0 : 0x906EE7A0);
-                        drawSmoothCenteredText(ctx, "Spawn", spBtnX + spBtnW * 0.5f, ry + 3f, spHov ? 0xFFFFFFFF : 0xFF6EE7A0);
+                        drawGlassBox(ctx, rowX + 5, ry + 3, 8, 8, 2,
+                                sel ? 0xFF6EE7A0 : 0x40141A24, sel ? 0xFFFFFFFF : 0x80DCE8F8);
+                        drawSmoothText(ctx, trimSmoothText(rn, rw - 32, true), rowX + 17, ry + 3f, rHov || sel ? 0xFFFFFFFF : 0xFFDCE6F4);
                         drawClearIcon(ctx, rowX + rw - 11, ry + 3, 8, delHov ? 0xFFFF8888 : 0xFF8896AA);
                     }
                     ry += 16;
                 }
                 ctx.disableScissor();
             }
-            int posBtnW = Math.max(60, this.playerExecX - this.playerInputX - 6);
-            String posBtnLbl = trUi("Spawn位置: ", "Pos: ") + (playerSpawnAtLastPos ? trUi("最後の位置", "Last Pos") : trUi("自分のもと", "At Me"));
-            drawModalBtn(ctx, this.playerInputX, this.playerExecY, posBtnW, this.playerExecH, posBtnLbl,
+            String posBtnLbl = trUi("位置: ", "Pos: ") + (playerSpawnAtLastPos ? trUi("最後の位置", "Last Pos") : trUi("自分のもと", "At Me"));
+            drawModalBtn(ctx, this.playerHistPosX, this.playerExecY, this.playerHistPosW, this.playerExecH, posBtnLbl,
                     playerSpawnAtLastPos ? 0xFF6EE7A0 : 0xFFDCE6F4, mx, my, false);
-            drawModalBtn(ctx, this.playerExecX, this.playerExecY, this.playerExecW, this.playerExecH, trUi("戻る", "Back"), 0xFFDCE6F4, mx, my, false);
+            int selCount = this.selectedHistoryBots.size();
+            String spLbl = selCount > 0 ? String.format(Locale.ROOT, "Spawn(%d)", selCount) : "Spawn";
+            drawModalBtn(ctx, this.playerHistSpawnX, this.playerExecY, this.playerHistSpawnW, this.playerExecH, spLbl,
+                    selCount > 0 ? 0xFF6EE7A0 : 0xFF7A8698, mx, my, selCount > 0);
+            int backW = 42, histBackX = this.playerModalX + this.playerModalW - 9 - backW;
+            drawModalBtn(ctx, histBackX, this.playerExecY, backW, this.playerExecH, trUi("戻る", "Back"), 0xFFDCE6F4, mx, my, false);
             return;
         }
 
@@ -3046,14 +3073,27 @@ public class CarpetGuiScreen extends Screen {
             return true;
         }
         if (this.playerHistoryOpen) {
-            int posBtnW = Math.max(60, this.playerExecX - this.playerInputX - 6);
-            if (isInside(mx, my, this.playerInputX, this.playerExecY, posBtnW, this.playerExecH)) {
+            if (isInside(mx, my, this.playerHistSelAllX, this.playerHistSelAllY, this.playerHistSelAllW, this.playerHistSelAllH)) {
+                if (!RECENT_BOT_NAMES.isEmpty() && this.selectedHistoryBots.containsAll(RECENT_BOT_NAMES)) {
+                    this.selectedHistoryBots.clear();
+                } else {
+                    this.selectedHistoryBots.addAll(RECENT_BOT_NAMES);
+                }
+                playSfx(UiSfx.TAP);
+                return true;
+            }
+            if (isInside(mx, my, this.playerHistPosX, this.playerExecY, this.playerHistPosW, this.playerExecH)) {
                 playerSpawnAtLastPos = !playerSpawnAtLastPos;
                 saveSettingsToDisk();
                 playSfx(UiSfx.TOGGLE);
                 return true;
             }
-            if (isInside(mx, my, this.playerExecX, this.playerExecY, this.playerExecW, this.playerExecH)) {
+            if (isInside(mx, my, this.playerHistSpawnX, this.playerExecY, this.playerHistSpawnW, this.playerExecH)) {
+                spawnSelectedHistoryBots();
+                return true;
+            }
+            int backW = 42, histBackX = this.playerModalX + this.playerModalW - 9 - backW;
+            if (isInside(mx, my, histBackX, this.playerExecY, backW, this.playerExecH)) {
                 this.playerHistoryOpen = false;
                 playSfx(UiSfx.BACK);
                 return true;
@@ -3063,23 +3103,19 @@ public class CarpetGuiScreen extends Screen {
                 int rw = this.playerHistListW - 10;
                 for (int i = 0; i < RECENT_BOT_NAMES.size(); i++) {
                     int rowX = this.playerHistListX + 3;
-                    int spBtnW = 36, spBtnX = rowX + rw - 15 - spBtnW;
                     if (isInside(mx, my, rowX, ry, rw, 14)) {
+                        String rn = RECENT_BOT_NAMES.get(i);
                         if (isInside(mx, my, rowX + rw - 13, ry, 13, 14)) {
                             RECENT_BOT_NAMES.remove(i);
+                            this.selectedHistoryBots.remove(rn);
                             this.playerHistScroll = Math.max(0, Math.min(getPlayerHistMaxScroll(), this.playerHistScroll));
                             saveSettingsToDisk();
                             playSfx(UiSfx.BACK);
                             return true;
                         }
-                        String rn = RECENT_BOT_NAMES.get(i);
-                        if (isInside(mx, my, spBtnX, ry + 1, spBtnW, 12)) {
-                            spawnPlayerFromHistory(rn);
-                            return true;
-                        }
-                        if (this.playerNameField != null) this.playerNameField.setText(rn);
+                        if (!this.selectedHistoryBots.remove(rn)) this.selectedHistoryBots.add(rn);
                         lastBotName = rn;
-                        this.playerHistoryOpen = false;
+                        if (this.playerNameField != null) this.playerNameField.setText(rn);
                         playSfx(UiSfx.TAP);
                         return true;
                     }

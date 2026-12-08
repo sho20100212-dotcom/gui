@@ -279,7 +279,7 @@ public class CarpetGuiScreen extends Screen {
     private float dt = 0.016f;
 
     private int scrollOffset = 0, detailScrollOffset = 0, detailMaxScroll = 0;
-    private boolean draggingScrollbar = false, draggingTabs = false;
+    private boolean draggingScrollbar = false, draggingTabs = false, canDragIntoTabs = false;
     private double scrollbarDragOffsetY = 0.0;
 
     private TextFieldWidget searchField, valueEditField, colorHexField;
@@ -3121,6 +3121,7 @@ public class CarpetGuiScreen extends Screen {
     }
 
     private boolean handleSettingsModalClick(double mx, double my, int btn) {
+        if (btn == 0) this.canDragIntoTabs = false;
         if (btn == 1) {
             if (this.activeSettingsTab == SettingsTab.COLOR && this.colorHexField != null
                     && isInside(mx, my, this.hexBoxX, this.hexBoxY, this.hexBoxW, this.hexBoxH)) {
@@ -3345,7 +3346,7 @@ public class CarpetGuiScreen extends Screen {
         if (this.closing || this.client == null || this.width <= 0 || this.height <= 0) { super.close(); return; }
         playSfx(UiSfx.CLOSE);
         clearTextFieldFocus();
-        this.draggingScrollbar = this.draggingSlider = this.draggingTabs = this.settingsModalOpen = this.bgPickerOpen = this.draggingModal = this.draggingBgModal = false;
+        this.draggingScrollbar = this.draggingSlider = this.draggingTabs = this.canDragIntoTabs = this.settingsModalOpen = this.bgPickerOpen = this.draggingModal = this.draggingBgModal = false;
         this.closing = this.capturePending = true;
         this.closeProgress = 0f;
         this.dissolveShards.clear();
@@ -4645,6 +4646,9 @@ public class CarpetGuiScreen extends Screen {
                 return true;
             }
         }
+        if (btn == 0 && !inSearch && !inVal) {
+            this.canDragIntoTabs = true;
+        }
         return super.mouseClicked(mx, my, btn);
     }
 
@@ -4693,10 +4697,10 @@ public class CarpetGuiScreen extends Screen {
             }
             return true;
         }
-        if (this.draggingTabs && btn == 0) { selectTabAtX(mx, true); return true; }
+        if (this.draggingTabs && btn == 0) { if (my >= 0 && my <= TOP_BAR_HEIGHT) selectTabAtX(mx, true); return true; }
         if (this.draggingScrollbar && btn == 0) { updateScrollFromMouseY(my); return true; }
         if (this.draggingSlider && btn == 0) { updateValueFromMouseSlider(mx); return true; }
-        if (btn == 0 && my >= 0 && my <= TOP_BAR_HEIGHT
+        if (this.canDragIntoTabs && btn == 0 && my >= 0 && my <= TOP_BAR_HEIGHT
                 && (this.searchField == null || !this.searchField.isFocused())
                 && (this.valueEditField == null || !this.valueEditField.isFocused())
                 && selectTabAtX(mx, false)) {
@@ -4727,6 +4731,7 @@ public class CarpetGuiScreen extends Screen {
             this.draggingWheel = this.draggingBright = this.draggingAlpha = this.draggingPickerListBar = this.draggingModal = false;
             return true;
         }
+        this.canDragIntoTabs = false;
         if (this.draggingTabs) { this.draggingTabs = false; return true; }
         if (this.draggingScrollbar) { this.draggingScrollbar = false; return true; }
         if (this.draggingSlider) { this.draggingSlider = false; return true; }

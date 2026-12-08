@@ -2787,6 +2787,16 @@ public class CarpetGuiScreen extends Screen {
                 trUi("完了", "Done"), 0xFFFFFFFF, mx, my, true);
     }
 
+    private void drawModalSlider(DrawContext ctx, int x, int y, int w, int h, float ratio, int fillCol, int mx, int my) {
+        boolean hov = !this.draggingModal && isInside(mx, my, x - 2, y - 3, w + 4, h + 6);
+        ctx.fill(x, y, x + w, y + h, 0x7818202C);
+        ctx.drawBorder(x, y, w, h, hov ? 0xDDFFFFFF : 0x88DCE8F8);
+        int fw = Math.round((float) clamp01(ratio) * w);
+        if (fw > 0) ctx.fill(x + 1, y + 1, x + Math.min(w - 1, fw), y + h - 1, fillCol);
+        int mk = x + Math.round((float) clamp01(ratio) * Math.max(0, w - 3));
+        ctx.fill(mk, y - 2, mk + 3, y + h + 2, 0xFFF5F8FC);
+    }
+
     private void renderColorTabContent(DrawContext ctx, int mx, int my, float delta) {
         ensurePickerTextures();
         drawGlassBox(ctx, this.pickerListX, this.pickerListY, this.pickerListW, this.pickerListH, 6, 0x6A131A26, 0x68DCE8F8);

@@ -3041,14 +3041,29 @@ public class CarpetGuiScreen extends Screen {
                 trUi("完了", "Done"), 0xFFFFFFFF, mx, my, true);
     }
 
+    private void drawSleekTrackAndKnob(DrawContext ctx, int x, int y, int w, int h, float ratio, int trackBg, int activeCol, int borderCol, boolean hov) {
+        ensureUiTextures();
+        int th = 4, ty = y + (h - th) / 2;
+        float r = (float) clamp01(ratio);
+        drawNineSlice(ctx, TEX_GLASS_FILL, x, ty, w, th, 2, trackBg);
+        int fw = Math.round(r * w);
+        if (fw >= 3) {
+            drawNineSlice(ctx, TEX_GLASS_FILL, x, ty, Math.min(w, fw), th, 2, activeCol);
+        }
+        drawNineSlice(ctx, TEX_GLASS_BORDER, x, ty, w, th, 2, borderCol);
+
+        int knobSz = hov ? 11 : 10;
+        int cx = x + 3 + Math.round(r * Math.max(0, w - 6));
+        int kx = cx - knobSz / 2;
+        int ky = y + h / 2 - knobSz / 2;
+        ctx.drawTexture(RenderLayer::getGuiTextured, TEX_KNOB, kx, ky, 0f, 0f,
+                knobSz, knobSz, KNOB_TEX_SIZE, KNOB_TEX_SIZE, KNOB_TEX_SIZE, KNOB_TEX_SIZE,
+                hov ? 0xFFFFFFFF : 0xFFF4F8FF);
+    }
+
     private void drawModalSlider(DrawContext ctx, int x, int y, int w, int h, float ratio, int fillCol, int mx, int my) {
         boolean hov = !this.draggingModal && isInside(mx, my, x - 2, y - 3, w + 4, h + 6);
-        ctx.fill(x, y, x + w, y + h, 0x7818202C);
-        ctx.drawBorder(x, y, w, h, hov ? 0xDDFFFFFF : 0x88DCE8F8);
-        int fw = Math.round((float) clamp01(ratio) * w);
-        if (fw > 0) ctx.fill(x + 1, y + 1, x + Math.min(w - 1, fw), y + h - 1, fillCol);
-        int mk = x + Math.round((float) clamp01(ratio) * Math.max(0, w - 3));
-        ctx.fill(mk, y - 2, mk + 3, y + h + 2, 0xFFF5F8FC);
+        drawSleekTrackAndKnob(ctx, x, y, w, h, ratio, 0x80151C26, fillCol, hov ? 0xCCF4F9FF : 0x58DCE8F8, hov);
     }
 
     private void renderColorTabContent(DrawContext ctx, int mx, int my, float delta) {
@@ -3162,9 +3177,11 @@ public class CarpetGuiScreen extends Screen {
     }
 
     private void drawPickerThumb(DrawContext ctx, int bx, int by, int bw, int bh, float ratio) {
-        int tw = 7, th = 11, tx = bx + Math.round(Math.max(0, bw - tw) * (float) clamp01(ratio));
-        ctx.drawTexture(RenderLayer::getGuiTextured, TEX_SLIDER_THUMB, tx, by + (bh - th) / 2, 0f, 0f,
-                tw, th, THUMB_TEX_W, THUMB_TEX_H, THUMB_TEX_W, THUMB_TEX_H, 0xFFFFFFFF);
+        ensureUiTextures();
+        int sz = 11;
+        int cx = bx + 4 + Math.round(Math.max(0, bw - 8) * (float) clamp01(ratio));
+        ctx.drawTexture(RenderLayer::getGuiTextured, TEX_KNOB, cx - sz / 2, by + bh / 2 - sz / 2, 0f, 0f,
+                sz, sz, KNOB_TEX_SIZE, KNOB_TEX_SIZE, KNOB_TEX_SIZE, KNOB_TEX_SIZE, 0xFFFFFFFF);
     }
 
     private boolean handleSettingsModalClick(double mx, double my, int btn) {
@@ -4442,14 +4459,10 @@ public class CarpetGuiScreen extends Screen {
         double val = sliderMin;
         try { val = Double.parseDouble(pendingChanges.getOrDefault(selectedRule.name(), RuleHelper.toRuleString(selectedRule.value())).trim()); } catch (NumberFormatException ignored) {}
         double ratio = sliderMax > sliderMin ? clamp01((val - sliderMin) / (sliderMax - sliderMin)) : 0.0;
-        boolean hov = mx >= sliderX && mx <= sliderX + sliderWidth && my >= sliderY - 4 && my <= sliderY + SLIDER_HEIGHT + 4;
-        ctx.fill(sliderX, sliderY, sliderX + sliderWidth, sliderY + SLIDER_HEIGHT, 0x78242933);
-        ctx.drawBorder(sliderX, sliderY, sliderWidth, SLIDER_HEIGHT, hov ? uiBorderHover() : uiCol(ColorSlot.BORDER));
-        int fw = (int) Math.round(ratio * sliderWidth);
-        if (fw > 0) ctx.fill(sliderX + 1, sliderY + 1, sliderX + Math.min(sliderWidth - 1, fw), sliderY + SLIDER_HEIGHT - 1, FIX_SLIDER_FILL);
-        int mk = sliderX + (int) Math.round(ratio * Math.max(0, sliderWidth - 3));
-        ctx.fill(mk, sliderY - 2, mk + 3, sliderY + SLIDER_HEIGHT + 2, FIX_TXT_MAIN);
-        recordMaskRect(sliderX - 1, sliderY - 2, sliderWidth + 2, SLIDER_HEIGHT + 4, 2);
+        boolean hov = this.draggingSlider || (mx >= sliderX && mx <= sliderX + sliderWidth && my >= sliderY - 4 && my <= sliderY + SLIDER_HEIGHT + 4);
+        drawSleekTrackAndKnob(ctx, sliderX, sliderY, sliderWidth, SLIDER_HEIGHT, (float) ratio,
+                0x781A202A, 0xE05E9EFF, hov ? uiBorderHover() : scaleAlpha(uiCol(ColorSlot.BORDER), 0.70f), hov);
+        recordMaskRect(sliderX - 2, sliderY - 3, sliderWidth + 4, SLIDER_HEIGHT + 6, 3);
     }
 
     private void updateValueFromMouseSlider(double mx) {

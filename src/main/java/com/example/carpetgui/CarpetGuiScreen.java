@@ -171,7 +171,13 @@ public class CarpetGuiScreen extends Screen {
     private static String selectedBgKey = "";
     private static float bgBlur = 0.0f, bgDim = 1.0f, bgBrightness = 1.0f;
     private static boolean bgRandom = false;
-    private static volatile boolean pickRandomBgOnNextLoad = false;
+    private static volatile boolean prefetchingAsync = false;
+    private static volatile int[] prefetchedBgPixels = null;
+    private static volatile int prefetchedBgW = 0, prefetchedBgH = 0;
+    private static volatile String prefetchedBgKey = null;
+    private static volatile Path prefetchedBgPath = null;
+    private static volatile String prefetchedBgRes = null;
+    private static volatile long prefetchedBgLastMod = -1L;
     private static int customBgW = 0, customBgH = 0, customBgRawW = 0, customBgRawH = 0;
     private static int[] customBgRawPixels = null;
     private static NativeImage customBgImg = null;
@@ -1682,6 +1688,75 @@ public class CarpetGuiScreen extends Screen {
         return first;
     }
 
+    private static synchronized boolean applyPrefetchedRandomBgIfReady() {
+        int[] raw = prefetchedBgPixels;
+        if (raw == null) return false;
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (mc == null || mc.getTextureManager() == null) return false;
+        selectedBgKey = prefetchedBgKey;
+        customBgRawPixels = raw;
+        customBgRawW = prefetchedBgW;
+        customBgRawH = prefetchedBgH;
+        customBgSourceKey = prefetchedBgKey;
+        customBgSourcePath = prefetchedBgPath;
+        customBgResourcePath = prefetchedBgRes;
+        customBgLastModified = prefetchedBgLastMod;
+        customBgAvailable = true;
+        appliedBgBlur = -1.0f;
+        prefetchedBgPixels = null;
+        rebuildCustomBgTextureIfNeeded(true);
+        return true;
+    }
+
+    private static void prefetchNextRandomBgAsync() {
+        if (!bgRandom || !usePhotoBackground || prefetchingAsync || prefetchedBgPixels != null) return;
+        prefetchingAsync = true;
+        Thread t = new Thread(() -> {
+            try {
+                refreshBackgroundEntries();
+                if (AVAILABLE_BACKGROUNDS.size() <= 1) return;
+                List<BgEntry> pool = new ArrayList<>();
+                for (BgEntry e : AVAILABLE_BACKGROUNDS) {
+                    if (!e.key.equals(selectedBgKey)) pool.add(e);
+                }
+                if (pool.isEmpty()) return;
+                BgEntry entry = pool.get(new Random().nextInt(pool.size()));
+                BufferedImage src = null;
+                long lm = 0L;
+                if (entry.file != null) {
+                    lm = Files.getLastModifiedTime(entry.file).toMillis();
+                    src = ImageIO.read(entry.file.toFile());
+                } else if (entry.resourcePath != null) {
+                    try (InputStream is = CarpetGuiScreen.class.getResourceAsStream(entry.resourcePath)) {
+                        if (is != null) src = ImageIO.read(is);
+                    }
+                }
+                if (src != null && src.getWidth() > 0 && src.getHeight() > 0) {
+                    int sw = src.getWidth(), sh = src.getHeight(), dw = sw, dh = sh;
+                    if (sw > CUSTOM_BG_MAX_DIM || sh > CUSTOM_BG_MAX_DIM) {
+                        double sc = Math.min((double) CUSTOM_BG_MAX_DIM / sw, (double) CUSTOM_BG_MAX_DIM / sh);
+                        dw = Math.max(1, (int) Math.round(sw * sc)); dh = Math.max(1, (int) Math.round(sh * sc));
+                    }
+                    BufferedImage argb = new BufferedImage(dw, dh, BufferedImage.TYPE_INT_ARGB);
+                    Graphics2D g = argb.createGraphics();
+                    g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                    g.drawImage(src, 0, 0, dw, dh, null); g.dispose();
+                    int[] raw = new int[dw * dh];
+                    argb.getRGB(0, 0, dw, dh, raw, 0, dw);
+                    prefetchedBgW = dw; prefetchedBgH = dh;
+                    prefetchedBgKey = entry.key; prefetchedBgPath = entry.file;
+                    prefetchedBgRes = entry.resourcePath; prefetchedBgLastMod = lm;
+                    prefetchedBgPixels = raw;
+                }
+            } catch (Throwable ignored) {
+            } finally {
+                prefetchingAsync = false;
+            }
+        }, "CarpetGui-BgPrefetch");
+        t.setDaemon(true);
+        t.start();
+    }
+
     private static synchronized void applyPendingBgIfReady() {
         int[] raw = pendingBgPixels;
         if (raw == null) return;
@@ -1704,7 +1779,7 @@ public class CarpetGuiScreen extends Screen {
         applyPendingBgIfReady();
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc == null || mc.getTextureManager() == null) return;
-        if (!pickRandomBgOnNextLoad && customBgAvailable && customBgSourceKey != null && (selectedBgKey == null || selectedBgKey.isEmpty() || selectedBgKey.equals(customBgSourceKey))) {
+        if (customBgAvailable && customBgSourceKey != null && (selectedBgKey == null || selectedBgKey.isEmpty() || selectedBgKey.equals(customBgSourceKey))) {
             try {
                 if (customBgSourcePath != null && Files.isRegularFile(customBgSourcePath)) {
                     long lm = Files.getLastModifiedTime(customBgSourcePath).toMillis();
@@ -1714,25 +1789,11 @@ public class CarpetGuiScreen extends Screen {
                 }
             } catch (Throwable ignored) {}
         }
-        boolean doRandom = pickRandomBgOnNextLoad;
-        if (!doRandom && bgLoadingAsync && (selectedBgKey == null || selectedBgKey.equals(bgLoadingKey))) return;
-        pickRandomBgOnNextLoad = false;
+        if (bgLoadingAsync && (selectedBgKey == null || selectedBgKey.equals(bgLoadingKey))) return;
         bgLoadingAsync = true;
         bgLoadingKey = selectedBgKey;
         Thread t = new Thread(() -> {
             try {
-                if (doRandom) {
-                    refreshBackgroundEntries();
-                    if (AVAILABLE_BACKGROUNDS.size() > 1) {
-                        List<BgEntry> pool = new ArrayList<>();
-                        for (BgEntry e : AVAILABLE_BACKGROUNDS) {
-                            if (!e.key.equals(selectedBgKey)) pool.add(e);
-                        }
-                        if (!pool.isEmpty()) {
-                            selectedBgKey = pool.get(new Random().nextInt(pool.size())).key;
-                        }
-                    }
-                }
                 BgEntry entry = resolveActiveBackgroundEntry();
                 if (entry == null) {
                     customBgAvailable = false; customBgSourceKey = null; customBgSourcePath = null; customBgResourcePath = null; customBgLastModified = -1L;
@@ -1992,7 +2053,10 @@ public class CarpetGuiScreen extends Screen {
         if (prewarmStarted) return;
         prewarmStarted = true;
         ensureSettingsLoaded(); ensureFavoritesLoaded(); ensurePresetsLoaded(); ensureModLangsLoaded();
-        if (usePhotoBackground) reloadCustomBackgroundIfNeeded();
+        if (usePhotoBackground) {
+            if (bgRandom) prefetchNextRandomBgAsync();
+            else reloadCustomBackgroundIfNeeded();
+        }
         Thread t = new Thread(() -> {
             try {
                 CarpetGuiTranslations.getRuleName("");
@@ -2537,6 +2601,7 @@ public class CarpetGuiScreen extends Screen {
             int idx = (int) ((my - (this.bgListY + 2) + this.bgListScroll) / BG_ITEM_H);
             if (idx >= 0 && idx < AVAILABLE_BACKGROUNDS.size()) {
                 BgEntry chosen = AVAILABLE_BACKGROUNDS.get(idx);
+                prefetchedBgPixels = null;
                 selectedBgKey = chosen.key;
                 usePhotoBackground = true;
                 saveSettingsToDisk();
@@ -3347,6 +3412,8 @@ public class CarpetGuiScreen extends Screen {
             if (isInside(mx, my, this.bgTabRandBtnX, this.bgTabRandBtnY, this.bgTabRandBtnW, this.bgTabRandBtnH)) {
                 bgRandom = !bgRandom;
                 saveSettingsToDisk();
+                if (bgRandom && usePhotoBackground) prefetchNextRandomBgAsync();
+                else prefetchedBgPixels = null;
                 playSfx(UiSfx.TOGGLE);
                 return true;
             }
@@ -3459,6 +3526,7 @@ public class CarpetGuiScreen extends Screen {
         this.dissolveImage = null; this.dissolveTexture = null;
         this.capturedRgb = null; this.dissolveMask = null; this.dissolveField = null;
         this.tileMinField = null; this.tileMaxField = null; this.dissolveShards.clear();
+        if (bgRandom && usePhotoBackground) prefetchNextRandomBgAsync();
         super.removed();
     }
 
@@ -3774,8 +3842,9 @@ public class CarpetGuiScreen extends Screen {
     protected void init() {
         super.init();
         ensureChatFilterRegistered(); ensureSettingsLoaded(); ensureUiTextures();
-        if (bgRandom && usePhotoBackground) pickRandomBgOnNextLoad = true;
-        reloadCustomBackgroundIfNeeded();
+        if (!(bgRandom && usePhotoBackground && applyPrefetchedRandomBgIfReady())) {
+            reloadCustomBackgroundIfNeeded();
+        }
         lastBgPollMs = System.currentTimeMillis(); SmoothFont.ensureReady();
         Thread sfxWarm = new Thread(() -> GlassSoundEngine.rebuildBankIfNeeded(false), "CarpetGui-SfxWarm");
         sfxWarm.setDaemon(true); sfxWarm.start();

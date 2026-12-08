@@ -3066,6 +3066,15 @@ public class CarpetGuiScreen extends Screen {
         if (isInside(mx, my, this.playerCloseX - 2, this.playerCloseY - 2, this.playerCloseSz + 4, this.playerCloseSz + 4)) {
             playSfx(UiSfx.BACK); closePlayerModal(); return true;
         }
+        if (this.playerHistoryOpen && isInside(mx, my, this.playerHistSelAllX, this.playerHistSelAllY, this.playerHistSelAllW, this.playerHistSelAllH)) {
+            if (!RECENT_BOT_NAMES.isEmpty() && this.selectedHistoryBots.containsAll(RECENT_BOT_NAMES)) {
+                this.selectedHistoryBots.clear();
+            } else {
+                this.selectedHistoryBots.addAll(RECENT_BOT_NAMES);
+            }
+            playSfx(UiSfx.TAP);
+            return true;
+        }
         if (isInside(mx, my, this.playerModalX, this.playerModalY, this.playerModalW - 16, 16)) {
             this.draggingPlayerModal = true;
             this.playerDragGrabX = mx - this.playerModalX;
@@ -3073,15 +3082,6 @@ public class CarpetGuiScreen extends Screen {
             return true;
         }
         if (this.playerHistoryOpen) {
-            if (isInside(mx, my, this.playerHistSelAllX, this.playerHistSelAllY, this.playerHistSelAllW, this.playerHistSelAllH)) {
-                if (!RECENT_BOT_NAMES.isEmpty() && this.selectedHistoryBots.containsAll(RECENT_BOT_NAMES)) {
-                    this.selectedHistoryBots.clear();
-                } else {
-                    this.selectedHistoryBots.addAll(RECENT_BOT_NAMES);
-                }
-                playSfx(UiSfx.TAP);
-                return true;
-            }
             if (isInside(mx, my, this.playerHistPosX, this.playerExecY, this.playerHistPosW, this.playerExecH)) {
                 playerSpawnAtLastPos = !playerSpawnAtLastPos;
                 saveSettingsToDisk();

@@ -54,7 +54,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
-import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.*;
 import java.util.jar.JarEntry;
 import java.util.jar.JarInputStream;
 import java.util.regex.Matcher;
@@ -77,7 +77,7 @@ public class CarpetGuiScreen extends Screen {
     private static final int KNOB_TEX_SIZE = TOGGLE_DRAW_H * TEX_SCALE;
     private static final int STAR_LIST_SIZE = 10, STAR_TAB_SIZE = 11, RESET_DRAW_SIZE = 10;
     private static final int SEARCH_ICON_SIZE = 10, CLEAR_ICON_SIZE = 8, ARROW_ICON_SIZE = 6;
-    private static final int ICON_TEX_SIZE = 64, ROUND_TEX_SIZE = 128, ROUND_TEX_CORNER = 48;
+    private static final int ICON_TEX_SIZE = 32, ROUND_TEX_SIZE = 64, ROUND_TEX_CORNER = 24;
     private static final int WHEEL_TEX_SIZE = 256, WHEEL_RING_TEX_SIZE = 48;
     private static final int PICKER_BAR_TEX_W = 160, PICKER_BAR_TEX_H = 24;
     private static final int THUMB_TEX_W = 32, THUMB_TEX_H = 52;
@@ -174,6 +174,14 @@ public class CarpetGuiScreen extends Screen {
     private static int[] customBgRawPixels = null;
     private static float appliedBgBlur = -1.0f;
     private static long lastBgBlurUpdateMs = 0L;
+    private static volatile boolean bgLoadingAsync = false;
+    private static volatile String bgLoadingKey = null;
+    private static volatile int[] pendingBgPixels = null;
+    private static volatile int pendingBgW = 0, pendingBgH = 0;
+    private static volatile String pendingBgKey = null;
+    private static volatile Path pendingBgPath = null;
+    private static volatile String pendingBgRes = null;
+    private static volatile long pendingBgLastMod = -1L;
     private static String customBgSourceKey = null;
     private static Path customBgSourcePath = null;
     private static String customBgResourcePath = null;
@@ -242,9 +250,9 @@ public class CarpetGuiScreen extends Screen {
     private static final Map<Integer, Map<String, String>> GLOBAL_PRESETS = new LinkedHashMap<>();
     private static boolean presetsLoaded = false;
 
-    private static final Map<String, String> MOD_DESC_JA = new HashMap<>(), MOD_DESC_EN = new HashMap<>(), MOD_DESC_ZH = new HashMap<>();
-    private static final Map<String, List<String>> MOD_EXTRA_JA = new HashMap<>(), MOD_EXTRA_EN = new HashMap<>(), MOD_EXTRA_ZH = new HashMap<>();
-    private static boolean modLangsLoaded = false;
+    private static final Map<String, String> MOD_DESC_JA = new ConcurrentHashMap<>(), MOD_DESC_EN = new ConcurrentHashMap<>(), MOD_DESC_ZH = new ConcurrentHashMap<>();
+    private static final Map<String, List<String>> MOD_EXTRA_JA = new ConcurrentHashMap<>(), MOD_EXTRA_EN = new ConcurrentHashMap<>(), MOD_EXTRA_ZH = new ConcurrentHashMap<>();
+    private static volatile boolean modLangsStarted = false;
 
     private final List<String> tabs = new ArrayList<>();
     private final List<TabRect> tabRects = new ArrayList<>();
@@ -545,16 +553,16 @@ public class CarpetGuiScreen extends Screen {
                 Font f = customFontBase.deriveFont(Font.PLAIN, bakePx);
                 LATIN_CHAIN.add(f); CJK_CHAIN.add(f);
             }
-            Set<String> installed = new HashSet<>();
-            try { installed.addAll(Arrays.asList(GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames())); } catch (Throwable ignored) {}
             for (String n : new String[]{"Inter", "MiSans", "HarmonyOS Sans", "SF Pro Text", "SF Pro Display",
                     "Noto Sans", "Roboto", "Aptos", "BIZ UDPGothic", "Yu Gothic UI Semilight", "Yu Gothic",
                     "Hiragino Sans", "Yu Gothic UI", "Segoe UI Semilight", "Segoe UI", "Arial"}) {
-                if (installed.contains(n)) LATIN_CHAIN.add(new Font(n, Font.PLAIN, 1).deriveFont(Font.PLAIN, bakePx));
+                Font f = new Font(n, Font.PLAIN, 1);
+                if (f.getFamily().equalsIgnoreCase(n)) LATIN_CHAIN.add(f.deriveFont(Font.PLAIN, bakePx));
             }
             for (String n : new String[]{"BIZ UDPGothic", "Noto Sans JP", "Noto Sans CJK JP", "Hiragino Sans",
                     "Yu Gothic UI Semilight", "Yu Gothic", "Yu Gothic UI", "Meiryo UI", "Meiryo", "MS UI Gothic"}) {
-                if (installed.contains(n)) CJK_CHAIN.add(new Font(n, Font.PLAIN, 1).deriveFont(Font.PLAIN, bakePx));
+                Font f = new Font(n, Font.PLAIN, 1);
+                if (f.getFamily().equalsIgnoreCase(n)) CJK_CHAIN.add(f.deriveFont(Font.PLAIN, bakePx));
             }
             Font d1 = new Font(Font.SANS_SERIF, Font.PLAIN, 1).deriveFont(Font.PLAIN, bakePx);
             Font d2 = new Font(Font.DIALOG, Font.PLAIN, 1).deriveFont(Font.PLAIN, bakePx);
@@ -1642,7 +1650,26 @@ public class CarpetGuiScreen extends Screen {
         return first;
     }
 
+    private static synchronized void applyPendingBgIfReady() {
+        int[] raw = pendingBgPixels;
+        if (raw == null) return;
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (mc == null || mc.getTextureManager() == null) return;
+        customBgRawPixels = raw;
+        customBgRawW = pendingBgW;
+        customBgRawH = pendingBgH;
+        customBgSourceKey = pendingBgKey;
+        customBgSourcePath = pendingBgPath;
+        customBgResourcePath = pendingBgRes;
+        customBgLastModified = pendingBgLastMod;
+        customBgAvailable = true;
+        appliedBgBlur = -1.0f;
+        pendingBgPixels = null;
+        rebuildCustomBgTextureIfNeeded(true);
+    }
+
     private static synchronized void reloadCustomBackgroundIfNeeded() {
+        applyPendingBgIfReady();
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc == null || mc.getTextureManager() == null) return;
         if (customBgAvailable && customBgSourceKey != null && (selectedBgKey == null || selectedBgKey.isEmpty() || selectedBgKey.equals(customBgSourceKey))) {
@@ -1655,30 +1682,51 @@ public class CarpetGuiScreen extends Screen {
                 }
             } catch (Throwable ignored) {}
         }
-        BgEntry entry = resolveActiveBackgroundEntry();
-        if (entry == null) {
-            customBgAvailable = false; customBgSourceKey = null; customBgSourcePath = null; customBgResourcePath = null; customBgLastModified = -1L;
-            return;
-        }
-        try {
-            if (entry.file != null) {
-                long lm = Files.getLastModifiedTime(entry.file).toMillis();
-                if (customBgAvailable && entry.key.equals(customBgSourceKey) && lm == customBgLastModified) return;
-                if (registerCustomBg(mc, ImageIO.read(entry.file.toFile()), entry.key, lm)) {
-                    customBgSourcePath = entry.file; customBgResourcePath = null;
+        if (bgLoadingAsync && (selectedBgKey == null || selectedBgKey.equals(bgLoadingKey))) return;
+        bgLoadingAsync = true;
+        bgLoadingKey = selectedBgKey;
+        Thread t = new Thread(() -> {
+            try {
+                BgEntry entry = resolveActiveBackgroundEntry();
+                if (entry == null) {
+                    customBgAvailable = false; customBgSourceKey = null; customBgSourcePath = null; customBgResourcePath = null; customBgLastModified = -1L;
                     return;
                 }
-            } else if (entry.resourcePath != null) {
-                if (customBgAvailable && entry.key.equals(customBgSourceKey)) return;
-                try (InputStream is = CarpetGuiScreen.class.getResourceAsStream(entry.resourcePath)) {
-                    if (is != null && registerCustomBg(mc, ImageIO.read(is), entry.key, 0L)) {
-                        customBgSourcePath = null; customBgResourcePath = entry.resourcePath;
-                        return;
+                BufferedImage src = null;
+                long lm = 0L;
+                if (entry.file != null) {
+                    lm = Files.getLastModifiedTime(entry.file).toMillis();
+                    if (customBgAvailable && entry.key.equals(customBgSourceKey) && lm == customBgLastModified) return;
+                    src = ImageIO.read(entry.file.toFile());
+                } else if (entry.resourcePath != null) {
+                    if (customBgAvailable && entry.key.equals(customBgSourceKey)) return;
+                    try (InputStream is = CarpetGuiScreen.class.getResourceAsStream(entry.resourcePath)) {
+                        if (is != null) src = ImageIO.read(is);
                     }
                 }
+                if (src != null && src.getWidth() > 0 && src.getHeight() > 0) {
+                    int sw = src.getWidth(), sh = src.getHeight(), dw = sw, dh = sh;
+                    if (sw > CUSTOM_BG_MAX_DIM || sh > CUSTOM_BG_MAX_DIM) {
+                        double sc = Math.min((double) CUSTOM_BG_MAX_DIM / sw, (double) CUSTOM_BG_MAX_DIM / sh);
+                        dw = Math.max(1, (int) Math.round(sw * sc)); dh = Math.max(1, (int) Math.round(sh * sc));
+                    }
+                    BufferedImage argb = new BufferedImage(dw, dh, BufferedImage.TYPE_INT_ARGB);
+                    Graphics2D g = argb.createGraphics();
+                    g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                    g.drawImage(src, 0, 0, dw, dh, null); g.dispose();
+                    int[] raw = new int[dw * dh];
+                    argb.getRGB(0, 0, dw, dh, raw, 0, dw);
+                    pendingBgW = dw; pendingBgH = dh;
+                    pendingBgKey = entry.key; pendingBgPath = entry.file; pendingBgRes = entry.resourcePath; pendingBgLastMod = lm;
+                    pendingBgPixels = raw;
+                }
+            } catch (Throwable ignored) {
+            } finally {
+                bgLoadingAsync = false;
             }
-        } catch (Throwable ignored) {}
-        customBgAvailable = false; customBgSourceKey = null; customBgSourcePath = null; customBgResourcePath = null; customBgLastModified = -1L;
+        }, "CarpetGui-BgLoader");
+        t.setDaemon(true);
+        t.start();
     }
 
     private static boolean registerCustomBg(MinecraftClient mc, BufferedImage src, String key, long lm) {
@@ -1929,9 +1977,10 @@ public class CarpetGuiScreen extends Screen {
     }
 
     private static synchronized void ensureModLangsLoaded() {
-        if (modLangsLoaded) return;
-        modLangsLoaded = true;
-        try {
+        if (modLangsStarted) return;
+        modLangsStarted = true;
+        Thread t = new Thread(() -> {
+            try {
             for (ModContainer mod : FabricLoader.getInstance().getAllMods()) {
                 String id = mod.getMetadata().getId().toLowerCase(Locale.ROOT);
                 if (id.equals("minecraft") || id.equals("java") || id.equals("fabricloader")
@@ -1960,7 +2009,10 @@ public class CarpetGuiScreen extends Screen {
                     } catch (Throwable ignored) {}
                 }
             }
-        } catch (Throwable ignored) {}
+            } catch (Throwable ignored) {}
+        }, "CarpetGui-LangLoader");
+        t.setDaemon(true);
+        t.start();
     }
 
     private static void collectJsonStrings(String pfx, JsonElement el, Map<String, String> out) {
@@ -2010,7 +2062,7 @@ public class CarpetGuiScreen extends Screen {
             String rn = rest.substring(0, dot).toLowerCase(Locale.ROOT), fl = rest.substring(dot + 1).toLowerCase(Locale.ROOT);
             if (fl.equals("desc") || fl.equals("description")) desc.putIfAbsent(rn, v.trim());
             else if (fl.equals("extra") || fl.startsWith("extra.")) {
-                List<String> l = ex.computeIfAbsent(rn, k -> new ArrayList<>());
+                List<String> l = ex.computeIfAbsent(rn, k -> new CopyOnWriteArrayList<>());
                 String cl = v.trim(); if (!l.contains(cl)) l.add(cl);
             }
         }
@@ -2092,14 +2144,14 @@ public class CarpetGuiScreen extends Screen {
 
     private static NativeImage buildGlassImage(int size, int cornerR, boolean border) {
         NativeImage img = new NativeImage(size, size, true);
-        double half = (size - 1.0) / 2.0, r = cornerR - 2.5, b = half - r - 1.5, aa = 2.4;
+        double half = (size - 1.0) / 2.0, r = cornerR - 1.5, b = half - r - 1.0, aa = 1.6;
         for (int y = 0; y < size; y++) {
             double ny = y / (double) (size - 1);
             int lum = border ? 255 : (int) Math.round(clamp01(0.92 - ny * 0.30 + Math.exp(-ny * 5.0) * 0.28) * 255.0);
             double rim = border ? clamp01(1.0 - ny * 0.45 + Math.exp(-ny * 7.0) * 0.15) : 1.0;
             for (int x = 0; x < size; x++) {
                 double dist = Math.hypot(Math.max(0.0, Math.abs(x - half) - b), Math.max(0.0, Math.abs(y - half) - b)) - r;
-                double cov = border ? clamp01(clamp01(0.5 - dist / aa) - clamp01(0.5 - (dist + 5.4) / aa)) * rim : clamp01(0.5 - dist / aa);
+                double cov = border ? clamp01(clamp01(0.5 - dist / aa) - clamp01(0.5 - (dist + 2.8) / aa)) * rim : clamp01(0.5 - dist / aa);
                 img.setColorArgb(x, y, ((int) Math.round(255.0 * cov) << 24) | (lum << 16) | (lum << 8) | lum);
             }
         }
@@ -2108,10 +2160,9 @@ public class CarpetGuiScreen extends Screen {
 
     private static NativeImage buildLiquidGlassImage(int size, int cornerR, boolean rimOnly) {
         NativeImage img = new NativeImage(size, size, true);
-        double half = (size - 1.0) / 2.0, r = cornerR - 2.5, b = half - r - 1.5, aa = 2.2;
+        double half = (size - 1.0) / 2.0, r = cornerR - 1.5, b = half - r - 1.0, aa = 1.5;
         for (int y = 0; y < size; y++) {
             double ny = y / (double) (size - 1);
-            // 上部の艶やかなスペキュラと下部の柔らかな環境反射
             double topGloss = Math.exp(-Math.pow(ny / 0.24, 2.0)) * 0.34;
             double bottomBounce = Math.exp(-Math.pow((1.0 - ny) / 0.18, 2.0)) * 0.14;
             double bodyLum = clamp01(0.76 - ny * 0.18 + topGloss + bottomBounce);
@@ -2123,17 +2174,15 @@ public class CarpetGuiScreen extends Screen {
                 if (outerCov <= 0.001) { img.setColorArgb(x, y, 0); continue; }
                 double innerDist = -dist;
                 if (rimOnly) {
-                    // フレネル反射風のシャープな外縁＋内側の柔らかな光の滲み
-                    double sharpEdge = clamp01(outerCov - clamp01(0.5 - (dist + 3.6) / aa));
-                    double innerGlow = Math.exp(-Math.max(0.0, innerDist) / 9.5) * 0.34 * outerCov;
+                    double sharpEdge = clamp01(outerCov - clamp01(0.5 - (dist + 2.0) / aa));
+                    double innerGlow = Math.exp(-Math.max(0.0, innerDist) / 5.0) * 0.34 * outerCov;
                     double diagSheen = Math.exp(-Math.pow((nx - 0.28) / 0.32, 2.0)) * Math.exp(-ny * 5.0) * 0.22 * outerCov;
                     double alpha = clamp01(sharpEdge * rimVert + innerGlow * (0.55 + 0.45 * rimVert) + diagSheen);
                     img.setColorArgb(x, y, (clampByte((int) Math.round(255.0 * alpha)) << 24) | 0x00FFFFFF);
                 } else {
-                    // ガラス本体の透明感と屈折による縁の明るい集光
-                    double caustic = Math.exp(-Math.max(0.0, innerDist) / 11.0) * 0.18;
+                    double caustic = Math.exp(-Math.max(0.0, innerDist) / 5.5) * 0.18;
                     int lum = clampByte((int) Math.round(clamp01(bodyLum + caustic) * 255.0));
-                    double fillAlpha = outerCov * (0.86 + 0.14 * Math.exp(-Math.max(0.0, innerDist) / 8.0));
+                    double fillAlpha = outerCov * (0.86 + 0.14 * Math.exp(-Math.max(0.0, innerDist) / 4.2));
                     img.setColorArgb(x, y, (clampByte((int) Math.round(255.0 * fillAlpha)) << 24) | (lum << 16) | (lum << 8) | lum);
                 }
             }
@@ -3642,7 +3691,9 @@ public class CarpetGuiScreen extends Screen {
     protected void init() {
         super.init();
         ensureChatFilterRegistered(); ensureSettingsLoaded(); ensureUiTextures(); reloadCustomBackgroundIfNeeded();
-        lastBgPollMs = System.currentTimeMillis(); SmoothFont.ensureReady(); GlassSoundEngine.rebuildBankIfNeeded(false);
+        lastBgPollMs = System.currentTimeMillis(); SmoothFont.ensureReady();
+        Thread sfxWarm = new Thread(() -> GlassSoundEngine.rebuildBankIfNeeded(false), "CarpetGui-SfxWarm");
+        sfxWarm.setDaemon(true); sfxWarm.start();
         lastTimeNs = System.nanoTime(); ensureFavoritesLoaded(); ensurePresetsLoaded(); ensureModLangsLoaded();
         loadRulesFromCarpet();
 
@@ -3923,6 +3974,7 @@ public class CarpetGuiScreen extends Screen {
         if (this.closing && !this.capturePending) { renderClosingDissolve(context); return; }
 
         if ((usePhotoBackground || this.bgPickerOpen) && !this.closing) {
+            applyPendingBgIfReady();
             long nowMs = System.currentTimeMillis();
             if (nowMs - lastBgPollMs >= 600L) { lastBgPollMs = nowMs; reloadCustomBackgroundIfNeeded(); }
         }

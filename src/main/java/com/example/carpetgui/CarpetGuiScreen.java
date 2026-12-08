@@ -170,6 +170,8 @@ public class CarpetGuiScreen extends Screen {
     private static boolean usePhotoBackground = true, settingsLoaded = false, customBgAvailable = false;
     private static String selectedBgKey = "";
     private static float bgBlur = 0.0f, bgDim = 1.0f, bgBrightness = 1.0f;
+    private static boolean bgRandom = false;
+    private static volatile boolean pickRandomBgOnNextLoad = false;
     private static int customBgW = 0, customBgH = 0, customBgRawW = 0, customBgRawH = 0;
     private static int[] customBgRawPixels = null;
     private static NativeImage customBgImg = null;
@@ -226,6 +228,8 @@ public class CarpetGuiScreen extends Screen {
         BORDER("通常枠線", "Border", "colBorder", null, 0x9AE8EFF8),
         BOTTOM_BTN_TEXT("右下ボタン (文字)", "Bottom Btn Text", "colBottomBtnText", "colBtnText", 0xFFF5F8FC),
         BOTTOM_BTN_BG("右下ボタン (背景)", "Bottom Btn BG", "colBottomBtnBg", "colBtnBg", 0x84262E3C),
+        SEARCH_TEXT("検索文字", "Search Text", "colSearchText", null, 0xFFF5F8FC),
+        EMPTY_TEXT("該当なし文字", "Empty Msg Text", "colEmptyText", null, 0xFFFFFFFF),
         BG_OVERLAY("背景暗幕", "Backdrop Tint", "colBgOverlay", null, 0x6A060A10);
 
         final String jaLabel, enLabel, jsonKey, legacyKey;
@@ -348,6 +352,7 @@ public class CarpetGuiScreen extends Screen {
     private int bgDimBarX, bgDimBarY, bgDimBarW, bgDimBarH, bgDimRstX, bgDimRstY;
     private int bgBrightBarX, bgBrightBarY, bgBrightBarW, bgBrightBarH, bgBrightRstX, bgBrightRstY;
     private static final int BG_RST_BTN_SIZE = 11;
+    private int bgTabRandBtnX, bgTabRandBtnY, bgTabRandBtnW, bgTabRandBtnH;
     private int bgTabDoneBtnX, bgTabDoneBtnY, bgTabDoneBtnW, bgTabDoneBtnH;
     private boolean draggingBgBlur = false, draggingBgDim = false, draggingBgBright = false;
 
@@ -1561,6 +1566,7 @@ public class CarpetGuiScreen extends Screen {
                 if (obj.has("bgBlur")) bgBlur = (float) clamp01(obj.get("bgBlur").getAsDouble());
                 if (obj.has("bgDim")) bgDim = Math.max(0.0f, Math.min(1.5f, obj.get("bgDim").getAsFloat()));
                 if (obj.has("bgBrightness")) bgBrightness = Math.max(0.4f, Math.min(1.4f, obj.get("bgBrightness").getAsFloat()));
+                if (obj.has("bgRandom")) bgRandom = obj.get("bgRandom").getAsBoolean();
                 for (ColorSlot s : ColorSlot.values()) {
                     Integer v = parseHexColor(obj, s.jsonKey);
                     if (v == null) v = parseHexColor(obj, s.legacyKey);
@@ -1585,6 +1591,7 @@ public class CarpetGuiScreen extends Screen {
             sb.append(",\n  \"bgBlur\": ").append(String.format(Locale.ROOT, "%.3f", bgBlur));
             sb.append(",\n  \"bgDim\": ").append(String.format(Locale.ROOT, "%.3f", bgDim));
             sb.append(",\n  \"bgBrightness\": ").append(String.format(Locale.ROOT, "%.3f", bgBrightness));
+            sb.append(",\n  \"bgRandom\": ").append(bgRandom);
             for (ColorSlot s : ColorSlot.values()) {
                 sb.append(",\n  \"").append(s.jsonKey).append("\": \"").append(String.format(Locale.ROOT, "%08X", rawCol(s))).append("\"");
             }
@@ -1697,7 +1704,7 @@ public class CarpetGuiScreen extends Screen {
         applyPendingBgIfReady();
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc == null || mc.getTextureManager() == null) return;
-        if (customBgAvailable && customBgSourceKey != null && (selectedBgKey == null || selectedBgKey.isEmpty() || selectedBgKey.equals(customBgSourceKey))) {
+        if (!pickRandomBgOnNextLoad && customBgAvailable && customBgSourceKey != null && (selectedBgKey == null || selectedBgKey.isEmpty() || selectedBgKey.equals(customBgSourceKey))) {
             try {
                 if (customBgSourcePath != null && Files.isRegularFile(customBgSourcePath)) {
                     long lm = Files.getLastModifiedTime(customBgSourcePath).toMillis();
@@ -1707,11 +1714,25 @@ public class CarpetGuiScreen extends Screen {
                 }
             } catch (Throwable ignored) {}
         }
-        if (bgLoadingAsync && (selectedBgKey == null || selectedBgKey.equals(bgLoadingKey))) return;
+        boolean doRandom = pickRandomBgOnNextLoad;
+        if (!doRandom && bgLoadingAsync && (selectedBgKey == null || selectedBgKey.equals(bgLoadingKey))) return;
+        pickRandomBgOnNextLoad = false;
         bgLoadingAsync = true;
         bgLoadingKey = selectedBgKey;
         Thread t = new Thread(() -> {
             try {
+                if (doRandom) {
+                    refreshBackgroundEntries();
+                    if (AVAILABLE_BACKGROUNDS.size() > 1) {
+                        List<BgEntry> pool = new ArrayList<>();
+                        for (BgEntry e : AVAILABLE_BACKGROUNDS) {
+                            if (!e.key.equals(selectedBgKey)) pool.add(e);
+                        }
+                        if (!pool.isEmpty()) {
+                            selectedBgKey = pool.get(new Random().nextInt(pool.size())).key;
+                        }
+                    }
+                }
                 BgEntry entry = resolveActiveBackgroundEntry();
                 if (entry == null) {
                     customBgAvailable = false; customBgSourceKey = null; customBgSourcePath = null; customBgResourcePath = null; customBgLastModified = -1L;
@@ -1941,7 +1962,8 @@ public class CarpetGuiScreen extends Screen {
                 int cur = Math.max(0, Math.min(txt.length(), this.getCursor()));
                 float curX = SmoothFont.getWidth(txt.substring(0, cur), false), scrollX = Math.max(0f, curX - (fw - 4));
                 ctx.enableScissor(fx - 1, fy - 2, fx + fw + 1, fy + fh + 2);
-                if (!txt.isEmpty()) SmoothFont.draw(ctx, txt, fx - scrollX, fy + Math.max(0f, (fh - 8f) * 0.5f), FIX_TXT_MAIN, false, true);
+                int txtCol = (this == CarpetGuiScreen.this.searchField) ? uiCol(ColorSlot.SEARCH_TEXT) : FIX_TXT_MAIN;
+                if (!txt.isEmpty()) SmoothFont.draw(ctx, txt, fx - scrollX, fy + Math.max(0f, (fh - 8f) * 0.5f), txtCol, false, true);
                 if (this.isFocused() && ((System.currentTimeMillis() / 500L) % 2L == 0L)) {
                     int cx = Math.round(fx + curX - scrollX);
                     ctx.fill(cx, fy + 1, cx + 1, fy + Math.min(fh, 8), FIX_SKY);
@@ -2771,6 +2793,9 @@ public class CarpetGuiScreen extends Screen {
             this.bgBrightBarX = barX; this.bgBrightBarY = this.bgDimBarY + 22; this.bgBrightBarW = barW; this.bgBrightBarH = 6;
             this.bgBrightRstX = rstX; this.bgBrightRstY = this.bgBrightBarY - 3;
 
+            this.bgTabRandBtnX = lx; this.bgTabRandBtnY = footerY;
+            this.bgTabRandBtnW = 72; this.bgTabRandBtnH = footerH;
+
             this.bgTabDoneBtnW = 42; this.bgTabDoneBtnH = footerH;
             this.bgTabDoneBtnX = rx - this.bgTabDoneBtnW; this.bgTabDoneBtnY = footerY;
         } else {
@@ -3037,6 +3062,9 @@ public class CarpetGuiScreen extends Screen {
                 (float) clamp01((bgBrightness - 0.4f) / 1.0f), usePhotoBackground ? 0xCC529BFF : 0x666C7A8E, mx, my);
         drawMiniResetBtn(ctx, this.bgBrightRstX, this.bgBrightRstY, Math.abs(bgBrightness - 1.0f) < 0.01f, mx, my);
 
+        drawModalBtn(ctx, this.bgTabRandBtnX, this.bgTabRandBtnY, this.bgTabRandBtnW, this.bgTabRandBtnH,
+                bgRandom ? trUi("ランダム: ON", "Random: ON") : trUi("ランダム: OFF", "Random: OFF"),
+                bgRandom ? 0xFF6EE7A0 : 0xFFD4DEE9, mx, my, false);
         drawModalBtn(ctx, this.bgTabDoneBtnX, this.bgTabDoneBtnY, this.bgTabDoneBtnW, this.bgTabDoneBtnH,
                 trUi("完了", "Done"), 0xFFFFFFFF, mx, my, true);
     }
@@ -3314,6 +3342,12 @@ public class CarpetGuiScreen extends Screen {
                 bgBrightness = 1.0f;
                 saveSettingsToDisk();
                 playSfx(UiSfx.BACK);
+                return true;
+            }
+            if (isInside(mx, my, this.bgTabRandBtnX, this.bgTabRandBtnY, this.bgTabRandBtnW, this.bgTabRandBtnH)) {
+                bgRandom = !bgRandom;
+                saveSettingsToDisk();
+                playSfx(UiSfx.TOGGLE);
                 return true;
             }
             if (isInside(mx, my, this.bgTabDoneBtnX, this.bgTabDoneBtnY, this.bgTabDoneBtnW, this.bgTabDoneBtnH)) {
@@ -3739,7 +3773,9 @@ public class CarpetGuiScreen extends Screen {
     @Override
     protected void init() {
         super.init();
-        ensureChatFilterRegistered(); ensureSettingsLoaded(); ensureUiTextures(); reloadCustomBackgroundIfNeeded();
+        ensureChatFilterRegistered(); ensureSettingsLoaded(); ensureUiTextures();
+        if (bgRandom && usePhotoBackground) pickRandomBgOnNextLoad = true;
+        reloadCustomBackgroundIfNeeded();
         lastBgPollMs = System.currentTimeMillis(); SmoothFont.ensureReady();
         Thread sfxWarm = new Thread(() -> GlassSoundEngine.rebuildBankIfNeeded(false), "CarpetGui-SfxWarm");
         sfxWarm.setDaemon(true); sfxWarm.start();
@@ -4237,7 +4273,7 @@ public class CarpetGuiScreen extends Screen {
                     : (TAB_MODIFIED_ID.equals(selectedTab)
                             ? trUi("変更されたルールはありません", "No modified rules")
                             : trUi("該当するルールが見つかりません", "No matching rules found"));
-            drawSmoothCenteredText(ctx, msg, cardR * 0.5f, CONTENT_TOP + 30, 0xFFFFFFFF);
+            drawSmoothCenteredText(ctx, msg, cardR * 0.5f, CONTENT_TOP + 30, uiCol(ColorSlot.EMPTY_TEXT));
             int mw = textWidth(msg) + 8;
             recordMaskRect(cardR / 2 - mw / 2, CONTENT_TOP + 28, mw, 14, 4);
         }

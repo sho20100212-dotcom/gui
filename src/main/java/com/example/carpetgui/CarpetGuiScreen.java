@@ -160,7 +160,8 @@ public class CarpetGuiScreen extends Screen {
         COLOR("カラー", "Color"),
         LANG("言語", "Lang"),
         SOUND("サウンド", "Sound"),
-        BG("背景", "BG");
+        BG("背景", "BG"),
+        OTHER("その他", "Other");
 
         final String jaLabel, enLabel;
         SettingsTab(String jaLabel, String enLabel) {
@@ -311,7 +312,7 @@ public class CarpetGuiScreen extends Screen {
     private boolean draggingScrollbar = false, draggingTabs = false;
     private double scrollbarDragOffsetY = 0.0;
 
-    private TextFieldWidget searchField, valueEditField, colorHexField, bgSlideField, playerNameField, playerIntField;
+    private TextFieldWidget searchField, valueEditField, colorHexField, bgSlideField, playerNameField;
     private boolean updatingValueField = false, updatingHexField = false;
 
     private boolean currentRuleIsBoolean = false;
@@ -358,7 +359,7 @@ public class CarpetGuiScreen extends Screen {
     // 言語タブ用ボタン矩形
     private int langRowX, langRowY, langRowW, langRowH, langPrevX, langNextX, langArrowY, langArrowSz, langValCenterX;
     private int langDetailRowY, langDetailArrowY, langDetailPrevX, langDetailNextX, langDetailValCenterX;
-    private int langPlayerRowY, langPlayerArrowY, langPlayerPrevX, langPlayerNextX, langPlayerValCenterX;
+    private int otherPlayerRowY, otherPlayerArrowY, otherPlayerPrevX, otherPlayerNextX, otherPlayerValCenterX, otherDoneBtnX, otherDoneBtnY, otherDoneBtnW, otherDoneBtnH;
     private int langCloseBtnX, langCloseBtnY, langCloseBtnW, langCloseBtnH;
 
     // サウンドタブ用矩形＆ドラッグ状態
@@ -402,14 +403,16 @@ public class CarpetGuiScreen extends Screen {
     private int playerInputX, playerInputY, playerInputW, playerInputH;
     private int playerSpawnX, playerSpawnY, playerSpawnW, playerSpawnH;
     private int playerKillX, playerKillY, playerKillW, playerKillH;
-    private int playerAtkX, playerAtkY, playerAtkW, playerAtkH;
-    private int playerAtkIntX, playerAtkIntY, playerAtkIntW, playerAtkIntH;
-    private int playerIntBoxX, playerIntBoxY, playerIntBoxW, playerIntBoxH;
-    private int playerUseX, playerUseY, playerUseW, playerUseH;
-    private int playerUseTickX, playerUseTickY, playerUseTickW, playerUseTickH;
     private int playerStopX, playerStopY, playerStopW, playerStopH;
+    private int playerAtkRowY, playerAtkPrevX, playerAtkNextX, playerAtkArrowY, playerAtkValCenterX;
+    private int playerTickBarX, playerTickBarY, playerTickBarW, playerTickBarH, playerTickRstX, playerTickRstY;
+    private int playerUseRowY, playerUsePrevX, playerUseNextX, playerUseArrowY, playerUseValCenterX;
+    private int playerRowX, playerRowW, playerRowH, playerArrowSz;
     private int playerChipY, playerChipH;
     private int playerExecX, playerExecY, playerExecW, playerExecH;
+    private boolean draggingPlayerTick = false;
+    private String playerAttackMode = "continuous";
+    private String playerUseMode = "continuous";
     private String selectedPlayerAction = "spawn";
     private double playerDragGrabX, playerDragGrabY;
 
@@ -2552,9 +2555,12 @@ public class CarpetGuiScreen extends Screen {
 
     // --- 背景写真選択モーダル ---
 
+    private static final String[] PLAYER_ATTACK_MODES = {"continuous", "once", "interval"};
+    private static final String[] PLAYER_USE_MODES = {"continuous", "once", "perTick"};
+
     private void layoutPlayerModal() {
-        this.playerModalW = Math.min(234, Math.max(206, this.width - 20));
-        this.playerModalH = Math.min(162, Math.max(150, this.height - 18));
+        this.playerModalW = Math.min(238, Math.max(212, this.width - 20));
+        this.playerModalH = Math.min(182, Math.max(170, this.height - 16));
         int baseX = (this.width - this.playerModalW) / 2;
         int baseY = (this.height - this.playerModalH) / 2;
         int maxX = Math.max(4, this.width - this.playerModalW - 4);
@@ -2569,39 +2575,43 @@ public class CarpetGuiScreen extends Screen {
         this.playerCloseY = this.playerModalY + 4;
 
         int lx = this.playerModalX + 9, inW = this.playerModalW - 18;
-        this.playerInputX = lx; this.playerInputY = this.playerModalY + 23;
-        this.playerInputW = inW; this.playerInputH = 16;
+        this.playerInputX = lx; this.playerInputY = this.playerModalY + 22;
+        this.playerInputW = inW; this.playerInputH = 15;
         if (this.playerNameField != null) {
             this.playerNameField.setX(this.playerInputX + 5);
-            this.playerNameField.setY(this.playerInputY + 4);
+            this.playerNameField.setY(this.playerInputY + 3);
             this.playerNameField.setWidth(Math.max(40, this.playerInputW - 10));
         }
 
-        int halfW = (inW - 4) / 2;
-        this.playerSpawnX = lx; this.playerSpawnY = this.playerInputY + 20; this.playerSpawnW = halfW; this.playerSpawnH = 15;
-        this.playerKillX = lx + halfW + 4; this.playerKillY = this.playerSpawnY; this.playerKillW = inW - halfW - 4; this.playerKillH = 15;
+        int triW = (inW - 8) / 3;
+        this.playerSpawnX = lx; this.playerSpawnY = this.playerInputY + 19; this.playerSpawnW = triW; this.playerSpawnH = 15;
+        this.playerKillX = lx + triW + 4; this.playerKillY = this.playerSpawnY; this.playerKillW = triW; this.playerKillH = 15;
+        this.playerStopX = lx + (triW + 4) * 2; this.playerStopY = this.playerSpawnY; this.playerStopW = inW - (triW + 4) * 2; this.playerStopH = 15;
 
-        // Row 2: Attack | Atk Int | [ticks] | Stop
-        this.playerIntBoxW = 32;
-        int row2Rem = inW - this.playerIntBoxW - 10;
-        int atkW = Math.max(40, (int) (row2Rem * 0.34));
-        int intBtnW = Math.max(46, (int) (row2Rem * 0.38));
-        int stopW = Math.max(36, row2Rem - atkW - intBtnW);
-        this.playerAtkX = lx; this.playerAtkY = this.playerSpawnY + 18; this.playerAtkW = atkW; this.playerAtkH = 14;
-        this.playerAtkIntX = lx + atkW + 3; this.playerAtkIntY = this.playerAtkY; this.playerAtkIntW = intBtnW; this.playerAtkIntH = 14;
-        this.playerIntBoxX = this.playerAtkIntX + intBtnW + 3; this.playerIntBoxY = this.playerAtkY; this.playerIntBoxH = 14;
-        this.playerStopX = this.playerIntBoxX + this.playerIntBoxW + 4; this.playerStopY = this.playerAtkY; this.playerStopW = stopW; this.playerStopH = 14;
-        if (this.playerIntField != null) {
-            this.playerIntField.setX(this.playerIntBoxX + 4);
-            this.playerIntField.setY(this.playerIntBoxY + 3);
-            this.playerIntField.setWidth(Math.max(14, this.playerIntBoxW - 8));
-        }
+        this.playerRowX = lx; this.playerRowW = inW; this.playerRowH = 18;
+        this.playerArrowSz = 10;
 
-        // Row 3: Use | Use perTick
-        this.playerUseX = lx; this.playerUseY = this.playerAtkY + 17; this.playerUseW = halfW; this.playerUseH = 14;
-        this.playerUseTickX = lx + halfW + 4; this.playerUseTickY = this.playerUseY; this.playerUseTickW = inW - halfW - 4; this.playerUseTickH = 14;
+        this.playerAtkRowY = this.playerSpawnY + 19;
+        this.playerAtkArrowY = this.playerAtkRowY + (this.playerRowH - this.playerArrowSz) / 2;
+        this.playerAtkNextX = lx + inW - 6 - this.playerArrowSz;
+        this.playerAtkPrevX = this.playerAtkNextX - 68 - this.playerArrowSz;
+        this.playerAtkValCenterX = (this.playerAtkPrevX + this.playerArrowSz + this.playerAtkNextX) / 2;
 
-        this.playerChipY = this.playerUseY + 18;
+        int rstX = lx + inW - BG_RST_BTN_SIZE;
+        this.playerTickBarX = lx + 64;
+        this.playerTickBarY = this.playerAtkRowY + 25;
+        this.playerTickBarW = Math.max(52, (rstX - 5) - this.playerTickBarX);
+        this.playerTickBarH = 6;
+        this.playerTickRstX = rstX;
+        this.playerTickRstY = this.playerTickBarY - 3;
+
+        this.playerUseRowY = this.playerTickBarY + 14;
+        this.playerUseArrowY = this.playerUseRowY + (this.playerRowH - this.playerArrowSz) / 2;
+        this.playerUseNextX = this.playerAtkNextX;
+        this.playerUsePrevX = this.playerAtkPrevX;
+        this.playerUseValCenterX = this.playerAtkValCenterX;
+
+        this.playerChipY = this.playerUseRowY + 22;
         this.playerChipH = 13;
 
         this.playerExecW = 52;
@@ -2614,7 +2624,7 @@ public class CarpetGuiScreen extends Screen {
         this.settingsModalOpen = false;
         this.bgPickerOpen = false;
         this.playerModalOpen = true;
-        this.draggingPlayerModal = false;
+        this.draggingPlayerModal = this.draggingPlayerTick = false;
         if (this.searchField != null) this.searchField.setFocused(false);
         if (this.valueEditField != null) this.valueEditField.setFocused(false);
         layoutPlayerModal();
@@ -2622,16 +2632,11 @@ public class CarpetGuiScreen extends Screen {
             this.playerNameField.setText(lastBotName);
             this.playerNameField.setFocused(true);
         }
-        if (this.playerIntField != null) {
-            this.playerIntField.setText(String.valueOf(lastBotInterval));
-            this.playerIntField.setFocused(false);
-        }
     }
 
     private void closePlayerModal() {
-        this.draggingPlayerModal = false;
+        this.draggingPlayerModal = this.draggingPlayerTick = false;
         if (this.playerNameField != null) this.playerNameField.setFocused(false);
-        if (this.playerIntField != null) this.playerIntField.setFocused(false);
         this.playerModalOpen = false;
     }
 
@@ -2641,26 +2646,23 @@ public class CarpetGuiScreen extends Screen {
         return name.isEmpty() ? "Bot" : name;
     }
 
-    private int resolveBotIntervalInput() {
-        String raw = (this.playerIntField != null ? this.playerIntField.getText() : String.valueOf(lastBotInterval)).trim();
-        try {
-            return Math.max(1, Math.min(9999, Integer.parseInt(raw)));
-        } catch (NumberFormatException ignored) {
-            return lastBotInterval;
-        }
-    }
-
     private String resolveFullPlayerAction() {
         if ("attack interval".equals(this.selectedPlayerAction)) {
-            return "attack interval " + resolveBotIntervalInput();
+            return "attack interval " + lastBotInterval;
         }
         return this.selectedPlayerAction;
+    }
+
+    private void updatePlayerTickFromMouse(double mx) {
+        float ratio = (float) clamp01((mx - this.playerTickBarX) / Math.max(1.0, (double) this.playerTickBarW));
+        lastBotInterval = Math.max(1, Math.min(100, 1 + Math.round(ratio * 99.0f)));
+        this.playerAttackMode = "interval";
+        this.selectedPlayerAction = "attack interval";
     }
 
     private void executeSelectedPlayerCommand() {
         String name = resolveBotNameInput();
         lastBotName = name;
-        lastBotInterval = resolveBotIntervalInput();
         RECENT_BOT_NAMES.remove(name);
         RECENT_BOT_NAMES.add(0, name);
         while (RECENT_BOT_NAMES.size() > 4) RECENT_BOT_NAMES.remove(RECENT_BOT_NAMES.size() - 1);
@@ -2676,7 +2678,7 @@ public class CarpetGuiScreen extends Screen {
 
     private void drawPlayerActionBtn(DrawContext ctx, int x, int y, int w, int h, String label, String action, int col, int mx, int my) {
         boolean sel = action.equals(this.selectedPlayerAction);
-        boolean hov = !this.draggingPlayerModal && isInside(mx, my, x, y, w, h);
+        boolean hov = !this.draggingPlayerModal && !this.draggingPlayerTick && isInside(mx, my, x, y, w, h);
         int fill = sel ? uiCol(ColorSlot.TAB_ACTIVE_BG) : (hov ? 0x802C3A4E : 0x521B2230);
         int border = sel ? uiCol(ColorSlot.TAB_ACTIVE_BORDER) : (hov ? 0xDDE8F2FF : 0x6ADCE8F8);
         drawGlassBox(ctx, x, y, w, h, 5, fill, border);
@@ -2697,31 +2699,43 @@ public class CarpetGuiScreen extends Screen {
             this.playerNameField.visible = true;
             this.playerNameField.render(ctx, mx, my, delta);
             if (this.playerNameField.getText().isEmpty() && !inf) {
-                drawSmoothText(ctx, trUi("名前を入力...", "Player name..."), this.playerInputX + 5, this.playerInputY + 4, 0xFF8896AA);
+                drawSmoothText(ctx, trUi("名前を入力...", "Player name..."), this.playerInputX + 5, this.playerInputY + 3.5f, 0xFF8896AA);
             }
         }
 
         drawPlayerActionBtn(ctx, this.playerSpawnX, this.playerSpawnY, this.playerSpawnW, this.playerSpawnH, "Spawn", "spawn", 0xFF6EE7A0, mx, my);
         drawPlayerActionBtn(ctx, this.playerKillX, this.playerKillY, this.playerKillW, this.playerKillH, "Kill", "kill", 0xFFFF9B9B, mx, my);
-
-        drawPlayerActionBtn(ctx, this.playerAtkX, this.playerAtkY, this.playerAtkW, this.playerAtkH, "Attack", "attack continuous", 0xFFDCE6F4, mx, my);
-        drawPlayerActionBtn(ctx, this.playerAtkIntX, this.playerAtkIntY, this.playerAtkIntW, this.playerAtkIntH, "Atk Int", "attack interval", 0xFFDCE6F4, mx, my);
-        boolean intF = this.playerIntField != null && this.playerIntField.isFocused();
-        drawGlassBox(ctx, this.playerIntBoxX, this.playerIntBoxY, this.playerIntBoxW, this.playerIntBoxH, 4,
-                intF ? 0x6A1E2838 : 0x4C141A24, intF ? 0xDDFFFFFF : ("attack interval".equals(this.selectedPlayerAction) ? uiCol(ColorSlot.TAB_ACTIVE_BORDER) : 0x6ADCE8F8));
-        if (this.playerIntField != null) {
-            if (intF) {
-                this.playerIntField.visible = true;
-                this.playerIntField.render(ctx, mx, my, delta);
-            } else {
-                this.playerIntField.visible = false;
-                drawSmoothCenteredText(ctx, resolveBotIntervalInput() + "t", this.playerIntBoxX + this.playerIntBoxW * 0.5f, this.playerIntBoxY + 3f, 0xFFE6F0FF);
-            }
-        }
         drawPlayerActionBtn(ctx, this.playerStopX, this.playerStopY, this.playerStopW, this.playerStopH, "Stop", "stop", 0xFFFFC8A2, mx, my);
 
-        drawPlayerActionBtn(ctx, this.playerUseX, this.playerUseY, this.playerUseW, this.playerUseH, "Use", "use continuous", 0xFFDCE6F4, mx, my);
-        drawPlayerActionBtn(ctx, this.playerUseTickX, this.playerUseTickY, this.playerUseTickW, this.playerUseTickH, "Use perTick", "use perTick", 0xFFDCE6F4, mx, my);
+        boolean atkSel = this.selectedPlayerAction.startsWith("attack");
+        boolean atkHov = !this.draggingPlayerModal && !this.draggingPlayerTick && isInside(mx, my, this.playerRowX, this.playerAtkRowY, this.playerRowW, this.playerRowH);
+        drawGlassBox(ctx, this.playerRowX, this.playerAtkRowY, this.playerRowW, this.playerRowH, 5,
+                atkSel ? uiCol(ColorSlot.TAB_ACTIVE_BG) : (atkHov ? 0x7A253042 : 0x5C19212E),
+                atkSel ? uiCol(ColorSlot.TAB_ACTIVE_BORDER) : (atkHov ? 0xB0DCE8F8 : 0x78DCE8F8));
+        drawSmoothText(ctx, "Attack", this.playerRowX + 8, this.playerAtkRowY + (this.playerRowH - 8) * 0.5f, 0xFFF5F8FC);
+        boolean apHov = !this.draggingPlayerModal && isInside(mx, my, this.playerAtkPrevX - 4, this.playerAtkRowY, this.playerArrowSz + 8, this.playerRowH);
+        boolean anHov = !this.draggingPlayerModal && isInside(mx, my, this.playerAtkNextX - 4, this.playerAtkRowY, this.playerArrowSz + 8, this.playerRowH);
+        drawIcon(ctx, TEX_TRI_LEFT, this.playerAtkPrevX, this.playerAtkArrowY, this.playerArrowSz, apHov ? 0xFFFFFFFF : 0xFF7CC4FF);
+        drawIcon(ctx, TEX_TRI_RIGHT, this.playerAtkNextX, this.playerAtkArrowY, this.playerArrowSz, anHov ? 0xFFFFFFFF : 0xFF7CC4FF);
+        drawSmoothCenteredText(ctx, this.playerAttackMode, this.playerAtkValCenterX, this.playerAtkRowY + (this.playerRowH - 8) * 0.5f, 0xFFFFFFFF);
+
+        drawSmoothText(ctx, String.format(Locale.ROOT, "Tick %dt", lastBotInterval), this.playerRowX + 2, this.playerTickBarY - 1,
+                "attack interval".equals(this.selectedPlayerAction) ? 0xFFF5F8FC : 0xFF9AA8BC);
+        drawModalSlider(ctx, this.playerTickBarX, this.playerTickBarY, this.playerTickBarW, this.playerTickBarH,
+                (float) clamp01((lastBotInterval - 1) / 99.0f), "attack interval".equals(this.selectedPlayerAction) ? 0xCC529BFF : 0x776C7A8E, mx, my);
+        drawMiniResetBtn(ctx, this.playerTickRstX, this.playerTickRstY, lastBotInterval == 20, mx, my);
+
+        boolean useSel = this.selectedPlayerAction.startsWith("use");
+        boolean useHov = !this.draggingPlayerModal && !this.draggingPlayerTick && isInside(mx, my, this.playerRowX, this.playerUseRowY, this.playerRowW, this.playerRowH);
+        drawGlassBox(ctx, this.playerRowX, this.playerUseRowY, this.playerRowW, this.playerRowH, 5,
+                useSel ? uiCol(ColorSlot.TAB_ACTIVE_BG) : (useHov ? 0x7A253042 : 0x5C19212E),
+                useSel ? uiCol(ColorSlot.TAB_ACTIVE_BORDER) : (useHov ? 0xB0DCE8F8 : 0x78DCE8F8));
+        drawSmoothText(ctx, "Use", this.playerRowX + 8, this.playerUseRowY + (this.playerRowH - 8) * 0.5f, 0xFFF5F8FC);
+        boolean upHov = !this.draggingPlayerModal && isInside(mx, my, this.playerUsePrevX - 4, this.playerUseRowY, this.playerArrowSz + 8, this.playerRowH);
+        boolean unHov = !this.draggingPlayerModal && isInside(mx, my, this.playerUseNextX - 4, this.playerUseRowY, this.playerArrowSz + 8, this.playerRowH);
+        drawIcon(ctx, TEX_TRI_LEFT, this.playerUsePrevX, this.playerUseArrowY, this.playerArrowSz, upHov ? 0xFFFFFFFF : 0xFF7CC4FF);
+        drawIcon(ctx, TEX_TRI_RIGHT, this.playerUseNextX, this.playerUseArrowY, this.playerArrowSz, unHov ? 0xFFFFFFFF : 0xFF7CC4FF);
+        drawSmoothCenteredText(ctx, this.playerUseMode, this.playerUseValCenterX, this.playerUseRowY + (this.playerRowH - 8) * 0.5f, 0xFFFFFFFF);
 
         int cx = this.playerInputX;
         int maxR = this.playerInputX + this.playerInputW;
@@ -2765,30 +2779,53 @@ public class CarpetGuiScreen extends Screen {
             return true;
         }
         if (isInside(mx, my, this.playerInputX, this.playerInputY, this.playerInputW, this.playerInputH) && this.playerNameField != null) {
-            if (this.playerIntField != null) this.playerIntField.setFocused(false);
             this.playerNameField.setFocused(true);
             this.playerNameField.mouseClicked(mx, my, btn);
             playSfx(UiSfx.TAP);
             return true;
         }
-        if (isInside(mx, my, this.playerIntBoxX, this.playerIntBoxY, this.playerIntBoxW, this.playerIntBoxH) && this.playerIntField != null) {
-            if (this.playerNameField != null) this.playerNameField.setFocused(false);
-            this.selectedPlayerAction = "attack interval";
-            this.playerIntField.visible = true;
-            this.playerIntField.setFocused(true);
-            this.playerIntField.mouseClicked(mx, my, btn);
+        if (this.playerNameField != null) this.playerNameField.setFocused(false);
+        if (isInside(mx, my, this.playerSpawnX, this.playerSpawnY, this.playerSpawnW, this.playerSpawnH)) { this.selectedPlayerAction = "spawn"; playSfx(UiSfx.TAP); return true; }
+        if (isInside(mx, my, this.playerKillX, this.playerKillY, this.playerKillW, this.playerKillH)) { this.selectedPlayerAction = "kill"; playSfx(UiSfx.TAP); return true; }
+        if (isInside(mx, my, this.playerStopX, this.playerStopY, this.playerStopW, this.playerStopH)) { this.selectedPlayerAction = "stop"; playSfx(UiSfx.TAP); return true; }
+
+        if (isInside(mx, my, this.playerRowX, this.playerAtkRowY, this.playerRowW, this.playerRowH)) {
+            if (mx >= this.playerAtkPrevX - 4) {
+                int idx = 0;
+                for (int i = 0; i < PLAYER_ATTACK_MODES.length; i++) if (PLAYER_ATTACK_MODES[i].equals(this.playerAttackMode)) { idx = i; break; }
+                boolean goPrev = mx < this.playerAtkValCenterX;
+                int nextIdx = (idx + (goPrev ? PLAYER_ATTACK_MODES.length - 1 : 1)) % PLAYER_ATTACK_MODES.length;
+                this.playerAttackMode = PLAYER_ATTACK_MODES[nextIdx];
+            }
+            this.selectedPlayerAction = "attack " + this.playerAttackMode;
             playSfx(UiSfx.TAP);
             return true;
         }
-        if (this.playerNameField != null) this.playerNameField.setFocused(false);
-        if (this.playerIntField != null) this.playerIntField.setFocused(false);
-        if (isInside(mx, my, this.playerSpawnX, this.playerSpawnY, this.playerSpawnW, this.playerSpawnH)) { this.selectedPlayerAction = "spawn"; playSfx(UiSfx.TAP); return true; }
-        if (isInside(mx, my, this.playerKillX, this.playerKillY, this.playerKillW, this.playerKillH)) { this.selectedPlayerAction = "kill"; playSfx(UiSfx.TAP); return true; }
-        if (isInside(mx, my, this.playerAtkX, this.playerAtkY, this.playerAtkW, this.playerAtkH)) { this.selectedPlayerAction = "attack continuous"; playSfx(UiSfx.TAP); return true; }
-        if (isInside(mx, my, this.playerAtkIntX, this.playerAtkIntY, this.playerAtkIntW, this.playerAtkIntH)) { this.selectedPlayerAction = "attack interval"; playSfx(UiSfx.TAP); return true; }
-        if (isInside(mx, my, this.playerUseX, this.playerUseY, this.playerUseW, this.playerUseH)) { this.selectedPlayerAction = "use continuous"; playSfx(UiSfx.TAP); return true; }
-        if (isInside(mx, my, this.playerUseTickX, this.playerUseTickY, this.playerUseTickW, this.playerUseTickH)) { this.selectedPlayerAction = "use perTick"; playSfx(UiSfx.TAP); return true; }
-        if (isInside(mx, my, this.playerStopX, this.playerStopY, this.playerStopW, this.playerStopH)) { this.selectedPlayerAction = "stop"; playSfx(UiSfx.TAP); return true; }
+        if (isInside(mx, my, this.playerTickBarX - 2, this.playerTickBarY - 3, this.playerTickBarW + 4, this.playerTickBarH + 6)) {
+            this.draggingPlayerTick = true;
+            updatePlayerTickFromMouse(mx);
+            return true;
+        }
+        if (isInside(mx, my, this.playerTickRstX, this.playerTickRstY, BG_RST_BTN_SIZE, BG_RST_BTN_SIZE)) {
+            lastBotInterval = 20;
+            this.playerAttackMode = "interval";
+            this.selectedPlayerAction = "attack interval";
+            saveSettingsToDisk();
+            playSfx(UiSfx.BACK);
+            return true;
+        }
+        if (isInside(mx, my, this.playerRowX, this.playerUseRowY, this.playerRowW, this.playerRowH)) {
+            if (mx >= this.playerUsePrevX - 4) {
+                int idx = 0;
+                for (int i = 0; i < PLAYER_USE_MODES.length; i++) if (PLAYER_USE_MODES[i].equals(this.playerUseMode)) { idx = i; break; }
+                boolean goPrev = mx < this.playerUseValCenterX;
+                int nextIdx = (idx + (goPrev ? PLAYER_USE_MODES.length - 1 : 1)) % PLAYER_USE_MODES.length;
+                this.playerUseMode = PLAYER_USE_MODES[nextIdx];
+            }
+            this.selectedPlayerAction = "use " + this.playerUseMode;
+            playSfx(UiSfx.TAP);
+            return true;
+        }
         if (isInside(mx, my, this.playerExecX, this.playerExecY, this.playerExecW, this.playerExecH)) {
             executeSelectedPlayerCommand();
             return true;
@@ -3089,8 +3126,11 @@ public class CarpetGuiScreen extends Screen {
 
     private void layoutSettingsModal() {
         if (this.activeSettingsTab == SettingsTab.LANG) {
+            this.modalW = Math.min(232, Math.max(210, this.width - 20));
+            this.modalH = Math.min(124, Math.max(112, this.height - 24));
+        } else if (this.activeSettingsTab == SettingsTab.OTHER) {
             this.modalW = Math.min(244, Math.max(218, this.width - 20));
-            this.modalH = Math.min(152, Math.max(138, this.height - 20));
+            this.modalH = Math.min(104, Math.max(92, this.height - 24));
         } else if (this.activeSettingsTab == SettingsTab.SOUND) {
             this.modalW = Math.min(254, Math.max(216, this.width - 20));
             this.modalH = Math.min(162, Math.max(146, this.height - 20));
@@ -3118,9 +3158,9 @@ public class CarpetGuiScreen extends Screen {
 
         // 上部タブバー
         this.settingsTabRects.clear();
-        int tabX = this.modalX + 7, tabY = this.modalY + 3, tabH = 12, tabGap = 3;
+        int tabX = this.modalX + 7, tabY = this.modalY + 3, tabH = 12, tabGap = 2;
         for (SettingsTab st : SettingsTab.values()) {
-            int tw = Math.max(32, textWidth(st.label()) + 10);
+            int tw = Math.max(28, textWidth(st.label()) + 8);
             this.settingsTabRects.add(new SettingsTabRect(st, tabX, tabY, tw, tabH));
             tabX += tw + tabGap;
         }
@@ -3145,16 +3185,25 @@ public class CarpetGuiScreen extends Screen {
             this.langDetailPrevX = this.langPrevX;
             this.langDetailValCenterX = this.langValCenterX;
 
-            this.langPlayerRowY = this.langDetailRowY + this.langRowH + 6;
-            this.langPlayerArrowY = this.langPlayerRowY + (this.langRowH - this.langArrowSz) / 2;
-            this.langPlayerNextX = this.langNextX;
-            this.langPlayerPrevX = this.langPrevX;
-            this.langPlayerValCenterX = this.langValCenterX;
-
             this.langCloseBtnW = 46;
             this.langCloseBtnH = footerH;
             this.langCloseBtnX = this.modalX + this.modalW - 8 - this.langCloseBtnW;
             this.langCloseBtnY = footerY;
+        } else if (this.activeSettingsTab == SettingsTab.OTHER) {
+            this.langRowX = this.modalX + 8;
+            this.langRowW = this.modalW - 16;
+            this.langRowH = 22;
+            this.langArrowSz = 10;
+            this.otherPlayerRowY = topY + 8;
+            this.otherPlayerArrowY = this.otherPlayerRowY + (this.langRowH - this.langArrowSz) / 2;
+            this.otherPlayerNextX = this.langRowX + this.langRowW - 6 - this.langArrowSz;
+            this.otherPlayerPrevX = this.otherPlayerNextX - 72 - this.langArrowSz;
+            this.otherPlayerValCenterX = (this.otherPlayerPrevX + this.langArrowSz + this.otherPlayerNextX) / 2;
+
+            this.otherDoneBtnW = 46;
+            this.otherDoneBtnH = footerH;
+            this.otherDoneBtnX = this.modalX + this.modalW - 8 - this.otherDoneBtnW;
+            this.otherDoneBtnY = footerY;
         } else if (this.activeSettingsTab == SettingsTab.SOUND) {
             int lx = this.modalX + 8;
             int rx = this.modalX + this.modalW - 8;
@@ -3425,6 +3474,8 @@ public class CarpetGuiScreen extends Screen {
 
         if (this.activeSettingsTab == SettingsTab.LANG) {
             renderLangTabContent(ctx, mx, my);
+        } else if (this.activeSettingsTab == SettingsTab.OTHER) {
+            renderOtherTabContent(ctx, mx, my);
         } else if (this.activeSettingsTab == SettingsTab.SOUND) {
             renderSoundTabContent(ctx, mx, my);
         } else if (this.activeSettingsTab == SettingsTab.BG) {
@@ -3457,19 +3508,24 @@ public class CarpetGuiScreen extends Screen {
         drawSmoothCenteredText(ctx, dVal, this.langDetailValCenterX, this.langDetailRowY + (this.langRowH - 8) * 0.5f,
                 ruleDetailForceJa ? 0xFF9FD0FF : 0xFFFFFFFF);
 
-        boolean pRowHov = !this.draggingModal && isInside(mx, my, this.langRowX, this.langPlayerRowY, this.langRowW, this.langRowH);
-        drawGlassBox(ctx, this.langRowX, this.langPlayerRowY, this.langRowW, this.langRowH, 6,
+        drawModalBtn(ctx, this.langCloseBtnX, this.langCloseBtnY, this.langCloseBtnW, this.langCloseBtnH,
+                trUi("完了", "Done"), 0xFFFFFFFF, mx, my, true);
+    }
+
+    private void renderOtherTabContent(DrawContext ctx, int mx, int my) {
+        boolean pRowHov = !this.draggingModal && isInside(mx, my, this.langRowX, this.otherPlayerRowY, this.langRowW, this.langRowH);
+        drawGlassBox(ctx, this.langRowX, this.otherPlayerRowY, this.langRowW, this.langRowH, 6,
                 pRowHov ? 0x7A253042 : 0x5C19212E, pRowHov ? 0xB0DCE8F8 : 0x78DCE8F8);
-        drawSmoothText(ctx, trUi("Player実行後", "After Player"), this.langRowX + 9, this.langPlayerRowY + (this.langRowH - 8) * 0.5f, 0xFFF5F8FC);
-        boolean pPrevHov = !this.draggingModal && isInside(mx, my, this.langPlayerPrevX - 4, this.langPlayerRowY, this.langArrowSz + 8, this.langRowH);
-        boolean pNextHov = !this.draggingModal && isInside(mx, my, this.langPlayerNextX - 4, this.langPlayerRowY, this.langArrowSz + 8, this.langRowH);
-        drawIcon(ctx, TEX_TRI_LEFT, this.langPlayerPrevX, this.langPlayerArrowY, this.langArrowSz, pPrevHov ? 0xFFFFFFFF : 0xFF7CC4FF);
-        drawIcon(ctx, TEX_TRI_RIGHT, this.langPlayerNextX, this.langPlayerArrowY, this.langArrowSz, pNextHov ? 0xFFFFFFFF : 0xFF7CC4FF);
+        drawSmoothText(ctx, trUi("Player実行後", "After Player"), this.langRowX + 9, this.otherPlayerRowY + (this.langRowH - 8) * 0.5f, 0xFFF5F8FC);
+        boolean pPrevHov = !this.draggingModal && isInside(mx, my, this.otherPlayerPrevX - 4, this.otherPlayerRowY, this.langArrowSz + 8, this.langRowH);
+        boolean pNextHov = !this.draggingModal && isInside(mx, my, this.otherPlayerNextX - 4, this.otherPlayerRowY, this.langArrowSz + 8, this.langRowH);
+        drawIcon(ctx, TEX_TRI_LEFT, this.otherPlayerPrevX, this.otherPlayerArrowY, this.langArrowSz, pPrevHov ? 0xFFFFFFFF : 0xFF7CC4FF);
+        drawIcon(ctx, TEX_TRI_RIGHT, this.otherPlayerNextX, this.otherPlayerArrowY, this.langArrowSz, pNextHov ? 0xFFFFFFFF : 0xFF7CC4FF);
         String pVal = playerCloseAllOnExec ? trUi("画面を閉じる", "Close Screen") : trUi("GUIに戻す", "Keep GUI");
-        drawSmoothCenteredText(ctx, pVal, this.langPlayerValCenterX, this.langPlayerRowY + (this.langRowH - 8) * 0.5f,
+        drawSmoothCenteredText(ctx, pVal, this.otherPlayerValCenterX, this.otherPlayerRowY + (this.langRowH - 8) * 0.5f,
                 playerCloseAllOnExec ? 0xFFFFC8A2 : 0xFF6EE7A0);
 
-        drawModalBtn(ctx, this.langCloseBtnX, this.langCloseBtnY, this.langCloseBtnW, this.langCloseBtnH,
+        drawModalBtn(ctx, this.otherDoneBtnX, this.otherDoneBtnY, this.otherDoneBtnW, this.otherDoneBtnH,
                 trUi("完了", "Done"), 0xFFFFFFFF, mx, my, true);
     }
 
@@ -3764,13 +3820,20 @@ public class CarpetGuiScreen extends Screen {
                 playSfx(UiSfx.TOGGLE);
                 return true;
             }
-            if (isInside(mx, my, this.langPlayerPrevX - 4, this.langPlayerRowY, (this.langPlayerNextX + this.langArrowSz + 4) - (this.langPlayerPrevX - 4), this.langRowH)) {
+            if (isInside(mx, my, this.langCloseBtnX, this.langCloseBtnY, this.langCloseBtnW, this.langCloseBtnH)) {
+                playSfx(UiSfx.BACK); closeSettingsModal(true); return true;
+            }
+            return true;
+        }
+
+        if (this.activeSettingsTab == SettingsTab.OTHER) {
+            if (isInside(mx, my, this.otherPlayerPrevX - 4, this.otherPlayerRowY, (this.otherPlayerNextX + this.langArrowSz + 4) - (this.otherPlayerPrevX - 4), this.langRowH)) {
                 playerCloseAllOnExec = !playerCloseAllOnExec;
                 saveSettingsToDisk();
                 playSfx(UiSfx.TOGGLE);
                 return true;
             }
-            if (isInside(mx, my, this.langCloseBtnX, this.langCloseBtnY, this.langCloseBtnW, this.langCloseBtnH)) {
+            if (isInside(mx, my, this.otherDoneBtnX, this.otherDoneBtnY, this.otherDoneBtnW, this.otherDoneBtnH)) {
                 playSfx(UiSfx.BACK); closeSettingsModal(true); return true;
             }
             return true;
@@ -4392,8 +4455,6 @@ public class CarpetGuiScreen extends Screen {
         });
         this.playerNameField = createSmoothField(0, 0, 120, 10, "");
         this.playerNameField.setDrawsBackground(false); this.playerNameField.setMaxLength(16);
-        this.playerIntField = createSmoothField(0, 0, 24, 8, "20");
-        this.playerIntField.setDrawsBackground(false); this.playerIntField.setMaxLength(4);
         layoutSettingsModal();
         layoutBgPicker();
         layoutPlayerModal();
@@ -5176,9 +5237,6 @@ public class CarpetGuiScreen extends Screen {
                     && ((chr >= '0' && chr <= '9') || (chr >= 'a' && chr <= 'z') || (chr >= 'A' && chr <= 'Z') || chr == '_')) {
                 return this.playerNameField.charTyped(chr, modifiers);
             }
-            if (this.playerIntField != null && this.playerIntField.isFocused() && (chr >= '0' && chr <= '9')) {
-                return this.playerIntField.charTyped(chr, modifiers);
-            }
             return true;
         }
         if (this.settingsModalOpen) {
@@ -5215,16 +5273,6 @@ public class CarpetGuiScreen extends Screen {
                     return true;
                 }
                 return this.playerNameField.keyPressed(keyCode, scanCode, modifiers);
-            }
-            if (this.playerIntField != null && this.playerIntField.isFocused()) {
-                if (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) {
-                    this.playerIntField.setFocused(false);
-                    lastBotInterval = resolveBotIntervalInput();
-                    saveSettingsToDisk();
-                    playSfx(UiSfx.TAP);
-                    return true;
-                }
-                return this.playerIntField.keyPressed(keyCode, scanCode, modifiers);
             }
             return true;
         }
@@ -5398,13 +5446,16 @@ public class CarpetGuiScreen extends Screen {
     public boolean mouseDragged(double mx, double my, int btn, double dx, double dy) {
         if (this.closing) return true;
         if (this.playerModalOpen) {
-            if (btn == 0 && this.draggingPlayerModal) {
-                int baseX = (this.width - this.playerModalW) / 2;
-                int baseY = (this.height - this.playerModalH) / 2;
-                this.playerModalOffX = (int) Math.round(mx - this.playerDragGrabX) - baseX;
-                this.playerModalOffY = (int) Math.round(my - this.playerDragGrabY) - baseY;
-                layoutPlayerModal();
-                return true;
+            if (btn == 0) {
+                if (this.draggingPlayerTick) { updatePlayerTickFromMouse(mx); return true; }
+                if (this.draggingPlayerModal) {
+                    int baseX = (this.width - this.playerModalW) / 2;
+                    int baseY = (this.height - this.playerModalH) / 2;
+                    this.playerModalOffX = (int) Math.round(mx - this.playerDragGrabX) - baseX;
+                    this.playerModalOffY = (int) Math.round(my - this.playerDragGrabY) - baseY;
+                    layoutPlayerModal();
+                    return true;
+                }
             }
             return true;
         }
@@ -5467,7 +5518,7 @@ public class CarpetGuiScreen extends Screen {
     @Override
     public boolean mouseReleased(double mx, double my, int btn) {
         if (this.closing) return true;
-        if (this.playerModalOpen) { this.draggingPlayerModal = false; return true; }
+        if (this.playerModalOpen) { if (this.draggingPlayerTick) { saveSettingsToDisk(); playSfx(UiSfx.TAP); } this.draggingPlayerModal = this.draggingPlayerTick = false; return true; }
         if (this.bgPickerOpen) { this.draggingBgListBar = this.draggingBgModal = false; return true; }
         if (this.settingsModalOpen) {
             if (this.draggingSndVol || this.draggingSndPitch || this.draggingSndLen) {
@@ -5505,7 +5556,15 @@ public class CarpetGuiScreen extends Screen {
     @Override
     public boolean mouseScrolled(double mx, double my, double hAmt, double vAmt) {
         if (this.closing) return true;
-        if (this.playerModalOpen) return true;
+        if (this.playerModalOpen) {
+            if (isInside(mx, my, this.playerTickBarX - 2, this.playerTickBarY - 3, this.playerTickBarW + 4, this.playerTickBarH + 6)) {
+                lastBotInterval = Math.max(1, Math.min(100, lastBotInterval + (vAmt > 0 ? 1 : -1)));
+                this.playerAttackMode = "interval";
+                this.selectedPlayerAction = "attack interval";
+                saveSettingsToDisk();
+            }
+            return true;
+        }
         if (this.bgPickerOpen) {
             if (isInside(mx, my, this.bgListX, this.bgListY, this.bgListW, this.bgListH)) {
                 this.bgListScroll = (int) Math.max(0, Math.min(getBgListMaxScroll(), this.bgListScroll - vAmt * 18));

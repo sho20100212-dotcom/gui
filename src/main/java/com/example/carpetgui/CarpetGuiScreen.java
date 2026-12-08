@@ -103,6 +103,7 @@ public class CarpetGuiScreen extends Screen {
     private static final Identifier TEX_PICKER_BRIGHT = Identifier.of("carpetgui", "dynamic/picker_bright");
     private static final Identifier TEX_PICKER_ALPHA = Identifier.of("carpetgui", "dynamic/picker_alpha");
     private static final Identifier TEX_CUSTOM_BG = Identifier.of("carpetgui", "dynamic/custom_bg");
+    private static final Identifier TEX_CUSTOM_BG_PREV = Identifier.of("carpetgui", "dynamic/custom_bg_prev");
     private static final Identifier TEX_DISSOLVE = Identifier.of("carpetgui", "dynamic/dissolve_frame");
 
     private static boolean uiTexturesReady = false, pickerTexturesReady = false;
@@ -169,8 +170,11 @@ public class CarpetGuiScreen extends Screen {
     private static final int CUSTOM_BG_MAX_DIM = 1920;
     private static boolean usePhotoBackground = true, settingsLoaded = false, customBgAvailable = false;
     private static String selectedBgKey = "";
-    private static float bgBlur = 0.0f, bgDim = 1.0f, bgBrightness = 1.0f, bgPosX = 0.5f, bgPosY = 0.42f, bgScale = 1.0f;
+    private static float bgBlur = 0.0f, bgDim = 1.0f, bgBrightness = 1.0f;
     private static boolean bgRandom = false;
+    private static int bgSlideshowSec = 0;
+    private static long bgSlideshowLastSwitchMs = 0L;
+    private static float bgCrossfadeAlpha = 1.0f;
     private static volatile boolean prefetchingAsync = false;
     private static volatile int[] prefetchedBgPixels = null;
     private static volatile int prefetchedBgW = 0, prefetchedBgH = 0;
@@ -182,6 +186,9 @@ public class CarpetGuiScreen extends Screen {
     private static int[] customBgRawPixels = null;
     private static NativeImage customBgImg = null;
     private static NativeImageBackedTexture customBgTex = null;
+    private static int customBgPrevW = 0, customBgPrevH = 0;
+    private static NativeImage customBgPrevImg = null;
+    private static NativeImageBackedTexture customBgPrevTex = null;
     private static float appliedBgBlur = -1.0f;
     private static long lastBgBlurUpdateMs = 0L;
     private static volatile boolean bgLoadingAsync = false;
@@ -294,7 +301,7 @@ public class CarpetGuiScreen extends Screen {
     private boolean draggingScrollbar = false, draggingTabs = false;
     private double scrollbarDragOffsetY = 0.0;
 
-    private TextFieldWidget searchField, valueEditField, colorHexField;
+    private TextFieldWidget searchField, valueEditField, colorHexField, bgSlideField;
     private boolean updatingValueField = false, updatingHexField = false;
 
     private boolean currentRuleIsBoolean = false;
@@ -357,13 +364,11 @@ public class CarpetGuiScreen extends Screen {
     private int bgBlurBarX, bgBlurBarY, bgBlurBarW, bgBlurBarH, bgBlurRstX, bgBlurRstY;
     private int bgDimBarX, bgDimBarY, bgDimBarW, bgDimBarH, bgDimRstX, bgDimRstY;
     private int bgBrightBarX, bgBrightBarY, bgBrightBarW, bgBrightBarH, bgBrightRstX, bgBrightRstY;
-    private int bgPosXBarX, bgPosXBarY, bgPosXBarW, bgPosXBarH, bgPosXRstX, bgPosXRstY;
-    private int bgPosYBarX, bgPosYBarY, bgPosYBarW, bgPosYBarH, bgPosYRstX, bgPosYRstY;
-    private int bgScaleBarX, bgScaleBarY, bgScaleBarW, bgScaleBarH, bgScaleRstX, bgScaleRstY;
+    private int bgSlideBarX, bgSlideBarY, bgSlideBarW, bgSlideBarH, bgSlideBoxX, bgSlideBoxY, bgSlideBoxW, bgSlideBoxH, bgSlideRstX, bgSlideRstY;
     private static final int BG_RST_BTN_SIZE = 11;
     private int bgTabRandBtnX, bgTabRandBtnY, bgTabRandBtnW, bgTabRandBtnH;
     private int bgTabDoneBtnX, bgTabDoneBtnY, bgTabDoneBtnW, bgTabDoneBtnH;
-    private boolean draggingBgBlur = false, draggingBgDim = false, draggingBgBright = false, draggingBgPosX = false, draggingBgPosY = false, draggingBgScale = false, draggingBgPan = false;
+    private boolean draggingBgBlur = false, draggingBgDim = false, draggingBgBright = false, draggingBgSlide = false;
 
     private int modalX, modalY, modalW, modalH, modalCloseX, modalCloseY, modalCloseSize;
     private int pickerListX, pickerListY, pickerListW, pickerListH;
@@ -1575,10 +1580,8 @@ public class CarpetGuiScreen extends Screen {
                 if (obj.has("bgBlur")) bgBlur = (float) clamp01(obj.get("bgBlur").getAsDouble());
                 if (obj.has("bgDim")) bgDim = Math.max(0.0f, Math.min(1.5f, obj.get("bgDim").getAsFloat()));
                 if (obj.has("bgBrightness")) bgBrightness = Math.max(0.4f, Math.min(1.4f, obj.get("bgBrightness").getAsFloat()));
-                if (obj.has("bgPosX")) bgPosX = (float) clamp01(obj.get("bgPosX").getAsDouble());
-                if (obj.has("bgPosY")) bgPosY = (float) clamp01(obj.get("bgPosY").getAsDouble());
-                if (obj.has("bgScale")) bgScale = Math.max(0.20f, Math.min(2.50f, obj.get("bgScale").getAsFloat()));
                 if (obj.has("bgRandom")) bgRandom = obj.get("bgRandom").getAsBoolean();
+                if (obj.has("bgSlideshowSec")) bgSlideshowSec = Math.max(0, Math.min(3600, obj.get("bgSlideshowSec").getAsInt()));
                 for (ColorSlot s : ColorSlot.values()) {
                     Integer v = parseHexColor(obj, s.jsonKey);
                     if (v == null) v = parseHexColor(obj, s.legacyKey);
@@ -1603,10 +1606,8 @@ public class CarpetGuiScreen extends Screen {
             sb.append(",\n  \"bgBlur\": ").append(String.format(Locale.ROOT, "%.3f", bgBlur));
             sb.append(",\n  \"bgDim\": ").append(String.format(Locale.ROOT, "%.3f", bgDim));
             sb.append(",\n  \"bgBrightness\": ").append(String.format(Locale.ROOT, "%.3f", bgBrightness));
-            sb.append(",\n  \"bgPosX\": ").append(String.format(Locale.ROOT, "%.3f", bgPosX));
-            sb.append(",\n  \"bgPosY\": ").append(String.format(Locale.ROOT, "%.3f", bgPosY));
-            sb.append(",\n  \"bgScale\": ").append(String.format(Locale.ROOT, "%.3f", bgScale));
             sb.append(",\n  \"bgRandom\": ").append(bgRandom);
+            sb.append(",\n  \"bgSlideshowSec\": ").append(bgSlideshowSec);
             for (ColorSlot s : ColorSlot.values()) {
                 sb.append(",\n  \"").append(s.jsonKey).append("\": \"").append(String.format(Locale.ROOT, "%08X", rawCol(s))).append("\"");
             }
@@ -1710,11 +1711,34 @@ public class CarpetGuiScreen extends Screen {
         return first;
     }
 
+    private static void snapshotCurrentBgAsPrev(MinecraftClient mc) {
+        if (!customBgAvailable || customBgImg == null || customBgW <= 0 || customBgH <= 0 || mc == null || mc.getTextureManager() == null) return;
+        boolean reuse = (customBgPrevImg != null && customBgPrevTex != null && customBgPrevImg.getWidth() == customBgW && customBgPrevImg.getHeight() == customBgH);
+        NativeImage prevImg = reuse ? customBgPrevImg : new NativeImage(customBgW, customBgH, true);
+        for (int y = 0; y < customBgH; y++) {
+            for (int x = 0; x < customBgW; x++) prevImg.setColorArgb(x, y, customBgImg.getColorArgb(x, y));
+        }
+        if (reuse) {
+            customBgPrevTex.upload();
+        } else {
+            customBgPrevImg = prevImg;
+            customBgPrevTex = registerSmoothTex(mc, TEX_CUSTOM_BG_PREV, prevImg);
+        }
+        customBgPrevW = customBgW;
+        customBgPrevH = customBgH;
+        bgCrossfadeAlpha = 0.0f;
+    }
+
     private static synchronized boolean applyPrefetchedRandomBgIfReady() {
+        return applyPrefetchedRandomBgIfReady(false);
+    }
+
+    private static synchronized boolean applyPrefetchedRandomBgIfReady(boolean crossfade) {
         int[] raw = prefetchedBgPixels;
         if (raw == null) return false;
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc == null || mc.getTextureManager() == null) return false;
+        if (crossfade) snapshotCurrentBgAsPrev(mc);
         selectedBgKey = prefetchedBgKey;
         customBgRawPixels = raw;
         customBgRawW = prefetchedBgW;
@@ -1731,7 +1755,7 @@ public class CarpetGuiScreen extends Screen {
     }
 
     private static void prefetchNextRandomBgAsync() {
-        if (!bgRandom || !usePhotoBackground || prefetchingAsync || prefetchedBgPixels != null) return;
+        if ((!bgRandom && bgSlideshowSec <= 0) || !usePhotoBackground || prefetchingAsync || prefetchedBgPixels != null) return;
         prefetchingAsync = true;
         Thread t = new Thread(() -> {
             try {
@@ -1950,40 +1974,30 @@ public class CarpetGuiScreen extends Screen {
 
     private boolean isPhotoBackgroundActive() { return usePhotoBackground && customBgAvailable; }
 
-    private void renderCustomBackground(DrawContext ctx, float alpha) {
-        if (!customBgAvailable || customBgW <= 0 || customBgH <= 0 || alpha <= 0.005f) return;
-        double coverScale = Math.max((double) this.width / customBgW, (double) this.height / customBgH);
-        float zoom = Math.max(0.20f, Math.min(2.50f, bgScale));
-        double drawW = customBgW * coverScale * zoom;
-        double drawH = customBgH * coverScale * zoom;
-        int destX, destW, rW;
-        float u;
-        if (drawW >= this.width) {
-            destX = 0; destW = this.width;
-            rW = Math.max(1, Math.min(customBgW, (int) Math.round(customBgW * (this.width / drawW))));
-            u = (customBgW - rW) * (float) clamp01(bgPosX);
-        } else {
-            destW = Math.max(1, (int) Math.round(drawW));
-            destX = (int) Math.round((this.width - destW) * clamp01(bgPosX));
-            rW = customBgW; u = 0f;
-        }
-        int destY, destH, rH;
-        float v;
-        if (drawH >= this.height) {
-            destY = 0; destH = this.height;
-            rH = Math.max(1, Math.min(customBgH, (int) Math.round(customBgH * (this.height / drawH))));
-            v = (customBgH - rH) * (float) clamp01(bgPosY);
-        } else {
-            destH = Math.max(1, (int) Math.round(drawH));
-            destY = (int) Math.round((this.height - destH) * clamp01(bgPosY));
-            rH = customBgH; v = 0f;
-        }
+    private void renderSingleBgTexture(DrawContext ctx, Identifier tex, int texW, int texH, float alpha) {
+        if (texW <= 0 || texH <= 0 || alpha <= 0.005f) return;
+        double sA = (double) this.width / Math.max(1, this.height), iA = (double) texW / Math.max(1, texH);
+        int rW, rH; float u, v;
+        if (iA > sA) { rH = texH; rW = Math.max(1, Math.min(texW, (int) Math.round(texH * sA))); u = (texW - rW) * 0.5f; v = 0f; }
+        else { rW = texW; rH = Math.max(1, Math.min(texH, (int) Math.round(texW / sA))); u = 0f; v = (texH - rH) * 0.42f; }
         int br = clampByte(Math.round(Math.min(1.0f, bgBrightness) * 255f));
         int tint = (clampByte(Math.round(255f * alpha)) << 24) | (br << 16) | (br << 8) | br;
-        ctx.drawTexture(RenderLayer::getGuiTextured, TEX_CUSTOM_BG, destX, destY, u, v, destW, destH, rW, rH, customBgW, customBgH, tint);
+        ctx.drawTexture(RenderLayer::getGuiTextured, tex, 0, 0, u, v, this.width, this.height, rW, rH, texW, texH, tint);
         if (bgBrightness > 1.005f) {
             int liftA = clampByte(Math.round((bgBrightness - 1.0f) * 0.45f * 255f * alpha));
-            if (liftA > 0) ctx.fill(destX, destY, destX + destW, destY + destH, (liftA << 24) | 0x00FFFFFF);
+            if (liftA > 0) ctx.fill(0, 0, this.width, this.height, (liftA << 24) | 0x00FFFFFF);
+        }
+    }
+
+    private void renderCustomBackground(DrawContext ctx, float alpha) {
+        if (!customBgAvailable || customBgW <= 0 || customBgH <= 0 || alpha <= 0.005f) return;
+        if (bgCrossfadeAlpha < 0.999f && customBgPrevTex != null && customBgPrevW > 0 && customBgPrevH > 0) {
+            float t = bgCrossfadeAlpha;
+            float eased = t * t * (3.0f - 2.0f * t);
+            renderSingleBgTexture(ctx, TEX_CUSTOM_BG_PREV, customBgPrevW, customBgPrevH, alpha);
+            renderSingleBgTexture(ctx, TEX_CUSTOM_BG, customBgW, customBgH, alpha * eased);
+        } else {
+            renderSingleBgTexture(ctx, TEX_CUSTOM_BG, customBgW, customBgH, alpha);
         }
     }
 
@@ -2098,7 +2112,7 @@ public class CarpetGuiScreen extends Screen {
         prewarmStarted = true;
         ensureSettingsLoaded(); ensureFavoritesLoaded(); ensurePresetsLoaded(); ensureModLangsLoaded();
         if (usePhotoBackground) {
-            if (bgRandom) prefetchNextRandomBgAsync();
+            if (bgRandom || bgSlideshowSec > 0) prefetchNextRandomBgAsync();
             else reloadCustomBackgroundIfNeeded();
         }
         Thread t = new Thread(() -> {
@@ -2669,7 +2683,7 @@ public class CarpetGuiScreen extends Screen {
         this.activeSettingsTab = tab;
         this.draggingWheel = this.draggingBright = this.draggingAlpha = this.draggingPickerListBar = this.draggingModal = false;
         this.draggingSndVol = this.draggingSndPitch = this.draggingSndLen = false;
-        this.draggingBgBlur = this.draggingBgDim = this.draggingBgBright = this.draggingBgPosX = this.draggingBgPosY = this.draggingBgScale = this.draggingBgPan = false;
+        this.draggingBgBlur = this.draggingBgDim = this.draggingBgBright = this.draggingBgSlide = false;
         layoutSettingsModal();
         selectColorSlot(this.activeColorSlot);
     }
@@ -2677,8 +2691,9 @@ public class CarpetGuiScreen extends Screen {
     private void closeSettingsModal(boolean saveColors) {
         this.draggingWheel = this.draggingBright = this.draggingAlpha = this.draggingPickerListBar = this.draggingModal = false;
         this.draggingSndVol = this.draggingSndPitch = this.draggingSndLen = false;
-        this.draggingBgBlur = this.draggingBgDim = this.draggingBgBright = this.draggingBgPosX = this.draggingBgPosY = this.draggingBgScale = this.draggingBgPan = false;
+        this.draggingBgBlur = this.draggingBgDim = this.draggingBgBright = this.draggingBgSlide = false;
         if (this.colorHexField != null) this.colorHexField.setFocused(false);
+        if (this.bgSlideField != null) this.bgSlideField.setFocused(false);
         if (saveColors) saveSettingsToDisk();
         else for (var e : this.pickerBackupColors.entrySet()) THEME_COLORS.put(e.getKey(), e.getValue());
         this.settingsModalOpen = false;
@@ -2689,14 +2704,17 @@ public class CarpetGuiScreen extends Screen {
         int prevX = this.modalX, prevY = this.modalY;
         this.draggingWheel = this.draggingBright = this.draggingAlpha = this.draggingPickerListBar = false;
         this.draggingSndVol = this.draggingSndPitch = this.draggingSndLen = false;
-        this.draggingBgBlur = this.draggingBgDim = this.draggingBgBright = this.draggingBgPosX = this.draggingBgPosY = this.draggingBgScale = this.draggingBgPan = false;
+        this.draggingBgBlur = this.draggingBgDim = this.draggingBgBright = this.draggingBgSlide = false;
         if (this.colorHexField != null) this.colorHexField.setFocused(false);
+        if (this.bgSlideField != null) this.bgSlideField.setFocused(false);
         this.activeSettingsTab = tab;
         if (tab == SettingsTab.COLOR) {
             this.blinkStartMs = System.currentTimeMillis();
             loadHsvFromArgb(rawCol(this.activeColorSlot));
             syncHexFieldFromCurrent();
             this.pickerTexDirty = true;
+        } else if (tab == SettingsTab.BG) {
+            syncBgSlideFieldFromCurrent();
         } else if (tab == SettingsTab.SOUND && sfxPreset == SoundPreset.CUSTOM) {
             GlassSoundEngine.rebuildBankIfNeeded(true);
         }
@@ -2757,6 +2775,13 @@ public class CarpetGuiScreen extends Screen {
         this.updatingHexField = false;
     }
 
+    private void syncBgSlideFieldFromCurrent() {
+        if (this.bgSlideField == null) return;
+        this.updatingHexField = true;
+        this.bgSlideField.setText(bgSlideshowSec <= 0 ? "0" : String.valueOf(bgSlideshowSec));
+        this.updatingHexField = false;
+    }
+
     private List<Integer> collectUsedColors() {
         Set<Integer> uniq = new LinkedHashSet<>();
         for (ColorSlot s : ColorSlot.values()) uniq.add(rawCol(s));
@@ -2776,7 +2801,7 @@ public class CarpetGuiScreen extends Screen {
             this.modalH = Math.min(162, Math.max(146, this.height - 20));
         } else if (this.activeSettingsTab == SettingsTab.BG) {
             this.modalW = Math.min(254, Math.max(216, this.width - 20));
-            this.modalH = Math.min(182, Math.max(166, this.height - 16));
+            this.modalH = Math.min(144, Math.max(132, this.height - 20));
         } else {
             this.modalW = Math.min(320, Math.max(250, this.width - 16));
             this.modalH = Math.min(176, Math.max(148, this.height - 16));
@@ -2902,14 +2927,17 @@ public class CarpetGuiScreen extends Screen {
             this.bgBrightBarX = barX; this.bgBrightBarY = this.bgDimBarY + 21; this.bgBrightBarW = barW; this.bgBrightBarH = 6;
             this.bgBrightRstX = rstX; this.bgBrightRstY = this.bgBrightBarY - 3;
 
-            this.bgPosXBarX = barX; this.bgPosXBarY = this.bgBrightBarY + 21; this.bgPosXBarW = barW; this.bgPosXBarH = 6;
-            this.bgPosXRstX = rstX; this.bgPosXRstY = this.bgPosXBarY - 3;
-
-            this.bgPosYBarX = barX; this.bgPosYBarY = this.bgPosXBarY + 21; this.bgPosYBarW = barW; this.bgPosYBarH = 6;
-            this.bgPosYRstX = rstX; this.bgPosYRstY = this.bgPosYBarY - 3;
-
-            this.bgScaleBarX = barX; this.bgScaleBarY = this.bgPosYBarY + 21; this.bgScaleBarW = barW; this.bgScaleBarH = 6;
-            this.bgScaleRstX = rstX; this.bgScaleRstY = this.bgScaleBarY - 3;
+            this.bgSlideBoxW = 34; this.bgSlideBoxH = 12;
+            this.bgSlideBoxX = rstX - 4 - this.bgSlideBoxW;
+            this.bgSlideBarX = barX; this.bgSlideBarY = this.bgBrightBarY + 21;
+            this.bgSlideBarW = Math.max(36, (this.bgSlideBoxX - 5) - barX); this.bgSlideBarH = 6;
+            this.bgSlideBoxY = this.bgSlideBarY - 3;
+            this.bgSlideRstX = rstX; this.bgSlideRstY = this.bgSlideBarY - 3;
+            if (this.bgSlideField != null) {
+                this.bgSlideField.setX(this.bgSlideBoxX + 4);
+                this.bgSlideField.setY(this.bgSlideBoxY + 2);
+                this.bgSlideField.setWidth(Math.max(16, this.bgSlideBoxW - 8));
+            }
 
             this.bgTabRandBtnX = lx; this.bgTabRandBtnY = footerY;
             this.bgTabRandBtnW = 72; this.bgTabRandBtnH = footerH;
@@ -3043,39 +3071,12 @@ public class CarpetGuiScreen extends Screen {
         bgBrightness = Math.round((0.4f + ratio * 1.0f) * 20f) / 20f;
     }
 
-    private void updateBgPosXFromMouse(double mx) {
-        bgPosX = (float) clamp01((mx - this.bgPosXBarX) / Math.max(1.0, (double) this.bgPosXBarW));
-    }
-
-    private void updateBgPosYFromMouse(double mx) {
-        bgPosY = (float) clamp01((mx - this.bgPosYBarX) / Math.max(1.0, (double) this.bgPosYBarW));
-    }
-
-    private void updateBgScaleFromMouse(double mx) {
-        float ratio = (float) clamp01((mx - this.bgScaleBarX) / Math.max(1.0, (double) this.bgScaleBarW));
-        bgScale = Math.round((0.20f + ratio * 2.30f) * 20f) / 20f;
-    }
-
-    private void panBgByDelta(double dx, double dy) {
-        if (!customBgAvailable || customBgW <= 0 || customBgH <= 0) return;
-        double coverScale = Math.max((double) this.width / customBgW, (double) this.height / customBgH);
-        float zoom = Math.max(0.20f, Math.min(2.50f, bgScale));
-        double drawW = customBgW * coverScale * zoom;
-        double drawH = customBgH * coverScale * zoom;
-        if (drawW >= this.width) {
-            int rW = Math.max(1, Math.min(customBgW, (int) Math.round(customBgW * (this.width / drawW))));
-            if (customBgW > rW) bgPosX = (float) clamp01(bgPosX - (dx * rW / Math.max(1.0, this.width)) / (customBgW - rW));
-        } else {
-            int destW = Math.max(1, (int) Math.round(drawW));
-            if (this.width > destW) bgPosX = (float) clamp01(bgPosX + dx / (this.width - destW));
-        }
-        if (drawH >= this.height) {
-            int rH = Math.max(1, Math.min(customBgH, (int) Math.round(customBgH * (this.height / drawH))));
-            if (customBgH > rH) bgPosY = (float) clamp01(bgPosY - (dy * rH / Math.max(1.0, this.height)) / (customBgH - rH));
-        } else {
-            int destH = Math.max(1, (int) Math.round(drawH));
-            if (this.height > destH) bgPosY = (float) clamp01(bgPosY + dy / (this.height - destH));
-        }
+    private void updateBgSlideFromMouse(double mx) {
+        float ratio = (float) clamp01((mx - this.bgSlideBarX) / Math.max(1.0, (double) this.bgSlideBarW));
+        bgSlideshowSec = Math.round(ratio * 120.0f);
+        bgSlideshowLastSwitchMs = System.currentTimeMillis();
+        syncBgSlideFieldFromCurrent();
+        if (bgSlideshowSec > 0 && usePhotoBackground) prefetchNextRandomBgAsync();
     }
 
     private void updatePickerListScrollFromMouse(double my) {
@@ -3215,23 +3216,25 @@ public class CarpetGuiScreen extends Screen {
                 (float) clamp01((bgBrightness - 0.4f) / 1.0f), usePhotoBackground ? 0xCC529BFF : 0x666C7A8E, mx, my);
         drawMiniResetBtn(ctx, this.bgBrightRstX, this.bgBrightRstY, Math.abs(bgBrightness - 1.0f) < 0.01f, mx, my);
 
-        drawSmoothText(ctx, String.format(Locale.ROOT, "%s %d%%", trUi("横位置", "Pos X"), Math.round(bgPosX * 100f)),
-                this.modalX + 8, this.bgPosXBarY - 1, 0xFFDCE6F4);
-        drawModalSlider(ctx, this.bgPosXBarX, this.bgPosXBarY, this.bgPosXBarW, this.bgPosXBarH,
-                (float) clamp01(bgPosX), usePhotoBackground ? 0xCC529BFF : 0x666C7A8E, mx, my);
-        drawMiniResetBtn(ctx, this.bgPosXRstX, this.bgPosXRstY, Math.abs(bgPosX - 0.5f) < 0.01f, mx, my);
-
-        drawSmoothText(ctx, String.format(Locale.ROOT, "%s %d%%", trUi("縦位置", "Pos Y"), Math.round(bgPosY * 100f)),
-                this.modalX + 8, this.bgPosYBarY - 1, 0xFFDCE6F4);
-        drawModalSlider(ctx, this.bgPosYBarX, this.bgPosYBarY, this.bgPosYBarW, this.bgPosYBarH,
-                (float) clamp01(bgPosY), usePhotoBackground ? 0xCC529BFF : 0x666C7A8E, mx, my);
-        drawMiniResetBtn(ctx, this.bgPosYRstX, this.bgPosYRstY, Math.abs(bgPosY - 0.42f) < 0.01f, mx, my);
-
-        drawSmoothText(ctx, String.format(Locale.ROOT, "%s %d%%", trUi("サイズ", "Scale"), Math.round(bgScale * 100f)),
-                this.modalX + 8, this.bgScaleBarY - 1, 0xFFDCE6F4);
-        drawModalSlider(ctx, this.bgScaleBarX, this.bgScaleBarY, this.bgScaleBarW, this.bgScaleBarH,
-                (float) clamp01((bgScale - 0.20f) / 2.30f), usePhotoBackground ? 0xCC529BFF : 0x666C7A8E, mx, my);
-        drawMiniResetBtn(ctx, this.bgScaleRstX, this.bgScaleRstY, Math.abs(bgScale - 1.0f) < 0.01f, mx, my);
+        String slideLabel = (bgSlideshowSec <= 0) ? trUi("スライド OFF", "Slide OFF") : String.format(Locale.ROOT, "%s %ds", trUi("スライド", "Slide"), bgSlideshowSec);
+        drawSmoothText(ctx, slideLabel, this.modalX + 8, this.bgSlideBarY - 1, 0xFFDCE6F4);
+        drawModalSlider(ctx, this.bgSlideBarX, this.bgSlideBarY, this.bgSlideBarW, this.bgSlideBarH,
+                (float) clamp01(bgSlideshowSec / 120.0f), (usePhotoBackground && bgSlideshowSec > 0) ? 0xCC529BFF : 0x666C7A8E, mx, my);
+        boolean slideF = this.bgSlideField != null && this.bgSlideField.isFocused();
+        drawGlassBox(ctx, this.bgSlideBoxX, this.bgSlideBoxY, this.bgSlideBoxW, this.bgSlideBoxH, 4,
+                slideF ? 0x661C2432 : 0x48141A24, slideF ? 0xDDFFFFFF : 0x70DCE8F8);
+        if (this.bgSlideField != null) {
+            if (slideF) {
+                this.bgSlideField.visible = true;
+                this.bgSlideField.render(ctx, mx, my, 0f);
+            } else {
+                this.bgSlideField.visible = false;
+                String boxTxt = bgSlideshowSec <= 0 ? "OFF" : (bgSlideshowSec + "s");
+                drawSmoothCenteredText(ctx, boxTxt, this.bgSlideBoxX + this.bgSlideBoxW * 0.5f, this.bgSlideBoxY + 2,
+                        bgSlideshowSec > 0 ? 0xFFE6F0FF : 0xFF8896AA);
+            }
+        }
+        drawMiniResetBtn(ctx, this.bgSlideRstX, this.bgSlideRstY, bgSlideshowSec == 0, mx, my);
 
         drawModalBtn(ctx, this.bgTabRandBtnX, this.bgTabRandBtnY, this.bgTabRandBtnW, this.bgTabRandBtnH,
                 bgRandom ? trUi("ランダム: ON", "Random: ON") : trUi("ランダム: OFF", "Random: OFF"),
@@ -3390,6 +3393,7 @@ public class CarpetGuiScreen extends Screen {
                 this.colorHexField.setText(""); playSfx(UiSfx.BACK); return true;
             }
             if (this.colorHexField != null) this.colorHexField.setFocused(false);
+            if (this.bgSlideField != null) this.bgSlideField.setFocused(false);
             return true;
         }
         if (btn != 0) return true;
@@ -3397,6 +3401,9 @@ public class CarpetGuiScreen extends Screen {
         boolean clickedHex = this.activeSettingsTab == SettingsTab.COLOR && this.colorHexField != null
                 && isInside(mx, my, this.hexBoxX, this.hexBoxY, this.hexBoxW, this.hexBoxH);
         if (!clickedHex && this.colorHexField != null) this.colorHexField.setFocused(false);
+        boolean clickedSlideBox = this.activeSettingsTab == SettingsTab.BG && this.bgSlideField != null
+                && isInside(mx, my, this.bgSlideBoxX, this.bgSlideBoxY, this.bgSlideBoxW, this.bgSlideBoxH);
+        if (!clickedSlideBox && this.bgSlideField != null) this.bgSlideField.setFocused(false);
 
         if (isInside(mx, my, this.modalCloseX, this.modalCloseY, this.modalCloseSize, this.modalCloseSize)) {
             playSfx(UiSfx.BACK); closeSettingsModal(false); return true;
@@ -3515,35 +3522,23 @@ public class CarpetGuiScreen extends Screen {
                 playSfx(UiSfx.BACK);
                 return true;
             }
-            if (isInside(mx, my, this.bgPosXBarX - 2, this.bgPosXBarY - 3, this.bgPosXBarW + 4, this.bgPosXBarH + 6)) {
-                this.draggingBgPosX = true;
-                updateBgPosXFromMouse(mx);
+            if (isInside(mx, my, this.bgSlideBarX - 2, this.bgSlideBarY - 3, this.bgSlideBarW + 4, this.bgSlideBarH + 6)) {
+                this.draggingBgSlide = true;
+                updateBgSlideFromMouse(mx);
                 return true;
             }
-            if (isInside(mx, my, this.bgPosXRstX, this.bgPosXRstY, BG_RST_BTN_SIZE, BG_RST_BTN_SIZE)) {
-                bgPosX = 0.5f;
-                saveSettingsToDisk();
-                playSfx(UiSfx.BACK);
+            if (clickedSlideBox && this.bgSlideField != null) {
+                this.bgSlideField.visible = true;
+                this.bgSlideField.setFocused(true);
+                this.bgSlideField.mouseClicked(mx, my, btn);
+                playSfx(UiSfx.TAP);
                 return true;
             }
-            if (isInside(mx, my, this.bgPosYBarX - 2, this.bgPosYBarY - 3, this.bgPosYBarW + 4, this.bgPosYBarH + 6)) {
-                this.draggingBgPosY = true;
-                updateBgPosYFromMouse(mx);
-                return true;
-            }
-            if (isInside(mx, my, this.bgPosYRstX, this.bgPosYRstY, BG_RST_BTN_SIZE, BG_RST_BTN_SIZE)) {
-                bgPosY = 0.42f;
-                saveSettingsToDisk();
-                playSfx(UiSfx.BACK);
-                return true;
-            }
-            if (isInside(mx, my, this.bgScaleBarX - 2, this.bgScaleBarY - 3, this.bgScaleBarW + 4, this.bgScaleBarH + 6)) {
-                this.draggingBgScale = true;
-                updateBgScaleFromMouse(mx);
-                return true;
-            }
-            if (isInside(mx, my, this.bgScaleRstX, this.bgScaleRstY, BG_RST_BTN_SIZE, BG_RST_BTN_SIZE)) {
-                bgScale = 1.0f;
+            if (isInside(mx, my, this.bgSlideRstX, this.bgSlideRstY, BG_RST_BTN_SIZE, BG_RST_BTN_SIZE)) {
+                bgSlideshowSec = 0;
+                bgSlideshowLastSwitchMs = System.currentTimeMillis();
+                syncBgSlideFieldFromCurrent();
+                if (!bgRandom) prefetchedBgPixels = null;
                 saveSettingsToDisk();
                 playSfx(UiSfx.BACK);
                 return true;
@@ -3551,7 +3546,7 @@ public class CarpetGuiScreen extends Screen {
             if (isInside(mx, my, this.bgTabRandBtnX, this.bgTabRandBtnY, this.bgTabRandBtnW, this.bgTabRandBtnH)) {
                 bgRandom = !bgRandom;
                 saveSettingsToDisk();
-                if (bgRandom && usePhotoBackground) prefetchNextRandomBgAsync();
+                if ((bgRandom || bgSlideshowSec > 0) && usePhotoBackground) prefetchNextRandomBgAsync();
                 else prefetchedBgPixels = null;
                 playSfx(UiSfx.TOGGLE);
                 return true;
@@ -3559,10 +3554,6 @@ public class CarpetGuiScreen extends Screen {
             if (isInside(mx, my, this.bgTabDoneBtnX, this.bgTabDoneBtnY, this.bgTabDoneBtnW, this.bgTabDoneBtnH)) {
                 playSfx(UiSfx.BACK);
                 closeSettingsModal(true);
-                return true;
-            }
-            if (!isInside(mx, my, this.modalX, this.modalY, this.modalW, this.modalH) && usePhotoBackground && customBgAvailable) {
-                this.draggingBgPan = true;
                 return true;
             }
             return true;
@@ -3669,7 +3660,7 @@ public class CarpetGuiScreen extends Screen {
         this.dissolveImage = null; this.dissolveTexture = null;
         this.capturedRgb = null; this.dissolveMask = null; this.dissolveField = null;
         this.tileMinField = null; this.tileMaxField = null; this.dissolveShards.clear();
-        if (bgRandom && usePhotoBackground) prefetchNextRandomBgAsync();
+        if ((bgRandom || bgSlideshowSec > 0) && usePhotoBackground) prefetchNextRandomBgAsync();
         super.removed();
     }
 
@@ -3985,7 +3976,9 @@ public class CarpetGuiScreen extends Screen {
     protected void init() {
         super.init();
         ensureChatFilterRegistered(); ensureSettingsLoaded(); ensureUiTextures();
-        if (!(bgRandom && usePhotoBackground && applyPrefetchedRandomBgIfReady())) {
+        bgSlideshowLastSwitchMs = System.currentTimeMillis();
+        bgCrossfadeAlpha = 1.0f;
+        if (!(bgRandom && usePhotoBackground && applyPrefetchedRandomBgIfReady(false))) {
             reloadCustomBackgroundIfNeeded();
         }
         lastBgPollMs = System.currentTimeMillis(); SmoothFont.ensureReady();
@@ -4036,6 +4029,20 @@ public class CarpetGuiScreen extends Screen {
                 int p = (clampByte(Math.round(this.pickerAlpha * 255f)) << 24) | (int) Long.parseLong(cl, 16);
                 THEME_COLORS.put(this.activeColorSlot, p); loadHsvFromArgb(p); this.pickerTexDirty = true;
             }
+        });
+        this.bgSlideField = createSmoothField(0, 0, 28, 8, "0");
+        this.bgSlideField.setDrawsBackground(false); this.bgSlideField.setMaxLength(4);
+        this.bgSlideField.setChangedListener(text -> {
+            if (this.updatingHexField || !this.settingsModalOpen || this.activeSettingsTab != SettingsTab.BG) return;
+            String clean = text.trim();
+            if (clean.isEmpty()) return;
+            try {
+                int sec = Math.max(0, Math.min(3600, Integer.parseInt(clean)));
+                bgSlideshowSec = sec;
+                bgSlideshowLastSwitchMs = System.currentTimeMillis();
+                if (bgSlideshowSec > 0 && usePhotoBackground) prefetchNextRandomBgAsync();
+                saveSettingsToDisk();
+            } catch (NumberFormatException ignored) {}
         });
         layoutSettingsModal();
         layoutBgPicker();
@@ -4317,9 +4324,19 @@ public class CarpetGuiScreen extends Screen {
         if (this.closing && !this.capturePending) { renderClosingDissolve(context); return; }
         if (!this.crystalMerged && cachedCrystalManagers != null) mergeCrystalManagers(cachedCrystalManagers);
 
+        if (bgCrossfadeAlpha < 1.0f) bgCrossfadeAlpha = Math.min(1.0f, bgCrossfadeAlpha + dt * 1.15f);
         if ((usePhotoBackground || this.bgPickerOpen) && !this.closing) {
             applyPendingBgIfReady();
             long nowMs = System.currentTimeMillis();
+            if (bgSlideshowSec > 0 && usePhotoBackground && customBgAvailable && !this.bgPickerOpen
+                    && nowMs - bgSlideshowLastSwitchMs >= bgSlideshowSec * 1000L) {
+                if (applyPrefetchedRandomBgIfReady(true)) {
+                    bgSlideshowLastSwitchMs = nowMs;
+                    prefetchNextRandomBgAsync();
+                } else {
+                    prefetchNextRandomBgAsync();
+                }
+            }
             if (nowMs - lastBgPollMs >= 600L) { lastBgPollMs = nowMs; reloadCustomBackgroundIfNeeded(); }
         }
         if (this.capturePending) this.capturedUiRects.clear();
@@ -4780,6 +4797,9 @@ public class CarpetGuiScreen extends Screen {
             if (this.activeSettingsTab == SettingsTab.COLOR && this.colorHexField != null && this.colorHexField.isFocused()
                     && ((chr >= '0' && chr <= '9') || (chr >= 'a' && chr <= 'f') || (chr >= 'A' && chr <= 'F')))
                 return this.colorHexField.charTyped(Character.toUpperCase(chr), modifiers);
+            if (this.activeSettingsTab == SettingsTab.BG && this.bgSlideField != null && this.bgSlideField.isFocused()
+                    && (chr >= '0' && chr <= '9'))
+                return this.bgSlideField.charTyped(chr, modifiers);
             return true;
         }
         if (searchField != null && !searchField.isFocused() && (valueEditField == null || !valueEditField.isFocused()) && !Character.isISOControl(chr)) {
@@ -4806,6 +4826,12 @@ public class CarpetGuiScreen extends Screen {
                     this.colorHexField.setFocused(false); syncHexFieldFromCurrent(); playSfx(UiSfx.TAP); return true;
                 }
                 return this.colorHexField.keyPressed(keyCode, scanCode, modifiers);
+            }
+            if (this.activeSettingsTab == SettingsTab.BG && this.bgSlideField != null && this.bgSlideField.isFocused()) {
+                if (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) {
+                    this.bgSlideField.setFocused(false); syncBgSlideFieldFromCurrent(); saveSettingsToDisk(); playSfx(UiSfx.TAP); return true;
+                }
+                return this.bgSlideField.keyPressed(keyCode, scanCode, modifiers);
             }
             return true;
         }
@@ -4991,10 +5017,7 @@ public class CarpetGuiScreen extends Screen {
                     if (this.draggingBgBlur) { updateBgBlurFromMouse(mx, false); return true; }
                     if (this.draggingBgDim) { updateBgDimFromMouse(mx); return true; }
                     if (this.draggingBgBright) { updateBgBrightFromMouse(mx); return true; }
-                    if (this.draggingBgPosX) { updateBgPosXFromMouse(mx); return true; }
-                    if (this.draggingBgPosY) { updateBgPosYFromMouse(mx); return true; }
-                    if (this.draggingBgScale) { updateBgScaleFromMouse(mx); return true; }
-                    if (this.draggingBgPan) { panBgByDelta(dx, dy); return true; }
+                    if (this.draggingBgSlide) { updateBgSlideFromMouse(mx); return true; }
                 } else if (this.activeSettingsTab == SettingsTab.COLOR) {
                     if (this.draggingWheel) { updateWheelFromMouse(mx, my); return true; }
                     if (this.draggingBright) { updateBrightFromMouse(mx); return true; }
@@ -5027,14 +5050,14 @@ public class CarpetGuiScreen extends Screen {
                 saveSettingsToDisk();
                 playSfx(UiSfx.TAP);
             }
-            if (this.draggingBgBlur || this.draggingBgDim || this.draggingBgBright || this.draggingBgPosX || this.draggingBgPosY || this.draggingBgScale || this.draggingBgPan) {
+            if (this.draggingBgBlur || this.draggingBgDim || this.draggingBgBright || this.draggingBgSlide) {
                 if (this.draggingBgBlur) rebuildCustomBgTextureIfNeeded(false);
                 saveSettingsToDisk();
-                if (!this.draggingBgPan) playSfx(UiSfx.TAP);
+                playSfx(UiSfx.TAP);
             }
             if (this.draggingWheel || this.draggingBright || this.draggingAlpha) this.blinkStartMs = System.currentTimeMillis();
             this.draggingSndVol = this.draggingSndPitch = this.draggingSndLen = false;
-        this.draggingBgBlur = this.draggingBgDim = this.draggingBgBright = this.draggingBgPosX = this.draggingBgPosY = this.draggingBgScale = this.draggingBgPan = false;
+        this.draggingBgBlur = this.draggingBgDim = this.draggingBgBright = this.draggingBgSlide = false;
             this.draggingWheel = this.draggingBright = this.draggingAlpha = this.draggingPickerListBar = this.draggingModal = false;
             return true;
         }
@@ -5066,8 +5089,11 @@ public class CarpetGuiScreen extends Screen {
         if (this.settingsModalOpen) {
             if (this.activeSettingsTab == SettingsTab.COLOR && isInside(mx, my, this.pickerListX, this.pickerListY, this.pickerListW, this.pickerListH)) {
                 this.pickerListScroll = (int) Math.max(0, Math.min(getPickerListMaxScroll(), this.pickerListScroll - vAmt * 18));
-            } else if (this.activeSettingsTab == SettingsTab.BG && !isInside(mx, my, this.modalX, this.modalY, this.modalW, this.modalH) && usePhotoBackground && customBgAvailable) {
-                bgScale = Math.max(0.20f, Math.min(2.50f, Math.round((bgScale + (float) (vAmt * 0.05)) * 20f) / 20f));
+            } else if (this.activeSettingsTab == SettingsTab.BG && isInside(mx, my, this.bgSlideBarX - 2, this.bgSlideBarY - 3, this.bgSlideBarW + 4, this.bgSlideBarH + 6)) {
+                bgSlideshowSec = Math.max(0, Math.min(3600, bgSlideshowSec + (vAmt > 0 ? 1 : -1)));
+                bgSlideshowLastSwitchMs = System.currentTimeMillis();
+                syncBgSlideFieldFromCurrent();
+                if (bgSlideshowSec > 0 && usePhotoBackground) prefetchNextRandomBgAsync();
                 saveSettingsToDisk();
             }
             return true;

@@ -172,6 +172,8 @@ public class CarpetGuiScreen extends Screen {
     private static float bgBlur = 0.0f, bgDim = 1.0f, bgBrightness = 1.0f;
     private static int customBgW = 0, customBgH = 0, customBgRawW = 0, customBgRawH = 0;
     private static int[] customBgRawPixels = null;
+    private static NativeImage customBgImg = null;
+    private static NativeImageBackedTexture customBgTex = null;
     private static float appliedBgBlur = -1.0f;
     private static long lastBgBlurUpdateMs = 0L;
     private static volatile boolean bgLoadingAsync = false;
@@ -192,7 +194,7 @@ public class CarpetGuiScreen extends Screen {
     private static volatile long suppressGameMsgUntilMs = 0L;
     private static boolean chatFilterRegistered = false;
     private static final float CLOSE_DURATION_SEC = 0.58f;
-    private static final int MAX_SHARDS = 180, DISSOLVE_TILE_SIZE = 16, DISSOLVE_MAX_DIM = 2560;
+    private static final int MAX_SHARDS = 180, DISSOLVE_TILE_SIZE = 12, DISSOLVE_MAX_DIM = 960;
 
     // 固定色（詳細パネル・検索欄・星・トグル・変更済み枠線等の標準表示色）
     private static final int FIX_TXT_MAIN = 0xFFF5F8FC;
@@ -268,6 +270,14 @@ public class CarpetGuiScreen extends Screen {
     private final Map<String, String> pendingChanges = new LinkedHashMap<>();
     private boolean permanentMode = true;
     private final Map<String, Float> knobAnim = new HashMap<>();
+    private final Map<String, String> cachedJpNames = new HashMap<>();
+    private final Map<Long, String> cachedRuleTrim = new HashMap<>();
+    private String cachedTrimLang = "";
+    private CarpetRule<?> cachedDetailRule = null;
+    private int cachedDetailW = -1;
+    private String cachedDetailLang = "";
+    private List<String> cachedTitleLines = Collections.emptyList(), cachedDescLines = Collections.emptyList();
+    private String cachedDetailTag = "";
     private long lastTimeNs = 0L;
     private float dt = 0.016f;
 
@@ -636,6 +646,11 @@ public class CarpetGuiScreen extends Screen {
         static void uploadAllDirty() {
             if (!available) return;
             for (AtlasPage p : PAGES) if (p.dirty) { p.texture.upload(); p.dirty = false; }
+        }
+
+        static float getCharWidth(char c, boolean title) {
+            if (c == '\r' || c == '\n' || !ensureReady()) return 0f;
+            return (float) (getOrBake(c, title).advanceReal / builtGuiScale);
         }
 
         static float getWidth(String s, boolean title) {
@@ -1729,31 +1744,6 @@ public class CarpetGuiScreen extends Screen {
         t.start();
     }
 
-    private static boolean registerCustomBg(MinecraftClient mc, BufferedImage src, String key, long lm) {
-        if (src == null || src.getWidth() <= 0 || src.getHeight() <= 0) return false;
-        int sw = src.getWidth(), sh = src.getHeight(), dw = sw, dh = sh;
-        if (sw > CUSTOM_BG_MAX_DIM || sh > CUSTOM_BG_MAX_DIM) {
-            double sc = Math.min((double) CUSTOM_BG_MAX_DIM / sw, (double) CUSTOM_BG_MAX_DIM / sh);
-            dw = Math.max(1, (int) Math.round(sw * sc)); dh = Math.max(1, (int) Math.round(sh * sc));
-        }
-        BufferedImage argb = new BufferedImage(dw, dh, BufferedImage.TYPE_INT_ARGB);
-        Graphics2D g = argb.createGraphics();
-        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
-        g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
-        g.drawImage(src, 0, 0, dw, dh, null); g.dispose();
-        int[] raw = new int[dw * dh];
-        argb.getRGB(0, 0, dw, dh, raw, 0, dw);
-        customBgRawPixels = raw;
-        customBgRawW = dw;
-        customBgRawH = dh;
-        customBgSourceKey = key;
-        customBgLastModified = lm;
-        customBgAvailable = true;
-        appliedBgBlur = -1.0f;
-        rebuildCustomBgTextureIfNeeded(true);
-        return true;
-    }
-
     private static synchronized void rebuildCustomBgTextureIfNeeded(boolean force) {
         if (!customBgAvailable || customBgRawPixels == null || customBgRawW <= 0 || customBgRawH <= 0) return;
         if (!force && Math.abs(bgBlur - appliedBgBlur) < 0.005f) return;
@@ -1761,14 +1751,7 @@ public class CarpetGuiScreen extends Screen {
         if (mc == null || mc.getTextureManager() == null) return;
         appliedBgBlur = bgBlur;
         if (bgBlur <= 0.01f) {
-            NativeImage img = new NativeImage(customBgRawW, customBgRawH, true);
-            for (int y = 0; y < customBgRawH; y++) {
-                int row = y * customBgRawW;
-                for (int x = 0; x < customBgRawW; x++) img.setColorArgb(x, y, customBgRawPixels[row + x]);
-            }
-            registerSmoothTex(mc, TEX_CUSTOM_BG, img);
-            customBgW = customBgRawW;
-            customBgH = customBgRawH;
+            uploadCustomBgPixels(mc, customBgRawPixels, customBgRawW, customBgRawH);
             return;
         }
         int maxD = 480;
@@ -1790,14 +1773,24 @@ public class CarpetGuiScreen extends Screen {
             boxBlurH(buf, tmp, bw, bh, rad);
             boxBlurV(tmp, buf, bw, bh, rad);
         }
-        NativeImage img = new NativeImage(bw, bh, true);
-        for (int y = 0; y < bh; y++) {
-            int row = y * bw;
-            for (int x = 0; x < bw; x++) img.setColorArgb(x, y, buf[row + x]);
+        uploadCustomBgPixels(mc, buf, bw, bh);
+    }
+
+    private static void uploadCustomBgPixels(MinecraftClient mc, int[] pixels, int w, int h) {
+        boolean reuse = (customBgImg != null && customBgTex != null && customBgImg.getWidth() == w && customBgImg.getHeight() == h);
+        NativeImage img = reuse ? customBgImg : new NativeImage(w, h, true);
+        for (int y = 0; y < h; y++) {
+            int row = y * w;
+            for (int x = 0; x < w; x++) img.setColorArgb(x, y, pixels[row + x]);
         }
-        registerSmoothTex(mc, TEX_CUSTOM_BG, img);
-        customBgW = bw;
-        customBgH = bh;
+        if (reuse) {
+            customBgTex.upload();
+        } else {
+            customBgImg = img;
+            customBgTex = registerSmoothTex(mc, TEX_CUSTOM_BG, img);
+        }
+        customBgW = w;
+        customBgH = h;
     }
 
     private static void boxBlurH(int[] src, int[] dst, int w, int h, int r) {
@@ -1882,10 +1875,10 @@ public class CarpetGuiScreen extends Screen {
             return (ellipsis && !c.equals(text) && c.length() > 2) ? c.substring(0, c.length() - 1) + "…" : c;
         }
         if (SmoothFont.getWidth(text, false) <= maxW) return text;
-        float lim = Math.max(0f, maxW - (ellipsis ? SmoothFont.getWidth("…", false) : 0f)), w = 0f;
+        float lim = Math.max(0f, maxW - (ellipsis ? SmoothFont.getCharWidth('…', false) : 0f)), w = 0f;
         int end = 0;
         for (int i = 0; i < text.length(); i++) {
-            float cw = SmoothFont.getWidth(String.valueOf(text.charAt(i)), false);
+            float cw = SmoothFont.getCharWidth(text.charAt(i), false);
             if (w + cw > lim) break;
             w += cw; end = i + 1;
         }
@@ -1915,7 +1908,7 @@ public class CarpetGuiScreen extends Screen {
                 float w = 0f; int i = st, sp = -1;
                 while (i < len) {
                     char c = para.charAt(i);
-                    float cw = SmoothFont.getWidth(String.valueOf(c), title);
+                    float cw = SmoothFont.getCharWidth(c, title);
                     if (w + cw > lim && i > st) break;
                     w += cw; if (c == ' ') sp = i; i++;
                 }
@@ -3492,7 +3485,7 @@ public class CarpetGuiScreen extends Screen {
                 }
             }
             NativeImageBackedTexture tex = new NativeImageBackedTexture(img);
-            tex.setFilter(!exact, false);
+            tex.setFilter(true, false);
             this.client.getTextureManager().registerTexture(TEX_DISSOLVE, tex);
             this.dissolveImage = img; this.dissolveTexture = tex; this.dissolveRngState = s1 ^ 0x5A5A5A5A;
             if (this.searchField != null) this.searchField.visible = false;
@@ -3876,9 +3869,25 @@ public class CarpetGuiScreen extends Screen {
 
     private String extractJapaneseNameOnly(String raw) {
         if (isEn()) return raw;
-        String full = CarpetGuiTranslations.getRuleName(raw);
-        int idx = full.lastIndexOf(" (");
-        return (idx > 0 && full.endsWith(")")) ? full.substring(0, idx) : full;
+        return cachedJpNames.computeIfAbsent(raw, k -> {
+            String full = CarpetGuiTranslations.getRuleName(k);
+            int idx = full.lastIndexOf(" (");
+            return (idx > 0 && full.endsWith(")")) ? full.substring(0, idx) : full;
+        });
+    }
+
+    private String getTrimmedRuleStr(String str, int maxW, boolean isTitle) {
+        if (!appLang.equals(cachedTrimLang)) {
+            cachedRuleTrim.clear();
+            cachedTrimLang = appLang;
+        }
+        long key = (((long) str.hashCode()) << 32) ^ (((long) maxW) << 1) ^ (isTitle ? 1L : 0L);
+        String hit = cachedRuleTrim.get(key);
+        if (hit != null) return hit;
+        String res = trimSmoothText(str, maxW, true);
+        if (cachedRuleTrim.size() > 2048) cachedRuleTrim.clear();
+        cachedRuleTrim.put(key, res);
+        return res;
     }
 
     private void updateFilteredRules() {
@@ -4215,10 +4224,10 @@ public class CarpetGuiScreen extends Screen {
 
             int availW = Math.max(10, sepX - rW - 34);
             if (isEn()) {
-                drawSmoothText(ctx, trimSmoothText(rule.name(), availW, true), 22, y + 9.5f, uiCol(ColorSlot.RULE_JP));
+                drawSmoothText(ctx, getTrimmedRuleStr(rule.name(), availW, false), 22, y + 9.5f, uiCol(ColorSlot.RULE_JP));
             } else {
-                drawSmoothText(ctx, trimSmoothText(extractJapaneseNameOnly(rule.name()), availW, true), 22, y + 5f, uiCol(ColorSlot.RULE_JP));
-                drawSmoothText(ctx, trimSmoothText(rule.name(), availW, true), 22, y + 14f, uiCol(ColorSlot.RULE_EN));
+                drawSmoothText(ctx, getTrimmedRuleStr(extractJapaneseNameOnly(rule.name()), availW, true), 22, y + 5f, uiCol(ColorSlot.RULE_JP));
+                drawSmoothText(ctx, getTrimmedRuleStr(rule.name(), availW, false), 22, y + 14f, uiCol(ColorSlot.RULE_EN));
             }
             if (isOn || isOff) drawToggleSwitch(ctx, rule.name(), sepX - 6, y + boxH / 2, isOn);
             else if (fVal != null) drawSmoothText(ctx, fVal, vX, y + (boxH - 8) * 0.5f, uiCol(ColorSlot.RULE_JP));
@@ -4261,16 +4270,26 @@ public class CarpetGuiScreen extends Screen {
 
         int cTop = pY + 6, cBot = pY + pH - 6, cView = Math.max(10, cBot - cTop);
         if (selectedRule != null) {
-            String title = getRuleTitleText(selectedRule.name());
-            String defLabel = trUi("デフォルト: ", "Default: ");
-            String tag = "[" + detectModSource(selectedRule) + "]  " + defLabel + RuleHelper.toRuleString(selectedRule.defaultValue());
-            String desc = getLocalizedDescription(selectedRule);
-            if (SmoothFont.ensureReady()) {
-                SmoothFont.ensureChars(title, true); SmoothFont.ensureChars(tag, false); SmoothFont.ensureChars(desc, false);
-                SmoothFont.uploadAllDirty();
+            int wrapW = Math.max(40, pW - 20);
+            if (selectedRule != cachedDetailRule || wrapW != cachedDetailW || !appLang.equals(cachedDetailLang)) {
+                String title = getRuleTitleText(selectedRule.name());
+                String defLabel = trUi("デフォルト: ", "Default: ");
+                String tag = "[" + detectModSource(selectedRule) + "]  " + defLabel + RuleHelper.toRuleString(selectedRule.defaultValue());
+                String desc = getLocalizedDescription(selectedRule);
+                if (SmoothFont.ensureReady()) {
+                    SmoothFont.ensureChars(title, true); SmoothFont.ensureChars(tag, false); SmoothFont.ensureChars(desc, false);
+                    SmoothFont.uploadAllDirty();
+                }
+                cachedTitleLines = wrapSmoothLines(title, wrapW, true);
+                cachedDescLines = wrapSmoothLines(desc, wrapW, false);
+                cachedDetailTag = trimSmoothText(tag, wrapW, false);
+                cachedDetailRule = selectedRule;
+                cachedDetailW = wrapW;
+                cachedDetailLang = appLang;
             }
-            List<String> tLines = wrapSmoothLines(title, Math.max(40, pW - 20), true);
-            List<String> dLines = wrapSmoothLines(desc, pW - 20, false);
+            String tag = cachedDetailTag;
+            List<String> tLines = cachedTitleLines;
+            List<String> dLines = cachedDescLines;
             int step = 9, totalH = 2 + tLines.size() * step + 15 + dLines.size() * step;
             this.detailMaxScroll = Math.max(0, totalH - cView);
             this.detailScrollOffset = Math.max(0, Math.min(this.detailMaxScroll, this.detailScrollOffset));
@@ -4279,7 +4298,7 @@ public class CarpetGuiScreen extends Screen {
             int curY = pY + 8 - this.detailScrollOffset;
             for (String l : tLines) { if (curY + step >= cTop && curY <= cBot) drawSmoothText(ctx, l, pX + 8, curY, FIX_TXT_MAIN, true); curY += step; }
             curY += 3;
-            if (curY + step >= cTop && curY <= cBot) drawSmoothText(ctx, trimSmoothText(tag, pW - 20, false), pX + 8, curY, FIX_SKY);
+            if (curY + step >= cTop && curY <= cBot) drawSmoothText(ctx, tag, pX + 8, curY, FIX_SKY);
             curY += 12;
             for (String l : dLines) { if (curY + step >= cTop && curY <= cBot && !l.isEmpty()) drawSmoothText(ctx, l, pX + 8, curY, FIX_TXT_SUB); curY += step; }
             ctx.disableScissor();

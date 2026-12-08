@@ -2972,9 +2972,15 @@ public class CarpetGuiScreen extends Screen {
             if (sel) drawGlassBox(ctx, this.pickerListX + 2, iy, itemRight - (this.pickerListX + 2), PICKER_ITEM_H - 1, 4, 0xA82D5A88, 0xFF88CCFF);
             else if (hov) drawNineSlice(ctx, TEX_GLASS_FILL, this.pickerListX + 2, iy, itemRight - (this.pickerListX + 2), PICKER_ITEM_H - 1, 4, 0x38FFFFFF);
 
+            int rstSz = 9, rstX = itemRight - rstSz - 1, rstY = iy + 1;
+            boolean isDef = (rawCol(sl) == sl.defaultColor);
+            boolean rHov = hov && mx >= rstX - 1 && mx < itemRight;
             drawSwatchCell(ctx, this.pickerListX + 5, iy + 3, 6, rawCol(sl), 0xAAFFFFFF);
-            drawSmoothText(ctx, trimSmoothText(sl.label(), Math.max(12, itemRight - (this.pickerListX + 15)), true),
+            drawSmoothText(ctx, trimSmoothText(sl.label(), Math.max(12, rstX - (this.pickerListX + 15)), true),
                     this.pickerListX + 13, iy + 1.8f, sel ? 0xFFFFFFFF : 0xFFD4DEE9);
+            if (rHov) drawNineSlice(ctx, TEX_GLASS_FILL, rstX, rstY, rstSz, rstSz, 3, 0x55FFFFFF);
+            drawResetIcon(ctx, rstX + 1, rstY + 1, rstSz - 2,
+                    rHov ? 0xFFFFFFFF : (isDef ? 0x48A0AEC0 : 0xFFE6F0FF));
         }
         ctx.disableScissor();
 
@@ -3252,7 +3258,15 @@ public class CarpetGuiScreen extends Screen {
             int idx = (int) ((my - (this.pickerListY + 2) + this.pickerListScroll) / PICKER_ITEM_H);
             ColorSlot[] slots = ColorSlot.values();
             if (idx >= 0 && idx < slots.length) {
-                selectColorSlot(slots[idx]); playSfx(UiSfx.TAP);
+                int itemRight = this.pickerListX + this.pickerListW - 6;
+                if (mx >= itemRight - 11 && mx < itemRight) {
+                    ColorSlot target = slots[idx];
+                    if (target == this.activeColorSlot) applyArgbToActiveSlot(target.defaultColor);
+                    else THEME_COLORS.put(target, target.defaultColor);
+                    playSfx(UiSfx.BACK);
+                } else {
+                    selectColorSlot(slots[idx]); playSfx(UiSfx.TAP);
+                }
             }
             return true;
         }

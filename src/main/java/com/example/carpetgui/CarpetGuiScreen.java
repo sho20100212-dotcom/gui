@@ -29,7 +29,6 @@ import org.lwjgl.opengl.GL11;
 
 import javax.imageio.ImageIO;
 import javax.sound.sampled.AudioFormat;
-import javax.sound.sampled.AudioInputStream;
 import javax.sound.sampled.AudioSystem;
 import javax.sound.sampled.DataLine;
 import javax.sound.sampled.SourceDataLine;
@@ -112,40 +111,10 @@ public class CarpetGuiScreen extends Screen {
     // 言語設定（「ja」または「en」）
     private static String appLang = "ja";
 
-    // サウンド設定
-    private enum SoundPreset {
-        GLASS("glass", "ガラス", "Glass"),
-        SOFT("soft", "ソフト", "Soft"),
-        CLICK("click", "メカニカル", "Click"),
-        RETRO("retro", "レトロ", "Retro"),
-        CUSTOM("custom", "カスタム", "Custom");
-
-        final String id, jaLabel, enLabel;
-        SoundPreset(String id, String jaLabel, String enLabel) {
-            this.id = id;
-            this.jaLabel = jaLabel;
-            this.enLabel = enLabel;
-        }
-        String label() { return isEn() ? enLabel : jaLabel; }
-        static SoundPreset fromId(String s) {
-            if (s != null) {
-                for (SoundPreset p : values()) if (p.id.equalsIgnoreCase(s.trim())) return p;
-            }
-            return GLASS;
-        }
-    }
-
-    private static boolean sfxEnabled = true;
-    private static float sfxVolume = 0.85f;
-    private static float sfxPitch = 1.0f;
-    private static float sfxLength = 1.0f;
-    private static SoundPreset sfxPreset = SoundPreset.GLASS;
-
     // 「設定」モーダル内のタブ定義
     private enum SettingsTab {
         COLOR("カラー", "Color"),
-        LANG("言語", "Lang"),
-        SOUND("サウンド", "Sound");
+        LANG("言語", "Lang");
 
         final String jaLabel, enLabel;
         SettingsTab(String jaLabel, String enLabel) {
@@ -156,7 +125,6 @@ public class CarpetGuiScreen extends Screen {
     }
 
     private record SettingsTabRect(SettingsTab tab, int x, int y, int w, int h) {}
-    private record SoundPresetRect(SoundPreset preset, int x, int y, int w, int h) {}
 
     private static final int CUSTOM_BG_MAX_DIM = 1920;
     private static boolean usePhotoBackground = true, settingsLoaded = false, customBgAvailable = false;
@@ -277,7 +245,7 @@ public class CarpetGuiScreen extends Screen {
     private int presetStatusSlot = 1, presetStatusCount = 0;
     private long presetStatusExpireMs = 0L;
 
-    // 「設定」モーダル（カラー / 言語 / サウンド）
+    // 「設定」モーダル（タブ切替対応）
     private boolean settingsModalOpen = false;
     private SettingsTab activeSettingsTab = SettingsTab.COLOR;
     private final List<SettingsTabRect> settingsTabRects = new ArrayList<>();
@@ -299,18 +267,6 @@ public class CarpetGuiScreen extends Screen {
     // 言語タブ用ボタン矩形
     private int langJpBtnX, langJpBtnY, langEnBtnX, langEnBtnY, langChoiceBtnW, langChoiceBtnH;
     private int langCloseBtnX, langCloseBtnY, langCloseBtnW, langCloseBtnH;
-
-    // サウンドタブ用矩形＆ドラッグ状態
-    private int sndToggleBtnX, sndToggleBtnY, sndToggleBtnW, sndToggleBtnH;
-    private int sndVolBarX, sndVolBarY, sndVolBarW, sndVolBarH;
-    private int sndPitchBarX, sndPitchBarY, sndPitchBarW, sndPitchBarH;
-    private int sndLenBarX, sndLenBarY, sndLenBarW, sndLenBarH;
-    private int sndFolderBtnX, sndFolderBtnY, sndFolderBtnW, sndFolderBtnH;
-    private int sndResetBtnX, sndResetBtnY, sndResetBtnW, sndResetBtnH;
-    private int sndTestBtnX, sndTestBtnY, sndTestBtnW, sndTestBtnH;
-    private int sndDoneBtnX, sndDoneBtnY, sndDoneBtnW, sndDoneBtnH;
-    private final List<SoundPresetRect> sndPresetRects = new ArrayList<>();
-    private boolean draggingSndVol = false, draggingSndPitch = false, draggingSndLen = false;
 
     private int modalX, modalY, modalW, modalH, modalCloseX, modalCloseY, modalCloseSize;
     private int pickerListX, pickerListY, pickerListW, pickerListH;
@@ -637,128 +593,35 @@ public class CarpetGuiScreen extends Screen {
         }
     }
 
-    // カスタムサウンドエンジン（プリセット4種・ピッチ＆長さ調整・カスタムWAV対応）
-    private static Path getSoundFolder() { return FabricLoader.getInstance().getConfigDir().resolve("carpetgui-sfx"); }
-
+    // カスタムタクティルサウンドエンジン
     private static final class GlassSoundEngine {
         private static final float SR = 44100f;
         private static final int CHUNK = 512;
         private static final EnumMap<UiSfx, float[]> BANK = new EnumMap<>(UiSfx.class);
         private static final ConcurrentLinkedQueue<ActiveVoice> INCOMING = new ConcurrentLinkedQueue<>();
         private static final Object LOCK = new Object();
-        private static volatile boolean threadStarted = false, failed = false;
-        private static volatile String builtSignature = "";
+        private static volatile boolean initialized = false, failed = false;
 
         private static final class ActiveVoice {
             final float[] data; final float gain; int pos = 0;
             ActiveVoice(float[] d, float g) { data = d; gain = g; }
         }
 
-        private static String currentSignature() {
-            return String.format(Locale.ROOT, "%s|%.3f|%.3f", sfxPreset.id, sfxPitch, sfxLength);
-        }
-
-        static synchronized void rebuildBankIfNeeded(boolean force) {
-            String sig = currentSignature();
-            if (!force && sig.equals(builtSignature) && !BANK.isEmpty()) return;
-            builtSignature = sig;
-            BANK.clear();
-
-            if (sfxPreset == SoundPreset.CUSTOM) {
-                loadCustomBank();
-                return;
-            }
-            for (UiSfx sfx : UiSfx.values()) {
-                float[] raw = synthesizePreset(sfxPreset, sfx);
-                BANK.put(sfx, applyPitchAndLength(raw, sfxPitch, sfxLength));
-            }
-        }
-
-        private static void loadCustomBank() {
-            Path dir = getSoundFolder();
-            float[] shared = tryLoadWavMono44k(dir.resolve("custom.wav"));
-            for (UiSfx sfx : UiSfx.values()) {
-                String name = sfx.name().toLowerCase(Locale.ROOT) + ".wav";
-                float[] specific = tryLoadWavMono44k(dir.resolve(name));
-                float[] base = specific != null ? specific : shared;
-                if (base == null || base.length == 0) base = synthesizePreset(SoundPreset.GLASS, sfx);
-                BANK.put(sfx, applyPitchAndLength(base, sfxPitch, sfxLength));
-            }
-        }
-
-        private static float[] tryLoadWavMono44k(Path path) {
-            if (!Files.isRegularFile(path)) return null;
-            try (AudioInputStream rawIn = AudioSystem.getAudioInputStream(path.toFile())) {
-                AudioFormat targetFmt = new AudioFormat(SR, 16, 1, true, false);
-                try (AudioInputStream in = AudioSystem.getAudioInputStream(targetFmt, rawIn)) {
-                    byte[] bytes = in.readAllBytes();
-                    int samples = Math.min(bytes.length / 2, (int) (SR * 3.0f));
-                    float[] out = new float[samples];
-                    for (int i = 0; i < samples; i++) {
-                        int lo = bytes[i * 2] & 0xFF;
-                        int hi = bytes[i * 2 + 1];
-                        short s = (short) ((hi << 8) | lo);
-                        out[i] = s / 32768f;
-                    }
-                    return out;
-                }
-            } catch (Throwable ignored) {
-                return null;
-            }
-        }
-
-        private static float[] applyPitchAndLength(float[] src, float pitch, float lenScale) {
-            if (src == null || src.length == 0) return new float[0];
-            float p = Math.max(0.5f, Math.min(1.8f, pitch));
-            float l = Math.max(0.5f, Math.min(1.8f, lenScale));
-            if (Math.abs(p - 1.0f) < 0.01f && Math.abs(l - 1.0f) < 0.01f) return src;
-
-            // ピッチ変更（リサンプリング）
-            int pitchedLen = Math.max(16, Math.round(src.length / p));
-            float[] pitched = new float[pitchedLen];
-            for (int i = 0; i < pitchedLen; i++) {
-                double pos = i * p;
-                int i0 = (int) pos;
-                int i1 = Math.min(src.length - 1, i0 + 1);
-                float frac = (float) (pos - i0);
-                pitched[i] = src[i0] + (src[i1] - src[i0]) * frac;
-            }
-
-            // 長さ変更（短縮時は末尾フェードアウト、延長時は減衰余韻追加）
-            int outLen = Math.max(16, Math.round(pitchedLen * l));
-            float[] out = new float[outLen];
-            if (outLen <= pitchedLen) {
-                System.arraycopy(pitched, 0, out, 0, outLen);
-                int fade = Math.min(outLen, Math.max(12, outLen / 4));
-                for (int i = 0; i < fade; i++) {
-                    out[outLen - 1 - i] *= (i / (float) fade);
-                }
-            } else {
-                System.arraycopy(pitched, 0, out, 0, pitchedLen);
-                int tailStart = Math.max(1, pitchedLen - 64);
-                int tailSpan = pitchedLen - tailStart;
-                int extra = outLen - pitchedLen;
-                for (int i = 0; i < extra; i++) {
-                    float env = (float) Math.exp(-3.6 * i / Math.max(1, extra)) * (1f - (float) i / Math.max(1, extra));
-                    out[pitchedLen + i] = pitched[tailStart + (i % tailSpan)] * env * 0.45f;
-                }
-            }
-            return out;
-        }
-
-        private static synchronized void startThreadIfNeeded() {
-            if (threadStarted) return;
-            threadStarted = true;
-            Thread t = new Thread(GlassSoundEngine::mixerLoop, "CarpetGui-TactileAudio");
-            t.setDaemon(true);
-            t.start();
+        private static synchronized void initIfNeeded() {
+            if (initialized) return;
+            initialized = true;
+            try {
+                BANK.put(UiSfx.TAP, synthTap()); BANK.put(UiSfx.TOGGLE, synthToggle());
+                BANK.put(UiSfx.STAR, synthStar()); BANK.put(UiSfx.BACK, synthBack()); BANK.put(UiSfx.CLOSE, synthClose());
+                Thread t = new Thread(GlassSoundEngine::mixerLoop, "CarpetGui-TactileAudio");
+                t.setDaemon(true); t.start();
+            } catch (Throwable ignored) { failed = true; }
         }
 
         static void play(UiSfx sfx, float vol) {
-            if (failed || !sfxEnabled || vol <= 0.005f) return;
-            rebuildBankIfNeeded(false);
-            startThreadIfNeeded();
-            float[] d = BANK.get(sfx); if (d == null || d.length == 0) return;
+            if (failed || vol <= 0.005f) return;
+            initIfNeeded();
+            float[] d = BANK.get(sfx); if (d == null) return;
             INCOMING.add(new ActiveVoice(d, Math.min(1f, vol)));
             synchronized (LOCK) { LOCK.notify(); }
         }
@@ -798,40 +661,6 @@ public class CarpetGuiScreen extends Screen {
             }
         }
 
-        private static float[] synthesizePreset(SoundPreset preset, UiSfx sfx) {
-            return switch (preset) {
-                case SOFT -> switch (sfx) {
-                    case TAP -> synthSoftTap();
-                    case TOGGLE -> synthSoftToggle();
-                    case STAR -> synthSoftStar();
-                    case BACK -> synthSoftBack();
-                    case CLOSE -> synthSoftClose();
-                };
-                case CLICK -> switch (sfx) {
-                    case TAP -> synthClickTap();
-                    case TOGGLE -> synthClickToggle();
-                    case STAR -> synthClickStar();
-                    case BACK -> synthClickBack();
-                    case CLOSE -> synthClickClose();
-                };
-                case RETRO -> switch (sfx) {
-                    case TAP -> synthRetroTap();
-                    case TOGGLE -> synthRetroToggle();
-                    case STAR -> synthRetroStar();
-                    case BACK -> synthRetroBack();
-                    case CLOSE -> synthRetroClose();
-                };
-                default -> switch (sfx) {
-                    case TAP -> synthTap();
-                    case TOGGLE -> synthToggle();
-                    case STAR -> synthStar();
-                    case BACK -> synthBack();
-                    case CLOSE -> synthClose();
-                };
-            };
-        }
-
-        // 1. ガラス（標準）
         private static float[] synthTap() {
             int n = (int) (SR * 0.026f); float[] b = new float[n]; Random r = new Random(101); double ph = 0, lp = 0, hp = 0;
             for (int i = 0; i < n; i++) {
@@ -894,201 +723,14 @@ public class CarpetGuiScreen extends Screen {
             }
             return b;
         }
-
-        // 2. ソフト（水滴・木琴風）
-        private static float[] synthSoftTap() {
-            int n = (int) (SR * 0.042f); float[] b = new float[n]; double ph = 0;
-            for (int i = 0; i < n; i++) {
-                double t = i / (double) SR;
-                ph += 2 * Math.PI * (420 + 280 * Math.exp(-t * 95)) / SR;
-                b[i] = (float) (Math.sin(ph) * Math.min(1, t / 0.003) * Math.exp(-t * 90) * 0.48);
-            }
-            return b;
-        }
-
-        private static float[] synthSoftToggle() {
-            int n = (int) (SR * 0.085f); float[] b = new float[n]; double p1 = 0, p2 = 0;
-            for (int i = 0; i < n; i++) {
-                double t = i / (double) SR;
-                p1 += 2 * Math.PI * (392 + 120 * Math.exp(-t * 110)) / SR;
-                double s = Math.sin(p1) * Math.min(1, t / 0.003) * Math.exp(-t * 80) * 0.42;
-                double t2 = t - 0.022;
-                if (t2 > 0) {
-                    p2 += 2 * Math.PI * (523.25 + 140 * Math.exp(-t2 * 100)) / SR;
-                    s += Math.sin(p2) * Math.min(1, t2 / 0.003) * Math.exp(-t2 * 65) * 0.45;
-                }
-                b[i] = (float) s;
-            }
-            return b;
-        }
-
-        private static float[] synthSoftStar() {
-            int n = (int) (SR * 0.16f); float[] b = new float[n]; double p1 = 0, p2 = 0;
-            for (int i = 0; i < n; i++) {
-                double t = i / (double) SR;
-                p1 += 2 * Math.PI * 523.25 / SR;
-                double s = Math.sin(p1) * Math.min(1, t / 0.005) * Math.exp(-t * 28) * 0.34;
-                double t2 = t - 0.036;
-                if (t2 > 0) {
-                    p2 += 2 * Math.PI * 783.99 / SR;
-                    s += Math.sin(p2) * Math.min(1, t2 / 0.005) * Math.exp(-t2 * 24) * 0.36;
-                }
-                b[i] = (float) s;
-            }
-            return b;
-        }
-
-        private static float[] synthSoftBack() {
-            int n = (int) (SR * 0.055f); float[] b = new float[n]; double ph = 0;
-            for (int i = 0; i < n; i++) {
-                double t = i / (double) SR;
-                ph += 2 * Math.PI * (360 - 140 * (t / 0.055)) / SR;
-                b[i] = (float) (Math.sin(ph) * Math.min(1, t / 0.004) * Math.exp(-t * 68) * 0.44);
-            }
-            return b;
-        }
-
-        private static float[] synthSoftClose() {
-            int n = (int) (SR * 0.24f); float[] b = new float[n]; Random r = new Random(505); double lp = 0;
-            for (int i = 0; i < n; i++) {
-                double t = i / (double) SR;
-                lp += (r.nextDouble() * 2 - 1 - lp) * 0.04;
-                b[i] = (float) (lp * Math.min(1, t / 0.04) * Math.exp(-t * 12) * 0.45);
-            }
-            return b;
-        }
-
-        // 3. メカニカル（キースイッチ風）
-        private static float[] synthClickTap() {
-            int n = (int) (SR * 0.022f); float[] b = new float[n]; Random r = new Random(606); double ph = 0;
-            for (int i = 0; i < n; i++) {
-                double t = i / (double) SR;
-                ph += 2 * Math.PI * (920 + 1400 * Math.exp(-t * 500)) / SR;
-                double imp = (r.nextDouble() * 2 - 1) * Math.exp(-t * 1400) * 0.85;
-                b[i] = (float) ((imp + Math.sin(ph) * Math.exp(-t * 340) * 0.45) * 0.68);
-            }
-            return b;
-        }
-
-        private static float[] synthClickToggle() {
-            int n = (int) (SR * 0.055f); float[] b = new float[n]; Random r = new Random(707); double p1 = 0, p2 = 0;
-            for (int i = 0; i < n; i++) {
-                double t = i / (double) SR;
-                p1 += 2 * Math.PI * 1100 / SR;
-                double s = ((r.nextDouble() * 2 - 1) * Math.exp(-t * 1500) * 0.75 + Math.sin(p1) * Math.exp(-t * 360) * 0.35);
-                double t2 = t - 0.016;
-                if (t2 > 0) {
-                    p2 += 2 * Math.PI * 1450 / SR;
-                    s += ((r.nextDouble() * 2 - 1) * Math.exp(-t2 * 1300) * 0.80 + Math.sin(p2) * Math.exp(-t2 * 300) * 0.42);
-                }
-                b[i] = (float) (s * 0.62);
-            }
-            return b;
-        }
-
-        private static float[] synthClickStar() {
-            int n = (int) (SR * 0.11f); float[] b = new float[n]; double p1 = 0, p2 = 0;
-            for (int i = 0; i < n; i++) {
-                double t = i / (double) SR;
-                p1 += 2 * Math.PI * 1174.66 / SR;
-                double s = Math.sin(p1) * Math.min(1, t / 0.001) * Math.exp(-t * 55) * 0.36;
-                double t2 = t - 0.025;
-                if (t2 > 0) {
-                    p2 += 2 * Math.PI * 1567.98 / SR;
-                    s += Math.sin(p2) * Math.min(1, t2 / 0.001) * Math.exp(-t2 * 45) * 0.38;
-                }
-                b[i] = (float) s;
-            }
-            return b;
-        }
-
-        private static float[] synthClickBack() {
-            int n = (int) (SR * 0.030f); float[] b = new float[n]; Random r = new Random(808); double ph = 0;
-            for (int i = 0; i < n; i++) {
-                double t = i / (double) SR;
-                ph += 2 * Math.PI * (520 + 600 * Math.exp(-t * 380)) / SR;
-                b[i] = (float) (((r.nextDouble() * 2 - 1) * Math.exp(-t * 1100) * 0.7 + Math.sin(ph) * Math.exp(-t * 240) * 0.4) * 0.62);
-            }
-            return b;
-        }
-
-        private static float[] synthClickClose() {
-            int n = (int) (SR * 0.16f); float[] b = new float[n]; Random r = new Random(909);
-            for (int i = 0; i < n; i++) {
-                double t = i / (double) SR;
-                double burst = ((i % 420) < 35) ? (r.nextDouble() * 2 - 1) * 0.55 : 0.0;
-                b[i] = (float) (burst * Math.exp(-t * 18));
-            }
-            return b;
-        }
-
-        // 4. レトロ（8bit風）
-        private static float[] synthRetroTap() {
-            int n = (int) (SR * 0.032f); float[] b = new float[n]; double ph = 0;
-            for (int i = 0; i < n; i++) {
-                double t = i / (double) SR;
-                ph += 2 * Math.PI * (t < 0.014 ? 660 : 990) / SR;
-                double sq = Math.sin(ph) >= 0 ? 1.0 : -1.0;
-                b[i] = (float) (sq * Math.exp(-t * 60) * 0.22);
-            }
-            return b;
-        }
-
-        private static float[] synthRetroToggle() {
-            int n = (int) (SR * 0.068f); float[] b = new float[n]; double ph = 0;
-            for (int i = 0; i < n; i++) {
-                double t = i / (double) SR;
-                double freq = t < 0.022 ? 523.25 : (t < 0.044 ? 659.25 : 783.99);
-                ph += 2 * Math.PI * freq / SR;
-                double sq = Math.sin(ph) >= 0 ? 1.0 : -1.0;
-                b[i] = (float) (sq * Math.exp(-t * 32) * 0.22);
-            }
-            return b;
-        }
-
-        private static float[] synthRetroStar() {
-            int n = (int) (SR * 0.15f); float[] b = new float[n]; double ph = 0;
-            for (int i = 0; i < n; i++) {
-                double t = i / (double) SR;
-                double freq = t < 0.035 ? 587.33 : (t < 0.07 ? 783.99 : (t < 0.105 ? 987.77 : 1174.66));
-                ph += 2 * Math.PI * freq / SR;
-                double sq = Math.sin(ph) >= 0 ? 1.0 : -1.0;
-                b[i] = (float) (sq * Math.exp(-t * 18) * 0.20);
-            }
-            return b;
-        }
-
-        private static float[] synthRetroBack() {
-            int n = (int) (SR * 0.055f); float[] b = new float[n]; double ph = 0;
-            for (int i = 0; i < n; i++) {
-                double t = i / (double) SR;
-                ph += 2 * Math.PI * (t < 0.026 ? 520 : 340) / SR;
-                double sq = Math.sin(ph) >= 0 ? 1.0 : -1.0;
-                b[i] = (float) (sq * Math.exp(-t * 42) * 0.22);
-            }
-            return b;
-        }
-
-        private static float[] synthRetroClose() {
-            int n = (int) (SR * 0.18f); float[] b = new float[n]; double ph = 0;
-            for (int i = 0; i < n; i++) {
-                double t = i / (double) SR;
-                ph += 2 * Math.PI * (620 - 440 * (t / 0.18)) / SR;
-                double sq = Math.sin(ph) >= 0 ? 1.0 : -1.0;
-                b[i] = (float) (sq * Math.exp(-t * 14) * 0.20);
-            }
-            return b;
-        }
     }
 
     private void playSfx(UiSfx sfx) {
-        if (!sfxEnabled || sfxVolume <= 0.005f) return;
-        float master = (this.client != null && this.client.options != null)
-                ? this.client.options.getSoundVolume(SoundCategory.MASTER) : 1.0f;
-        GlassSoundEngine.play(sfx, Math.min(1f, sfxVolume * Math.max(0.15f, master)));
+        GlassSoundEngine.play(sfx, (this.client != null && this.client.options != null)
+                ? this.client.options.getSoundVolume(SoundCategory.MASTER) : 0.8f);
     }
 
-    // 設定・言語・サウンド・写真フォルダ・背景画像管理
+    // 設定・言語・写真フォルダ・背景画像管理
     private static Path getSettingsFile() { return FabricLoader.getInstance().getConfigDir().resolve("carpetgui-settings.json"); }
     private static Path getBackgroundFolder() { return FabricLoader.getInstance().getConfigDir().resolve("carpetgui-bg"); }
 
@@ -1132,11 +774,6 @@ public class CarpetGuiScreen extends Screen {
                 if (obj.has("selectedBackground")) selectedBgKey = obj.get("selectedBackground").getAsString();
                 if (obj.has("language")) appLang = normalizeLang(obj.get("language").getAsString());
                 else if (obj.has("uiLanguage")) appLang = normalizeLang(obj.get("uiLanguage").getAsString());
-                if (obj.has("sfxEnabled")) sfxEnabled = obj.get("sfxEnabled").getAsBoolean();
-                if (obj.has("sfxVolume")) sfxVolume = (float) clamp01(obj.get("sfxVolume").getAsDouble());
-                if (obj.has("sfxPitch")) sfxPitch = Math.max(0.5f, Math.min(1.8f, obj.get("sfxPitch").getAsFloat()));
-                if (obj.has("sfxLength")) sfxLength = Math.max(0.5f, Math.min(1.8f, obj.get("sfxLength").getAsFloat()));
-                if (obj.has("sfxPreset")) sfxPreset = SoundPreset.fromId(obj.get("sfxPreset").getAsString());
                 for (ColorSlot s : ColorSlot.values()) {
                     Integer v = parseHexColor(obj, s.jsonKey);
                     if (v == null) v = parseHexColor(obj, s.legacyKey);
@@ -1153,11 +790,6 @@ public class CarpetGuiScreen extends Screen {
             StringBuilder sb = new StringBuilder("{\n  \"usePhotoBackground\": ").append(usePhotoBackground);
             sb.append(",\n  \"selectedBackground\": \"").append(escapeJson(selectedBgKey)).append("\"");
             sb.append(",\n  \"language\": \"").append(escapeJson(appLang)).append("\"");
-            sb.append(",\n  \"sfxEnabled\": ").append(sfxEnabled);
-            sb.append(",\n  \"sfxVolume\": ").append(String.format(Locale.ROOT, "%.3f", sfxVolume));
-            sb.append(",\n  \"sfxPitch\": ").append(String.format(Locale.ROOT, "%.3f", sfxPitch));
-            sb.append(",\n  \"sfxLength\": ").append(String.format(Locale.ROOT, "%.3f", sfxLength));
-            sb.append(",\n  \"sfxPreset\": \"").append(escapeJson(sfxPreset.id)).append("\"");
             for (ColorSlot s : ColorSlot.values()) {
                 sb.append(",\n  \"").append(s.jsonKey).append("\": \"").append(String.format(Locale.ROOT, "%08X", rawCol(s))).append("\"");
             }
@@ -1165,9 +797,9 @@ public class CarpetGuiScreen extends Screen {
         } catch (IOException ignored) {}
     }
 
-    private static void openDirectory(Path dir) {
+    private static void openBackgroundFolder() {
         try {
-            Files.createDirectories(dir);
+            Path dir = getBackgroundFolder(); Files.createDirectories(dir);
             try {
                 Object os = Util.getOperatingSystem();
                 for (Class<?> t : new Class<?>[]{Path.class, File.class}) {
@@ -1178,9 +810,6 @@ public class CarpetGuiScreen extends Screen {
             new ProcessBuilder(osN.contains("win") ? "explorer.exe" : (osN.contains("mac") ? "open" : "xdg-open"), dir.toAbsolutePath().toString()).start();
         } catch (Throwable ignored) {}
     }
-
-    private static void openBackgroundFolder() { openDirectory(getBackgroundFolder()); }
-    private static void openSoundFolder() { openDirectory(getSoundFolder()); }
 
     private static boolean isSupportedImageFile(Path p) {
         if (!Files.isRegularFile(p)) return false;
@@ -1913,7 +1542,7 @@ public class CarpetGuiScreen extends Screen {
         return true;
     }
 
-    // --- 「設定」モーダル（カラー / 言語 / サウンド） ---
+    // --- 「設定」モーダル（カラータブ / 言語タブ） ---
 
     private void openSettingsModal(SettingsTab tab) {
         clearTextFieldFocus();
@@ -1924,16 +1553,14 @@ public class CarpetGuiScreen extends Screen {
         this.settingsModalOpen = true;
         this.activeSettingsTab = tab;
         this.draggingWheel = this.draggingBright = this.draggingAlpha = this.draggingPickerListBar = this.draggingModal = false;
-        this.draggingSndVol = this.draggingSndPitch = this.draggingSndLen = false;
         layoutSettingsModal();
         selectColorSlot(this.activeColorSlot);
     }
 
-    private void closeSettingsModal(boolean saveColors) {
+    private void closeSettingsModal(boolean save) {
         this.draggingWheel = this.draggingBright = this.draggingAlpha = this.draggingPickerListBar = this.draggingModal = false;
-        this.draggingSndVol = this.draggingSndPitch = this.draggingSndLen = false;
         if (this.colorHexField != null) this.colorHexField.setFocused(false);
-        if (saveColors) saveSettingsToDisk();
+        if (save) saveSettingsToDisk();
         else for (var e : this.pickerBackupColors.entrySet()) THEME_COLORS.put(e.getKey(), e.getValue());
         this.settingsModalOpen = false;
     }
@@ -1941,7 +1568,6 @@ public class CarpetGuiScreen extends Screen {
     private void switchSettingsTab(SettingsTab tab) {
         if (this.activeSettingsTab == tab) return;
         this.draggingWheel = this.draggingBright = this.draggingAlpha = this.draggingPickerListBar = false;
-        this.draggingSndVol = this.draggingSndPitch = this.draggingSndLen = false;
         if (this.colorHexField != null) this.colorHexField.setFocused(false);
         this.activeSettingsTab = tab;
         if (tab == SettingsTab.COLOR) {
@@ -1949,8 +1575,6 @@ public class CarpetGuiScreen extends Screen {
             loadHsvFromArgb(rawCol(this.activeColorSlot));
             syncHexFieldFromCurrent();
             this.pickerTexDirty = true;
-        } else if (tab == SettingsTab.SOUND && sfxPreset == SoundPreset.CUSTOM) {
-            GlassSoundEngine.rebuildBankIfNeeded(true);
         }
         layoutSettingsModal();
     }
@@ -2015,16 +1639,9 @@ public class CarpetGuiScreen extends Screen {
     }
 
     private void layoutSettingsModal() {
-        if (this.activeSettingsTab == SettingsTab.LANG) {
-            this.modalW = Math.min(182, Math.max(152, this.width - 24));
-            this.modalH = Math.min(96, Math.max(84, this.height - 24));
-        } else if (this.activeSettingsTab == SettingsTab.SOUND) {
-            this.modalW = Math.min(254, Math.max(216, this.width - 20));
-            this.modalH = Math.min(144, Math.max(128, this.height - 20));
-        } else {
-            this.modalW = Math.min(286, Math.max(230, this.width - 20));
-            this.modalH = Math.min(154, Math.max(138, this.height - 20));
-        }
+        boolean isLang = (this.activeSettingsTab == SettingsTab.LANG);
+        this.modalW = isLang ? Math.min(182, Math.max(152, this.width - 24)) : Math.min(286, Math.max(230, this.width - 20));
+        this.modalH = isLang ? Math.min(96, Math.max(84, this.height - 24)) : Math.min(154, Math.max(138, this.height - 20));
 
         int baseX = (this.width - this.modalW) / 2;
         int baseY = (this.height - this.modalH) / 2;
@@ -2044,7 +1661,7 @@ public class CarpetGuiScreen extends Screen {
         this.settingsTabRects.clear();
         int tabX = this.modalX + 7, tabY = this.modalY + 3, tabH = 12, tabGap = 3;
         for (SettingsTab st : SettingsTab.values()) {
-            int tw = Math.max(32, textWidth(st.label()) + 10);
+            int tw = Math.max(38, textWidth(st.label()) + 14);
             this.settingsTabRects.add(new SettingsTabRect(st, tabX, tabY, tw, tabH));
             tabX += tw + tabGap;
         }
@@ -2052,7 +1669,7 @@ public class CarpetGuiScreen extends Screen {
         int footerH = 13, footerY = this.modalY + this.modalH - footerH - 5;
         int topY = this.modalY + 18, availH = Math.max(82, (footerY - 4) - topY);
 
-        if (this.activeSettingsTab == SettingsTab.LANG) {
+        if (isLang) {
             int pairGap = 4, btnW = 36, btnH = 13;
             int rightEdge = this.modalX + this.modalW - 8;
             this.langChoiceBtnW = btnW;
@@ -2066,69 +1683,6 @@ public class CarpetGuiScreen extends Screen {
             this.langCloseBtnH = footerH;
             this.langCloseBtnX = this.modalX + this.modalW - 8 - this.langCloseBtnW;
             this.langCloseBtnY = footerY;
-        } else if (this.activeSettingsTab == SettingsTab.SOUND) {
-            int lx = this.modalX + 8;
-            int rx = this.modalX + this.modalW - 8;
-            int innerW = rx - lx;
-
-            // 1行目：効果音ON/OFF + 音量スライダー
-            this.sndToggleBtnX = lx;
-            this.sndToggleBtnY = topY + 2;
-            this.sndToggleBtnW = 54;
-            this.sndToggleBtnH = 13;
-
-            this.sndVolBarX = this.sndToggleBtnX + this.sndToggleBtnW + 8;
-            this.sndVolBarW = Math.max(60, rx - this.sndVolBarX);
-            this.sndVolBarY = this.sndToggleBtnY + 6;
-            this.sndVolBarH = 6;
-
-            // 2行目：プリセット音色（5ボタン横並び）
-            this.sndPresetRects.clear();
-            SoundPreset[] presets = SoundPreset.values();
-            int pGap = 3;
-            int pY = topY + 20;
-            int pH = 13;
-            int pW = (innerW - pGap * (presets.length - 1)) / presets.length;
-            int curPX = lx;
-            for (int i = 0; i < presets.length; i++) {
-                int w = (i == presets.length - 1) ? (rx - curPX) : pW;
-                this.sndPresetRects.add(new SoundPresetRect(presets[i], curPX, pY, w, pH));
-                curPX += w + pGap;
-            }
-
-            // 3〜4行目：音程（ピッチ）＆余韻（長さ）スライダー
-            int barX = lx + 64;
-            int barW = Math.max(60, rx - barX);
-            this.sndPitchBarX = barX;
-            this.sndPitchBarY = pY + 21;
-            this.sndPitchBarW = barW;
-            this.sndPitchBarH = 6;
-
-            this.sndLenBarX = barX;
-            this.sndLenBarY = this.sndPitchBarY + 17;
-            this.sndLenBarW = barW;
-            this.sndLenBarH = 6;
-
-            // フッター：フォルダを開く / 初期化 / 試聴 / 完了
-            this.sndFolderBtnX = lx;
-            this.sndFolderBtnY = footerY;
-            this.sndFolderBtnW = 62;
-            this.sndFolderBtnH = footerH;
-
-            this.sndResetBtnX = this.sndFolderBtnX + this.sndFolderBtnW + 4;
-            this.sndResetBtnY = footerY;
-            this.sndResetBtnW = 38;
-            this.sndResetBtnH = footerH;
-
-            this.sndDoneBtnW = 42;
-            this.sndDoneBtnH = footerH;
-            this.sndDoneBtnX = rx - this.sndDoneBtnW;
-            this.sndDoneBtnY = footerY;
-
-            this.sndTestBtnW = 38;
-            this.sndTestBtnH = footerH;
-            this.sndTestBtnX = this.sndDoneBtnX - 4 - this.sndTestBtnW;
-            this.sndTestBtnY = footerY;
         } else {
             this.pickerListX = this.modalX + 7;
             this.pickerListY = topY;
@@ -2221,20 +1775,6 @@ public class CarpetGuiScreen extends Screen {
     private void updateBrightFromMouse(double mx) { this.pickerVal = (float) clamp01((mx - this.brightBarX) / Math.max(1.0, (double) this.brightBarW)); applyCurrentPickerColor(); }
     private void updateAlphaFromMouse(double mx) { this.pickerAlpha = (float) clamp01((mx - this.alphaBarX) / Math.max(1.0, (double) this.alphaBarW)); applyCurrentPickerColor(); }
 
-    private void updateSndVolFromMouse(double mx) {
-        sfxVolume = (float) clamp01((mx - this.sndVolBarX) / Math.max(1.0, (double) this.sndVolBarW));
-    }
-
-    private void updateSndPitchFromMouse(double mx) {
-        float ratio = (float) clamp01((mx - this.sndPitchBarX) / Math.max(1.0, (double) this.sndPitchBarW));
-        sfxPitch = Math.round((0.5f + ratio * 1.3f) * 20f) / 20f;
-    }
-
-    private void updateSndLenFromMouse(double mx) {
-        float ratio = (float) clamp01((mx - this.sndLenBarX) / Math.max(1.0, (double) this.sndLenBarW));
-        sfxLength = Math.round((0.5f + ratio * 1.3f) * 20f) / 20f;
-    }
-
     private void updatePickerListScrollFromMouse(double my) {
         int maxS = getPickerListMaxScroll(); if (maxS <= 0) return;
         int tTop = this.pickerListY + 3, tH = this.pickerListH - 6;
@@ -2274,8 +1814,6 @@ public class CarpetGuiScreen extends Screen {
 
         if (this.activeSettingsTab == SettingsTab.LANG) {
             renderLangTabContent(ctx, mx, my);
-        } else if (this.activeSettingsTab == SettingsTab.SOUND) {
-            renderSoundTabContent(ctx, mx, my);
         } else {
             renderColorTabContent(ctx, mx, my, delta);
         }
@@ -2297,61 +1835,6 @@ public class CarpetGuiScreen extends Screen {
         int bd = sel ? 0xFFAAD4FF : (hov ? 0xDDFFFFFF : 0x88DCE8F8);
         drawGlassBox(ctx, x, y, w, h, 5, bg, bd);
         drawSmoothCenteredText(ctx, label, x + w * 0.5f, y + (h - 8) * 0.5f, sel ? 0xFFFFFFFF : 0xFFD4DEE9);
-    }
-
-    private void renderSoundTabContent(DrawContext ctx, int mx, int my) {
-        // 1行目：効果音ON/OFF + 音量スライダー
-        String onOffLbl = sfxEnabled ? trUi("音: ON", "SFX: ON") : trUi("音: OFF", "SFX: OFF");
-        drawModalBtn(ctx, this.sndToggleBtnX, this.sndToggleBtnY, this.sndToggleBtnW, this.sndToggleBtnH,
-                onOffLbl, sfxEnabled ? 0xFF6EE7A0 : 0xFFFF8A8A, mx, my, false);
-
-        String volTxt = trUi("音量: ", "Vol: ") + Math.round(sfxVolume * 100f) + "%";
-        drawSmoothText(ctx, volTxt, this.sndVolBarX, this.sndVolBarY - 8, 0xFFDCE6F4);
-        drawModalSlider(ctx, this.sndVolBarX, this.sndVolBarY, this.sndVolBarW, this.sndVolBarH, sfxVolume,
-                sfxEnabled ? 0xCC529BFF : 0x666C7A8E, mx, my);
-
-        // 2行目：プリセット音色
-        for (SoundPresetRect pr : this.sndPresetRects) {
-            boolean sel = (pr.preset == sfxPreset);
-            boolean hov = !this.draggingModal && isInside(mx, my, pr.x, pr.y, pr.w, pr.h);
-            int bg = sel ? 0xB83D82E8 : (hov ? 0x8C3A4658 : 0x68242D3B);
-            int bd = sel ? 0xFFAAD4FF : (hov ? 0xDDFFFFFF : 0x88DCE8F8);
-            drawGlassBox(ctx, pr.x, pr.y, pr.w, pr.h, 5, bg, bd);
-            drawSmoothCenteredText(ctx, trimSmoothText(pr.preset.label(), Math.max(12, pr.w - 4), false),
-                    pr.x + pr.w * 0.5f, pr.y + (pr.h - 8) * 0.5f, sel ? 0xFFFFFFFF : 0xFFD4DEE9);
-        }
-
-        // 3行目：音程（ピッチ）
-        drawSmoothText(ctx, String.format(Locale.ROOT, "%s %.2fx", trUi("音程", "Pitch"), sfxPitch),
-                this.modalX + 8, this.sndPitchBarY - 1, 0xFFDCE6F4);
-        float pitchRatio = (float) clamp01((sfxPitch - 0.5f) / 1.3f);
-        drawModalSlider(ctx, this.sndPitchBarX, this.sndPitchBarY, this.sndPitchBarW, this.sndPitchBarH, pitchRatio, 0xCC529BFF, mx, my);
-
-        // 4行目：余韻（長さ）
-        drawSmoothText(ctx, String.format(Locale.ROOT, "%s %.2fx", trUi("長さ", "Length"), sfxLength),
-                this.modalX + 8, this.sndLenBarY - 1, 0xFFDCE6F4);
-        float lenRatio = (float) clamp01((sfxLength - 0.5f) / 1.3f);
-        drawModalSlider(ctx, this.sndLenBarX, this.sndLenBarY, this.sndLenBarW, this.sndLenBarH, lenRatio, 0xCC529BFF, mx, my);
-
-        // フッターボタン
-        drawModalBtn(ctx, this.sndFolderBtnX, this.sndFolderBtnY, this.sndFolderBtnW, this.sndFolderBtnH,
-                trUi("フォルダを開く", "Open Folder"), 0xFFD4DEE9, mx, my, false);
-        drawModalBtn(ctx, this.sndResetBtnX, this.sndResetBtnY, this.sndResetBtnW, this.sndResetBtnH,
-                trUi("戻す", "Reset"), 0xFFFFC8A2, mx, my, false);
-        drawModalBtn(ctx, this.sndTestBtnX, this.sndTestBtnY, this.sndTestBtnW, this.sndTestBtnH,
-                trUi("試聴", "Test"), 0xFF9FD0FF, mx, my, false);
-        drawModalBtn(ctx, this.sndDoneBtnX, this.sndDoneBtnY, this.sndDoneBtnW, this.sndDoneBtnH,
-                trUi("完了", "Done"), 0xFFFFFFFF, mx, my, true);
-    }
-
-    private void drawModalSlider(DrawContext ctx, int x, int y, int w, int h, float ratio, int fillCol, int mx, int my) {
-        boolean hov = !this.draggingModal && isInside(mx, my, x - 2, y - 3, w + 4, h + 6);
-        ctx.fill(x, y, x + w, y + h, 0x7818202C);
-        ctx.drawBorder(x, y, w, h, hov ? 0xDDFFFFFF : 0x88DCE8F8);
-        int fw = Math.round((float) clamp01(ratio) * w);
-        if (fw > 0) ctx.fill(x + 1, y + 1, x + Math.min(w - 1, fw), y + h - 1, fillCol);
-        int mk = x + Math.round((float) clamp01(ratio) * Math.max(0, w - 3));
-        ctx.fill(mk, y - 2, mk + 3, y + h + 2, 0xFFF5F8FC);
     }
 
     private void renderColorTabContent(DrawContext ctx, int mx, int my, float delta) {
@@ -2493,66 +1976,6 @@ public class CarpetGuiScreen extends Screen {
             }
             if (isInside(mx, my, this.langCloseBtnX, this.langCloseBtnY, this.langCloseBtnW, this.langCloseBtnH)) {
                 playSfx(UiSfx.BACK); closeSettingsModal(true); return true;
-            }
-            return true;
-        }
-
-        if (this.activeSettingsTab == SettingsTab.SOUND) {
-            if (isInside(mx, my, this.sndToggleBtnX, this.sndToggleBtnY, this.sndToggleBtnW, this.sndToggleBtnH)) {
-                sfxEnabled = !sfxEnabled;
-                saveSettingsToDisk();
-                if (sfxEnabled) playSfx(UiSfx.TOGGLE);
-                return true;
-            }
-            for (SoundPresetRect pr : this.sndPresetRects) {
-                if (isInside(mx, my, pr.x, pr.y, pr.w, pr.h)) {
-                    sfxPreset = pr.preset;
-                    GlassSoundEngine.rebuildBankIfNeeded(true);
-                    saveSettingsToDisk();
-                    playSfx(UiSfx.TOGGLE);
-                    return true;
-                }
-            }
-            if (isInside(mx, my, this.sndVolBarX - 2, this.sndVolBarY - 3, this.sndVolBarW + 4, this.sndVolBarH + 6)) {
-                this.draggingSndVol = true;
-                updateSndVolFromMouse(mx);
-                return true;
-            }
-            if (isInside(mx, my, this.sndPitchBarX - 2, this.sndPitchBarY - 3, this.sndPitchBarW + 4, this.sndPitchBarH + 6)) {
-                this.draggingSndPitch = true;
-                updateSndPitchFromMouse(mx);
-                return true;
-            }
-            if (isInside(mx, my, this.sndLenBarX - 2, this.sndLenBarY - 3, this.sndLenBarW + 4, this.sndLenBarH + 6)) {
-                this.draggingSndLen = true;
-                updateSndLenFromMouse(mx);
-                return true;
-            }
-            if (isInside(mx, my, this.sndFolderBtnX, this.sndFolderBtnY, this.sndFolderBtnW, this.sndFolderBtnH)) {
-                openSoundFolder();
-                playSfx(UiSfx.TAP);
-                return true;
-            }
-            if (isInside(mx, my, this.sndResetBtnX, this.sndResetBtnY, this.sndResetBtnW, this.sndResetBtnH)) {
-                sfxEnabled = true;
-                sfxVolume = 0.85f;
-                sfxPitch = 1.0f;
-                sfxLength = 1.0f;
-                sfxPreset = SoundPreset.GLASS;
-                GlassSoundEngine.rebuildBankIfNeeded(true);
-                saveSettingsToDisk();
-                playSfx(UiSfx.BACK);
-                return true;
-            }
-            if (isInside(mx, my, this.sndTestBtnX, this.sndTestBtnY, this.sndTestBtnW, this.sndTestBtnH)) {
-                GlassSoundEngine.rebuildBankIfNeeded(true);
-                playSfx(UiSfx.TOGGLE);
-                return true;
-            }
-            if (isInside(mx, my, this.sndDoneBtnX, this.sndDoneBtnY, this.sndDoneBtnW, this.sndDoneBtnH)) {
-                playSfx(UiSfx.BACK);
-                closeSettingsModal(true);
-                return true;
             }
             return true;
         }
@@ -2968,7 +2391,7 @@ public class CarpetGuiScreen extends Screen {
     protected void init() {
         super.init();
         ensureChatFilterRegistered(); ensureSettingsLoaded(); ensureUiTextures(); reloadCustomBackgroundIfNeeded();
-        lastBgPollMs = System.currentTimeMillis(); SmoothFont.ensureReady(); GlassSoundEngine.rebuildBankIfNeeded(false);
+        lastBgPollMs = System.currentTimeMillis(); SmoothFont.ensureReady(); GlassSoundEngine.initIfNeeded();
         lastTimeNs = System.nanoTime(); ensureFavoritesLoaded(); ensurePresetsLoaded(); ensureModLangsLoaded();
         loadRulesFromCarpet();
 
@@ -3022,8 +2445,8 @@ public class CarpetGuiScreen extends Screen {
         updateFilteredRules();
 
         StringBuilder warm = new StringBuilder(
-                "すべて変更済みプリセット永続的一時キャンセル変更を保存選択肢デフォルトオンオフ適用件空背景写真ワールド設定カラー言語サウンド明るさ不透明度完了戻す全初期化使用中の色コピー済貼付選択フォルダを開く閉じるありません内蔵音量音程長さ試聴ガラスソフトメカニカルレトロカスタムJPEN"
-                        + "AllModifiedPresetsPermanentTempCancelSaveOptionsDefaultOnOffAppliedEmptyBackgroundPhotoWorldSettingsColorLangSoundBrightnessOpacityDoneResetAllUsedColorsCopiedPasteSelectOpenFolderCloseNoimagesBuilt-inLanguageSFXVolPitchLengthTestGlassSoftClickRetroCustomJPEN");
+                "すべて変更済みプリセット永続的一時キャンセル変更を保存選択肢デフォルトオンオフ適用件空背景写真ワールド設定カラー言語明るさ不透明度完了戻す全初期化使用中の色コピー済貼付選択フォルダを開く閉じるありません内蔵JPEN"
+                        + "AllModifiedPresetsPermanentTempCancelSaveOptionsDefaultOnOffAppliedEmptyBackgroundPhotoWorldSettingsColorLangBrightnessOpacityDoneResetAllUsedColorsCopiedPasteSelectOpenFolderCloseNoimagesBuilt-inLanguageJPEN");
         for (ColorSlot s : ColorSlot.values()) warm.append(s.jaLabel).append(s.enLabel);
         for (SettingsTab st : SettingsTab.values()) warm.append(st.jaLabel).append(st.enLabel);
         SmoothFont.ensureChars(warm.toString(), false);
@@ -3889,11 +3312,7 @@ public class CarpetGuiScreen extends Screen {
                     layoutSettingsModal();
                     return true;
                 }
-                if (this.activeSettingsTab == SettingsTab.SOUND) {
-                    if (this.draggingSndVol) { updateSndVolFromMouse(mx); return true; }
-                    if (this.draggingSndPitch) { updateSndPitchFromMouse(mx); return true; }
-                    if (this.draggingSndLen) { updateSndLenFromMouse(mx); return true; }
-                } else if (this.activeSettingsTab == SettingsTab.COLOR) {
+                if (this.activeSettingsTab == SettingsTab.COLOR) {
                     if (this.draggingWheel) { updateWheelFromMouse(mx, my); return true; }
                     if (this.draggingBright) { updateBrightFromMouse(mx); return true; }
                     if (this.draggingAlpha) { updateAlphaFromMouse(mx); return true; }
@@ -3912,13 +3331,7 @@ public class CarpetGuiScreen extends Screen {
         if (this.closing) return true;
         if (this.bgPickerOpen) { this.draggingBgListBar = this.draggingBgModal = false; return true; }
         if (this.settingsModalOpen) {
-            if (this.draggingSndVol || this.draggingSndPitch || this.draggingSndLen) {
-                GlassSoundEngine.rebuildBankIfNeeded(true);
-                saveSettingsToDisk();
-                playSfx(UiSfx.TAP);
-            }
             if (this.draggingWheel || this.draggingBright || this.draggingAlpha) this.blinkStartMs = System.currentTimeMillis();
-            this.draggingSndVol = this.draggingSndPitch = this.draggingSndLen = false;
             this.draggingWheel = this.draggingBright = this.draggingAlpha = this.draggingPickerListBar = this.draggingModal = false;
             return true;
         }

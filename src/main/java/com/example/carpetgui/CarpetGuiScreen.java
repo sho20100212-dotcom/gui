@@ -1653,7 +1653,10 @@ public class CarpetGuiScreen extends Screen {
         if (Files.isDirectory(cfgDir)) {
             try (var st = Files.list(cfgDir)) {
                 List<Path> files = st.filter(CarpetGuiScreen::isSupportedImageFile)
-                        .filter(p -> p.getFileName().toString().toLowerCase(Locale.ROOT).startsWith("carpetgui-bg"))
+                        .filter(p -> {
+                            String lo = p.getFileName().toString().toLowerCase(Locale.ROOT);
+                            return lo.startsWith("carpetgui-bg") || lo.startsWith("preview");
+                        })
                         .sorted(Comparator.comparingLong(CarpetGuiScreen::safeLastModified).reversed())
                         .collect(Collectors.toList());
                 for (Path p : files) {
@@ -1664,12 +1667,22 @@ public class CarpetGuiScreen extends Screen {
             } catch (Throwable ignored) {}
         }
 
-        for (String res : new String[]{"/assets/carpetgui/textures/gui/bg.jpg", "/assets/carpetgui/textures/gui/bg.png", "/assets/carpetgui/textures/gui/bg.jpeg"}) {
+        String[] builtinCandidates = {
+                "/assets/carpetgui/textures/gui/bg.jpg", "/assets/carpetgui/textures/gui/bg.png", "/assets/carpetgui/textures/gui/bg.jpeg",
+                "/assets/carpetgui/textures/gui/bg1.jpg", "/assets/carpetgui/textures/gui/bg1.png",
+                "/assets/carpetgui/textures/gui/bg2.jpg", "/assets/carpetgui/textures/gui/bg2.png",
+                "/assets/carpetgui/textures/gui/bg3.jpg", "/assets/carpetgui/textures/gui/bg3.png",
+                "/assets/carpetgui/textures/gui/preview.jpg", "/assets/carpetgui/textures/gui/preview.png",
+                "/assets/carpetgui/textures/gui/preview1.jpg", "/assets/carpetgui/textures/gui/preview1.png",
+                "/assets/carpetgui/textures/gui/preview2.jpg", "/assets/carpetgui/textures/gui/preview2.png"
+        };
+        for (String res : builtinCandidates) {
             try (InputStream is = CarpetGuiScreen.class.getResourceAsStream(res)) {
                 if (is != null) {
                     String key = "res:" + res;
-                    if (seenKeys.add(key)) AVAILABLE_BACKGROUNDS.add(new BgEntry(key, "内蔵背景", null, res));
-                    break;
+                    String fn = res.substring(res.lastIndexOf('/') + 1);
+                    String disp = fn.startsWith("bg.") ? "内蔵背景" : fn;
+                    if (seenKeys.add(key)) AVAILABLE_BACKGROUNDS.add(new BgEntry(key, disp, null, res));
                 }
             } catch (Throwable ignored) {}
         }

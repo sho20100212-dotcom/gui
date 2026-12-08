@@ -115,7 +115,7 @@ public class CarpetGuiScreen extends Screen {
     // 言語設定（「ja」または「en」）
     private static String appLang = "ja";
     private static boolean ruleDetailForceJa = false;
-    private static final String[] SUPPORTED_LANGS = {"ja", "en", "zh", "ko"};
+    private static final String[] SUPPORTED_LANGS = {"ja", "en", "zh", "fr", "it"};
 
     // サウンド設定
     private enum SoundPreset {
@@ -275,8 +275,8 @@ public class CarpetGuiScreen extends Screen {
     private static final Map<Integer, Map<String, String>> GLOBAL_PRESETS = new LinkedHashMap<>();
     private static boolean presetsLoaded = false;
 
-    private static final Map<String, String> MOD_DESC_JA = new ConcurrentHashMap<>(), MOD_DESC_EN = new ConcurrentHashMap<>(), MOD_DESC_ZH = new ConcurrentHashMap<>(), MOD_DESC_KO = new ConcurrentHashMap<>();
-    private static final Map<String, List<String>> MOD_EXTRA_JA = new ConcurrentHashMap<>(), MOD_EXTRA_EN = new ConcurrentHashMap<>(), MOD_EXTRA_ZH = new ConcurrentHashMap<>(), MOD_EXTRA_KO = new ConcurrentHashMap<>();
+    private static final Map<String, String> MOD_DESC_JA = new ConcurrentHashMap<>(), MOD_DESC_EN = new ConcurrentHashMap<>(), MOD_DESC_ZH = new ConcurrentHashMap<>(), MOD_DESC_FR = new ConcurrentHashMap<>(), MOD_DESC_IT = new ConcurrentHashMap<>();
+    private static final Map<String, List<String>> MOD_EXTRA_JA = new ConcurrentHashMap<>(), MOD_EXTRA_EN = new ConcurrentHashMap<>(), MOD_EXTRA_ZH = new ConcurrentHashMap<>(), MOD_EXTRA_FR = new ConcurrentHashMap<>(), MOD_EXTRA_IT = new ConcurrentHashMap<>();
     private static volatile boolean modLangsStarted = false;
 
     private final List<String> tabs = new ArrayList<>();
@@ -420,42 +420,49 @@ public class CarpetGuiScreen extends Screen {
     private enum UiSfx { TAP, TOGGLE, STAR, BACK, CLOSE }
 
     private static boolean isEn() { return "en".equals(appLang); }
-    private static final Map<String, String> UI_ZH = new HashMap<>(), UI_KO = new HashMap<>();
+    private static final Map<String, String> UI_ZH = new HashMap<>(), UI_FR = new HashMap<>(), UI_IT = new HashMap<>();
     static {
         String[][] trs = {
-            {"お気に入り登録されたルールはありません（左端の星で追加）", "暂无收藏规则（点击左侧星标添加）", "즐겨찾기한 규칙이 없습니다 (왼쪽 별표로 추가)"},
-            {"すべて", "全部", "전체"}, {"ぼかし", "模糊", "흐림"}, {"オフ", "关", "끄기"}, {"オン", "开", "켜기"},
-            {"キャンセル", "取消", "취소"}, {"コピー", "复制", "복사"}, {"コピー済", "已复制", "복사됨"},
-            {"スライド", "幻灯片", "슬라이드"}, {"スライド OFF", "幻灯片 关", "슬라이드 끄기"},
-            {"デフォルト: ", "默认: ", "기본값: "}, {"フォルダを開く", "打开文件夹", "폴더 열기"},
-            {"プリセット", "预设", "프리셋"}, {"ランダム: OFF", "随机: 关", "랜덤: 끄기"}, {"ランダム: ON", "随机: 开", "랜덤: 켜기"},
-            {"一時", "临时", "임시"}, {"不透明度 ", "不透明度 ", "불투명도 "}, {"使用中の色", "已用颜色", "사용 중인 색"},
-            {"保存", "保存", "저장"}, {"全初期化", "全部重置", "전체 초기화"}, {"内蔵背景", "内置背景", "기본 배경"},
-            {"写真がありません", "未找到图片", "사진이 없습니다"}, {"変更されたルールはありません", "暂无已修改规则", "변경된 규칙이 없습니다"},
-            {"変更を保存", "保存更改", "변경 저장"}, {"変更済み", "已修改", "변경됨"}, {"完了", "完成", "완료"},
-            {"戻す", "重置", "초기화"}, {"明るさ ", "亮度 ", "밝기 "}, {"暗幕の濃さ", "遮罩浓度", "어둡기"},
-            {"永続的", "永久", "영구"}, {"背景: ワールド", "背景: 世界", "배경: 월드"}, {"背景: 写真", "背景: 图片", "배경: 사진"},
-            {"背景写真を選択", "选择背景图片", "배경 사진 선택"}, {"背景明るさ", "背景亮度", "배경 밝기"},
-            {"言語", "语言", "언어"}, {"設定", "设置", "설정"}, {"該当するルールが見つかりません", "未找到匹配规则", "일치하는 규칙이 없습니다"},
-            {"貼付", "粘贴", "붙여넣기"}, {"適用", "应用", "적용"}, {"選択", "选择", "선택"}, {"選択肢:", "选项:", "옵션:"},
-            {"長さ", "长度", "길이"}, {"閉じる", "关闭", "닫기"}, {"音: OFF", "音效: 关", "소리: 끄기"}, {"音: ON", "音效: 开", "소리: 켜기"},
-            {"音程", "音高", "음높이"}, {"音量: ", "音量: ", "음량: "},
-            {"詳細", "规则详情", "규칙 상세"}, {"選択言語", "跟随界面", "선택 언어"}, {"日本語", "日语", "일본어"},
-            {"カラー", "颜色", "색상"}, {"サウンド", "音效", "소리"}, {"背景", "背景", "배경"}
+            {"お気に入り登録されたルールはありません（左端の星で追加）", "暂无收藏规则（点击左侧星标添加）", "Aucun favori (cliquez sur l'étoile à gauche)", "Nessun preferito (clicca la stella a sinistra)"},
+            {"すべて", "全部", "Tout", "Tutto"}, {"ぼかし", "模糊", "Flou", "Sfocatura"}, {"オフ", "关", "OFF", "OFF"}, {"オン", "开", "ON", "ON"},
+            {"キャンセル", "取消", "Annuler", "Annulla"}, {"コピー", "复制", "Copier", "Copia"}, {"コピー済", "已复制", "Copié", "Copiato"},
+            {"スライド", "幻灯片", "Diapo", "Slide"}, {"スライド OFF", "幻灯片 关", "Diapo OFF", "Slide OFF"},
+            {"デフォルト: ", "默认: ", "Défaut : ", "Predefinito: "}, {"フォルダを開く", "打开文件夹", "Ouvrir dossier", "Apri cartella"},
+            {"プリセット", "预设", "Préréglages", "Preset"}, {"ランダム: OFF", "随机: 关", "Aléatoire: OFF", "Casuale: OFF"}, {"ランダム: ON", "随机: 开", "Aléatoire: ON", "Casuale: ON"},
+            {"一時", "临时", "Temp.", "Temp."}, {"不透明度 ", "不透明度 ", "Opacité "}, {"使用中の色", "已用颜色", "Couleurs", "Colori usati"},
+            {"保存", "保存", "Enreg.", "Salva"}, {"全初期化", "全部重置", "Réinit.", "Ripristina"}, {"内蔵背景", "内置背景", "Intégré", "Integrati"},
+            {"写真がありません", "未找到图片", "Aucune image", "Nessuna immagine"}, {"変更されたルールはありません", "暂无已修改规则", "Aucune règle modifiée", "Nessuna regola modificata"},
+            {"変更を保存", "保存更改", "Enregistrer", "Salva"}, {"変更済み", "已修改", "Modifié", "Modificate"}, {"完了", "完成", "OK", "Fatto"},
+            {"戻す", "重置", "Réinit.", "Reset"}, {"明るさ ", "亮度 ", "Luminosité ", "Luminosità "}, {"暗幕の濃さ", "遮罩浓度", "Voile", "Oscuramento"},
+            {"永続的", "永久", "Perm.", "Perm."}, {"背景: ワールド", "背景: 世界", "Fond: Monde", "Sfondo: Mondo"}, {"背景: 写真", "背景: 图片", "Fond: Photo", "Sfondo: Foto"},
+            {"背景写真を選択", "选择背景图片", "Choisir un fond", "Scegli sfondo"}, {"背景明るさ", "背景亮度", "Luminosité", "Luminosità"},
+            {"言語", "语言", "Langue", "Lingua"}, {"設定", "设置", "Paramètres", "Impostazioni"}, {"該当するルールが見つかりません", "未找到匹配规则", "Aucune règle trouvée", "Nessuna regola trovata"},
+            {"貼付", "粘贴", "Coller", "Incolla"}, {"適用", "应用", "Appliquer", "Applica"}, {"選択", "选择", "Choisir", "Scegli"}, {"選択肢:", "选项:", "Options :", "Opzioni:"},
+            {"長さ", "长度", "Durée", "Durata"}, {"閉じる", "关闭", "Fermer", "Chiudi"}, {"音: OFF", "音效: 关", "Son: OFF", "Audio: OFF"}, {"音: ON", "音效: 开", "Son: ON", "Audio: ON"},
+            {"音程", "音高", "Tonalité", "Tono"}, {"音量: ", "音量: ", "Vol : ", "Vol: "},
+            {"詳細", "规则详情", "Détails", "Dettagli"}, {"選択言語", "跟随界面", "Interface", "Interfaccia"}, {"日本語", "日语", "Japonais", "Giapponese"},
+            {"カラー", "颜色", "Couleur", "Colore"}, {"サウンド", "音效", "Son", "Audio"}, {"背景", "背景", "Fond", "Sfondo"}
         };
-        for (String[] r : trs) { UI_ZH.put(r[0], r[1]); UI_KO.put(r[0], r[2]); }
+        for (String[] r : trs) {
+            UI_ZH.put(r[0], r[1]);
+            UI_FR.put(r[0], r.length > 2 ? r[2] : r[1]);
+            UI_IT.put(r[0], r.length > 3 ? r[3] : (r.length > 2 ? r[2] : r[1]));
+        }
+        UI_IT.put("不透明度 ", "Opacità ");
     }
     private static String trUi(String ja, String en) {
         if ("ja".equals(appLang)) return ja;
         if ("zh".equals(appLang)) return UI_ZH.getOrDefault(ja, en);
-        if ("ko".equals(appLang)) return UI_KO.getOrDefault(ja, en);
+        if ("fr".equals(appLang)) return UI_FR.getOrDefault(ja, en);
+        if ("it".equals(appLang)) return UI_IT.getOrDefault(ja, en);
         return en;
     }
     private static String getLangDisplayName(String code) {
         return switch (normalizeLang(code)) {
             case "en" -> "English";
             case "zh" -> "简体中文";
-            case "ko" -> "한국어";
+            case "fr" -> "Français";
+            case "it" -> "Italiano";
             default -> "日本語";
         };
     }
@@ -470,17 +477,20 @@ public class CarpetGuiScreen extends Screen {
     private static String formatPresetStatusText(String key, int slot, int count) {
         if ("saved".equals(key)) {
             if ("zh".equals(appLang)) return "P" + slot + " 已保存 (" + count + ")";
-            if ("ko".equals(appLang)) return "P" + slot + " 저장 (" + count + ")";
+            if ("fr".equals(appLang)) return "P" + slot + " Enreg. (" + count + ")";
+            if ("it".equals(appLang)) return "P" + slot + " Salvato (" + count + ")";
             return isEn() ? ("P" + slot + " Saved (" + count + ")") : ("P" + slot + " 保存 (" + count + "件)");
         }
         if ("empty".equals(key)) {
             if ("zh".equals(appLang)) return "P" + slot + " 为空";
-            if ("ko".equals(appLang)) return "P" + slot + " 비어 있음";
+            if ("fr".equals(appLang)) return "P" + slot + " Vide";
+            if ("it".equals(appLang)) return "P" + slot + " Vuoto";
             return isEn() ? ("P" + slot + " Empty") : ("P" + slot + " は空です");
         }
         if ("applied".equals(key)) {
             if ("zh".equals(appLang)) return "P" + slot + " 已应用 (" + count + ")";
-            if ("ko".equals(appLang)) return "P" + slot + " 적용 (" + count + ")";
+            if ("fr".equals(appLang)) return "P" + slot + " Appliqué (" + count + ")";
+            if ("it".equals(appLang)) return "P" + slot + " Applicato (" + count + ")";
             return isEn() ? ("P" + slot + " Applied (" + count + ")") : ("P" + slot + " 適用 (" + count + "件)");
         }
         return "";
@@ -1594,7 +1604,8 @@ public class CarpetGuiScreen extends Screen {
         String v = raw.trim().toLowerCase(Locale.ROOT);
         if (v.startsWith("en")) return "en";
         if (v.startsWith("zh")) return "zh";
-        if (v.startsWith("ko")) return "ko";
+        if (v.startsWith("fr")) return "fr";
+        if (v.startsWith("it")) return "it";
         return "ja";
     }
 
@@ -2222,8 +2233,9 @@ public class CarpetGuiScreen extends Screen {
                             boolean ja = rel.endsWith("/ja_jp.json") || rel.endsWith("/ja_jp.yml");
                             boolean en = rel.endsWith("/en_us.json") || rel.endsWith("/en_us.yml");
                             boolean zh = rel.endsWith("/zh_cn.json") || rel.endsWith("/zh_cn.yml");
-                            boolean ko = rel.endsWith("/ko_kr.json") || rel.endsWith("/ko_kr.yml");
-                            if (!ja && !en && !zh && !ko) return;
+                            boolean fr = rel.endsWith("/fr_fr.json") || rel.endsWith("/fr_fr.yml");
+                            boolean it = rel.endsWith("/it_it.json") || rel.endsWith("/it_it.yml");
+                            if (!ja && !en && !zh && !fr && !it) return;
                             try {
                                 String c = Files.readString(p, StandardCharsets.UTF_8);
                                 if (!c.toLowerCase(Locale.ROOT).contains("rule")) return;
@@ -2233,7 +2245,8 @@ public class CarpetGuiScreen extends Screen {
                                 if (ja) indexLangEntries(flat, MOD_DESC_JA, MOD_EXTRA_JA);
                                 else if (en) indexLangEntries(flat, MOD_DESC_EN, MOD_EXTRA_EN);
                                 else if (zh) indexLangEntries(flat, MOD_DESC_ZH, MOD_EXTRA_ZH);
-                                else indexLangEntries(flat, MOD_DESC_KO, MOD_EXTRA_KO);
+                                else if (fr) indexLangEntries(flat, MOD_DESC_FR, MOD_EXTRA_FR);
+                                else indexLangEntries(flat, MOD_DESC_IT, MOD_EXTRA_IT);
                             } catch (Throwable ignored) {}
                         });
                     } catch (Throwable ignored) {}
@@ -4282,13 +4295,16 @@ public class CarpetGuiScreen extends Screen {
             }
             if (MOD_DESC_EN.containsKey(k)) return stripFormattingCodes(joinDescAndExtra(MOD_DESC_EN.get(k), MOD_EXTRA_EN.get(k)));
             if (MOD_DESC_ZH.containsKey(k)) return stripFormattingCodes(joinDescAndExtra(MOD_DESC_ZH.get(k), MOD_EXTRA_ZH.get(k)));
-            if (MOD_DESC_KO.containsKey(k)) return stripFormattingCodes(joinDescAndExtra(MOD_DESC_KO.get(k), MOD_EXTRA_KO.get(k)));
+            if (MOD_DESC_FR.containsKey(k)) return stripFormattingCodes(joinDescAndExtra(MOD_DESC_FR.get(k), MOD_EXTRA_FR.get(k)));
+            if (MOD_DESC_IT.containsKey(k)) return stripFormattingCodes(joinDescAndExtra(MOD_DESC_IT.get(k), MOD_EXTRA_IT.get(k)));
             return stripFormattingCodes(CarpetGuiTranslations.getRuleName(name));
         }
         if ("zh".equals(targetLang)) {
             if (MOD_DESC_ZH.containsKey(k)) return stripFormattingCodes(joinDescAndExtra(MOD_DESC_ZH.get(k), MOD_EXTRA_ZH.get(k)));
-        } else if ("ko".equals(targetLang)) {
-            if (MOD_DESC_KO.containsKey(k)) return stripFormattingCodes(joinDescAndExtra(MOD_DESC_KO.get(k), MOD_EXTRA_KO.get(k)));
+        } else if ("fr".equals(targetLang)) {
+            if (MOD_DESC_FR.containsKey(k)) return stripFormattingCodes(joinDescAndExtra(MOD_DESC_FR.get(k), MOD_EXTRA_FR.get(k)));
+        } else if ("it".equals(targetLang)) {
+            if (MOD_DESC_IT.containsKey(k)) return stripFormattingCodes(joinDescAndExtra(MOD_DESC_IT.get(k), MOD_EXTRA_IT.get(k)));
         } else if ("en".equals(targetLang)) {
             if (MOD_DESC_EN.containsKey(k)) return stripFormattingCodes(joinDescAndExtra(MOD_DESC_EN.get(k), MOD_EXTRA_EN.get(k)));
         }

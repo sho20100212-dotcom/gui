@@ -168,7 +168,6 @@ public class CarpetGuiScreen extends Screen {
     private static boolean bgmCrossfade = true;
     private static boolean bgmKeepPlayingOutsideGui = false;
     private static String selectedBgmKey = "";
-    private static final String BGM_BUILTIN_KEY = "__BUILTIN_AMBIENT__";
     private static final List<String> AVAILABLE_BGMS = new ArrayList<>();
 
     // 「設定」モーダル内のタブ定義
@@ -1613,38 +1612,6 @@ public class CarpetGuiScreen extends Screen {
         private static volatile boolean paused = false;
         private static volatile Thread playThread = null;
         private static volatile TrackSession activeSession = null;
-        private static byte[] builtinLoopPcm = null;
-
-        private static synchronized byte[] getBuiltinLoopPcm() {
-            if (builtinLoopPcm != null) return builtinLoopPcm;
-            int sr = 44100;
-            double dur = 8.0;
-            int frames = (int) (sr * dur);
-            byte[] pcm = new byte[frames * 4];
-            double[] freqs = {220.0, 277.18, 329.63, 440.0};
-            for (int i = 0; i < frames; i++) {
-                double t = i / (double) sr;
-                double phase = 2.0 * Math.PI * t / dur;
-                double lfo = 0.72 + 0.28 * Math.sin(phase);
-                double l = 0.0, r = 0.0;
-                for (int c = 0; c < freqs.length; c++) {
-                    double k = Math.max(1.0, Math.round(freqs[c] * dur)) / dur;
-                    double w = Math.sin(2.0 * Math.PI * k * t) * (0.28 / (c * 0.45 + 1.0));
-                    double pan = (c % 2 == 0) ? 0.56 : 0.44;
-                    l += w * pan;
-                    r += w * (1.0 - pan);
-                }
-                double sL = Math.tanh(l * lfo * 0.9) * 0.35;
-                double sR = Math.tanh(r * lfo * 0.9) * 0.35;
-                short vL = (short) Math.max(-32767, Math.min(32767, Math.round(sL * 32767.0)));
-                short vR = (short) Math.max(-32767, Math.min(32767, Math.round(sR * 32767.0)));
-                int idx = i * 4;
-                pcm[idx] = (byte) (vL & 0xFF); pcm[idx + 1] = (byte) ((vL >> 8) & 0xFF);
-                pcm[idx + 2] = (byte) (vR & 0xFF); pcm[idx + 3] = (byte) ((vR >> 8) & 0xFF);
-            }
-            builtinLoopPcm = pcm;
-            return pcm;
-        }
 
         private static boolean isWorldExited() {
             if (!bgmKeepPlayingOutsideGui) return false;
@@ -1712,7 +1679,6 @@ public class CarpetGuiScreen extends Screen {
 
         static void refreshBgmEntries() {
             AVAILABLE_BGMS.clear();
-            AVAILABLE_BGMS.add(BGM_BUILTIN_KEY);
             Path dir = getBgmFolder();
             try {
                 Files.createDirectories(dir);
@@ -1728,13 +1694,15 @@ public class CarpetGuiScreen extends Screen {
                     AVAILABLE_BGMS.addAll(files);
                 }
             } catch (Throwable ignored) {}
-            if (selectedBgmKey == null || selectedBgmKey.isEmpty() || !AVAILABLE_BGMS.contains(selectedBgmKey)) {
-                selectedBgmKey = AVAILABLE_BGMS.size() > 1 ? AVAILABLE_BGMS.get(1) : BGM_BUILTIN_KEY;
+            if (AVAILABLE_BGMS.isEmpty()) {
+                selectedBgmKey = "";
+            } else if (selectedBgmKey == null || selectedBgmKey.isEmpty() || !AVAILABLE_BGMS.contains(selectedBgmKey)) {
+                selectedBgmKey = AVAILABLE_BGMS.get(0);
             }
         }
 
         static String getBgmDisplayName(String key) {
-            if (key == null || key.isEmpty() || BGM_BUILTIN_KEY.equals(key)) return trUi("内蔵アンビエント", "Built-in Ambient");
+            if (key == null || key.isEmpty()) return trUi("曲なし", "No Tracks");
             int dot = key.lastIndexOf('.');
             return dot > 0 ? key.substring(0, dot) : key;
         }
@@ -1742,6 +1710,7 @@ public class CarpetGuiScreen extends Screen {
         static synchronized void startIfNeeded() {
             if (!bgmEnabled) return;
             refreshBgmEntries();
+            if (AVAILABLE_BGMS.isEmpty() || selectedBgmKey == null || selectedBgmKey.isEmpty()) return;
             fadingOut = false;
             if (running && playThread != null && playThread.isAlive()) {
                 if (activeSession != null) activeSession.fadeOut = false;
@@ -1749,9 +1718,7 @@ public class CarpetGuiScreen extends Screen {
             }
             paused = false;
             if (bgmPlayMode == 2 && AVAILABLE_BGMS.size() > 1) {
-                List<String> pool = new ArrayList<>();
-                for (String k : AVAILABLE_BGMS) if (!BGM_BUILTIN_KEY.equals(k)) pool.add(k);
-                if (!pool.isEmpty()) selectedBgmKey = pool.get(new Random().nextInt(pool.size()));
+                selectedBgmKey = AVAILABLE_BGMS.get(new Random().nextInt(AVAILABLE_BGMS.size()));
             }
             running = true;
             Thread t = new Thread(BgmEngine::runLoop, "CarpetGui-BGM");
@@ -1773,13 +1740,14 @@ public class CarpetGuiScreen extends Screen {
 
         static void requestNextTrack() {
             refreshBgmEntries();
-            if (AVAILABLE_BGMS.isEmpty()) return;
+            if (AVAILABLE_BGMS.isEmpty()) {
+                selectedBgmKey = "";
+                stopImmediate();
+                return;
+            }
             if (bgmPlayMode == 2 && AVAILABLE_BGMS.size() > 1) {
                 List<String> pool = new ArrayList<>();
-                for (String k : AVAILABLE_BGMS) if (!k.equals(selectedBgmKey) && !BGM_BUILTIN_KEY.equals(k)) pool.add(k);
-                if (pool.isEmpty()) {
-                    for (String k : AVAILABLE_BGMS) if (!k.equals(selectedBgmKey)) pool.add(k);
-                }
+                for (String k : AVAILABLE_BGMS) if (!k.equals(selectedBgmKey)) pool.add(k);
                 if (!pool.isEmpty()) selectedBgmKey = pool.get(new Random().nextInt(pool.size()));
             } else {
                 int idx = AVAILABLE_BGMS.indexOf(selectedBgmKey);
@@ -1809,21 +1777,11 @@ public class CarpetGuiScreen extends Screen {
             if (bgmPlayMode == 1) return;
             if (bgmPlayMode == 2) {
                 List<String> pool = new ArrayList<>();
-                for (String k : AVAILABLE_BGMS) if (!k.equals(selectedBgmKey) && !BGM_BUILTIN_KEY.equals(k)) pool.add(k);
-                if (pool.isEmpty()) {
-                    for (String k : AVAILABLE_BGMS) if (!k.equals(selectedBgmKey)) pool.add(k);
-                }
+                for (String k : AVAILABLE_BGMS) if (!k.equals(selectedBgmKey)) pool.add(k);
                 if (!pool.isEmpty()) selectedBgmKey = pool.get(new Random().nextInt(pool.size()));
             } else {
-                List<String> ext = new ArrayList<>();
-                for (String k : AVAILABLE_BGMS) if (!BGM_BUILTIN_KEY.equals(k)) ext.add(k);
-                if (!ext.isEmpty() && ext.contains(selectedBgmKey)) {
-                    int idx = ext.indexOf(selectedBgmKey);
-                    selectedBgmKey = ext.get((idx + 1) % ext.size());
-                } else {
-                    int idx = AVAILABLE_BGMS.indexOf(selectedBgmKey);
-                    selectedBgmKey = AVAILABLE_BGMS.get((idx + 1) % AVAILABLE_BGMS.size());
-                }
+                int idx = AVAILABLE_BGMS.indexOf(selectedBgmKey);
+                selectedBgmKey = AVAILABLE_BGMS.get((idx + 1) % AVAILABLE_BGMS.size());
             }
         }
 
@@ -1832,21 +1790,23 @@ public class CarpetGuiScreen extends Screen {
             while (running && bgmEnabled && !isWorldExited()) {
                 switchRequested = false;
                 String key = selectedBgmKey;
+                if (key == null || key.isEmpty()) {
+                    refreshBgmEntries();
+                    key = selectedBgmKey;
+                    if (key == null || key.isEmpty()) break;
+                }
+                Path f = getBgmFolder().resolve(key);
+                if (!Files.isRegularFile(f)) {
+                    refreshBgmEntries();
+                    if (AVAILABLE_BGMS.isEmpty()) break;
+                    continue;
+                }
                 TrackSession session = new TrackSession();
                 activeSession = session;
                 float startFade = (firstStart || bgmCrossfade) ? 0.0f : 1.0f;
                 firstStart = false;
 
-                if (key == null || BGM_BUILTIN_KEY.equals(key)) {
-                    playBuiltinSession(session, startFade);
-                } else {
-                    Path f = getBgmFolder().resolve(key);
-                    if (!Files.isRegularFile(f)) {
-                        selectedBgmKey = BGM_BUILTIN_KEY;
-                        continue;
-                    }
-                    playFileSession(f, session, startFade);
-                }
+                playFileSession(f, session, startFade);
 
                 if (fadingOut || isWorldExited()) break;
                 if (running && bgmEnabled && !switchRequested && !session.fadeOut && !session.stopImmediate) {
@@ -1855,19 +1815,6 @@ public class CarpetGuiScreen extends Screen {
             }
             running = false;
             activeSession = null;
-        }
-
-        private static void playBuiltinSession(TrackSession session, float startFade) {
-            byte[] pcm = getBuiltinLoopPcm();
-            AudioFormat fmt = new AudioFormat(44100f, 16, 2, true, false);
-            if (!bgmCrossfade) {
-                streamRawPcm(pcm, fmt, session, startFade);
-                return;
-            }
-            Thread t = new Thread(() -> streamRawPcm(pcm, fmt, session, startFade), "CarpetGui-BGM-Fade");
-            t.setDaemon(true);
-            t.start();
-            waitUntilHandoverOrEnd(t, session);
         }
 
         private static void playFileSession(Path file, TrackSession session, float startFade) {
@@ -1973,7 +1920,7 @@ public class CarpetGuiScreen extends Screen {
                 }
             } catch (Throwable t) {
                 t.printStackTrace();
-                selectedBgmKey = BGM_BUILTIN_KEY;
+                selectedBgmKey = "";
             }
         }
 
@@ -2001,7 +1948,7 @@ public class CarpetGuiScreen extends Screen {
                 streamRawPcm(pcm, fmt, session, startFade);
             } catch (Throwable t) {
                 t.printStackTrace();
-                selectedBgmKey = BGM_BUILTIN_KEY;
+                selectedBgmKey = "";
             }
         }
     }

@@ -77,7 +77,7 @@ public class CarpetGuiScreen extends Screen {
     private static final int TOGGLE_DRAW_W = 28, TOGGLE_DRAW_H = 14, TEX_SCALE = 4;
     private static final int TOGGLE_TEX_W = TOGGLE_DRAW_W * TEX_SCALE, TOGGLE_TEX_H = TOGGLE_DRAW_H * TEX_SCALE;
     private static final int KNOB_TEX_SIZE = TOGGLE_DRAW_H * TEX_SCALE;
-    private static final int SLIDER_KNOB_TEX_SIZE = 24;
+    private static final int SLIDER_KNOB_TEX_SIZE = 32;
     private static final int STAR_LIST_SIZE = 10, STAR_TAB_SIZE = 11, RESET_DRAW_SIZE = 10;
     private static final int SEARCH_ICON_SIZE = 10, CLEAR_ICON_SIZE = 8, ARROW_ICON_SIZE = 6;
     private static final int ICON_TEX_SIZE = 48, ROUND_TEX_SIZE = 128, ROUND_TEX_CORNER = 48;
@@ -2841,6 +2841,7 @@ public class CarpetGuiScreen extends Screen {
         NativeImageBackedTexture tex = new NativeImageBackedTexture(img);
         tex.setFilter(true, false);
         mc.getTextureManager().registerTexture(id, tex);
+        tex.setFilter(true, false);
         return tex;
     }
 
@@ -2889,15 +2890,13 @@ public class CarpetGuiScreen extends Screen {
 
     private static NativeImage buildSliderKnobImage(int size) {
         NativeImage img = new NativeImage(size, size, true);
-        double c = (size - 1.0) / 2.0, r = size * 0.35, sCy = c + size * 0.025;
+        double c = (size - 1.0) / 2.0, r = size * 0.39, aa = 4.0;
         for (int y = 0; y < size; y++)
             for (int x = 0; x < size; x++) {
-                double dx = x - c, kCov = clamp01(0.5 - (Math.hypot(dx, y - c) - r) / 2.2);
-                double sCov = clamp01(0.5 - (Math.hypot(dx, y - sCy) - (r + 1.2)) / 3.4) * 0.18;
-                double outA = kCov + sCov * (1.0 - kCov);
-                if (outA <= 0.001) { img.setColorArgb(x, y, 0); continue; }
-                int v = clampByte((int) Math.round((kCov * 0.99 / outA) * 255.0));
-                img.setColorArgb(x, y, (clampByte((int) Math.round(outA * 255.0)) << 24) | (v << 16) | (v << 8) | v);
+                double dist = Math.hypot(x - c, y - c) - r;
+                double cov = clamp01(0.5 - dist / aa);
+                if (cov <= 0.001) { img.setColorArgb(x, y, 0); continue; }
+                img.setColorArgb(x, y, (clampByte((int) Math.round(cov * 255.0)) << 24) | 0x00FFFFFF);
             }
         return img;
     }
@@ -2987,7 +2986,7 @@ public class CarpetGuiScreen extends Screen {
         double x0 = left ? size * 0.22 : size * 0.78, y0 = size * 0.50;
         double x1 = left ? size * 0.74 : size * 0.26, y1 = size * 0.18;
         double x2 = x1, y2 = size * 0.82;
-        double rr = size * 0.06, aa = 1.8;
+        double rr = size * 0.08, aa = 4.8;
         for (int y = 0; y < size; y++)
             for (int x = 0; x < size; x++) {
                 double c0 = (x1 - x0) * (y - y0) - (y1 - y0) * (x - x0);

@@ -391,6 +391,8 @@ public class CarpetGuiScreen extends Screen {
     private boolean draggingSndVol = false, draggingSndPitch = false, draggingSndLen = false;
     private int bgmToggleBtnX, bgmToggleBtnY, bgmToggleBtnW, bgmToggleBtnH;
     private int bgmVolBarX, bgmVolBarY, bgmVolBarW, bgmVolBarH;
+    private int bgmPauseBtnX, bgmPauseBtnY, bgmPauseBtnW, bgmPauseBtnH;
+    private int bgmSeekBarX, bgmSeekBarY, bgmSeekBarW, bgmSeekBarH;
     private int bgmRowX, bgmRowW, bgmRowH, bgmArrowSz;
     private int bgmTrackRowY, bgmTrackPrevX, bgmTrackNextX, bgmTrackArrowY, bgmTrackValCenterX;
     private int bgmModeRowY, bgmModePrevX, bgmModeNextX, bgmModeArrowY, bgmModeValCenterX;
@@ -400,6 +402,7 @@ public class CarpetGuiScreen extends Screen {
     private int bgmNextBtnX, bgmNextBtnY, bgmNextBtnW, bgmNextBtnH;
     private int bgmDoneBtnX, bgmDoneBtnY, bgmDoneBtnW, bgmDoneBtnH;
     private boolean draggingBgmVol = false;
+    private boolean draggingBgmSeek = false;
 
     // 背景タブ用矩形＆ドラッグ状態
     private int bgBlurBarX, bgBlurBarY, bgBlurBarW, bgBlurBarH, bgBlurRstX, bgBlurRstY;
@@ -1598,11 +1601,16 @@ public class CarpetGuiScreen extends Screen {
         private static final class TrackSession {
             volatile boolean fadeOut = false;
             volatile boolean stopImmediate = false;
+            volatile int seekBytePos = -1;
+            volatile int currentBytePos = 0;
+            volatile int totalBytes = 0;
+            volatile AudioFormat format = null;
         }
 
         private static volatile boolean running = false;
         private static volatile boolean fadingOut = false;
         private static volatile boolean switchRequested = false;
+        private static volatile boolean paused = false;
         private static volatile Thread playThread = null;
         private static volatile TrackSession activeSession = null;
         private static byte[] builtinLoopPcm = null;
@@ -1648,6 +1656,60 @@ public class CarpetGuiScreen extends Screen {
             }
         }
 
+        static boolean isPaused() { return paused; }
+
+        static void togglePaused() {
+            if (!bgmEnabled) return;
+            paused = !paused;
+            if (!paused && (!running || playThread == null || !playThread.isAlive())) {
+                startIfNeeded();
+            }
+        }
+
+        static double getProgressRatio() {
+            TrackSession s = activeSession;
+            if (s == null || s.totalBytes <= 0) return 0.0;
+            return Math.max(0.0, Math.min(1.0, s.currentBytePos / (double) s.totalBytes));
+        }
+
+        static long getPositionMs() {
+            TrackSession s = activeSession;
+            if (s == null || s.format == null || s.totalBytes <= 0) return 0L;
+            float sr = s.format.getSampleRate();
+            int fs = Math.max(1, s.format.getFrameSize());
+            if (sr <= 0) return 0L;
+            return Math.round((s.currentBytePos / (double) fs / sr) * 1000.0);
+        }
+
+        static long getDurationMs() {
+            TrackSession s = activeSession;
+            if (s == null || s.format == null || s.totalBytes <= 0) return 0L;
+            float sr = s.format.getSampleRate();
+            int fs = Math.max(1, s.format.getFrameSize());
+            if (sr <= 0) return 0L;
+            return Math.round((s.totalBytes / (double) fs / sr) * 1000.0);
+        }
+
+        static String formatTimeMs(long ms) {
+            if (ms < 0) ms = 0;
+            long sec = ms / 1000L;
+            long m = sec / 60L;
+            long s = sec % 60L;
+            return String.format(Locale.ROOT, "%02d:%02d", m, s);
+        }
+
+        static void seekToRatio(double ratio) {
+            TrackSession s = activeSession;
+            if (s == null || s.totalBytes <= 0 || s.format == null) return;
+            double r = Math.max(0.0, Math.min(0.999, ratio));
+            int fs = Math.max(1, s.format.getFrameSize());
+            int target = (int) Math.round(r * s.totalBytes);
+            target -= (target % fs);
+            target = Math.max(0, Math.min(s.totalBytes - fs, target));
+            s.currentBytePos = target;
+            s.seekBytePos = target;
+        }
+
         static void refreshBgmEntries() {
             AVAILABLE_BGMS.clear();
             AVAILABLE_BGMS.add(BGM_BUILTIN_KEY);
@@ -1685,6 +1747,7 @@ public class CarpetGuiScreen extends Screen {
                 if (activeSession != null) activeSession.fadeOut = false;
                 return;
             }
+            paused = false;
             if (bgmPlayMode == 2 && AVAILABLE_BGMS.size() > 1) {
                 List<String> pool = new ArrayList<>();
                 for (String k : AVAILABLE_BGMS) if (!BGM_BUILTIN_KEY.equals(k)) pool.add(k);
@@ -1698,6 +1761,7 @@ public class CarpetGuiScreen extends Screen {
         }
 
         static void triggerSwitch() {
+            paused = false;
             switchRequested = true;
             TrackSession s = activeSession;
             if (s != null) {
@@ -1726,6 +1790,7 @@ public class CarpetGuiScreen extends Screen {
 
         static void beginFadeOut() {
             fadingOut = true;
+            paused = false;
             TrackSession s = activeSession;
             if (s != null) s.fadeOut = true;
         }
@@ -1733,6 +1798,7 @@ public class CarpetGuiScreen extends Screen {
         static void stopImmediate() {
             running = false;
             fadingOut = false;
+            paused = false;
             switchRequested = true;
             TrackSession s = activeSession;
             if (s != null) s.stopImmediate = true;
@@ -1740,7 +1806,7 @@ public class CarpetGuiScreen extends Screen {
 
         private static void advanceTrackAfterNaturalEnd() {
             if (AVAILABLE_BGMS.size() <= 1) return;
-            if (bgmPlayMode == 1) return; // 1曲リピート
+            if (bgmPlayMode == 1) return;
             if (bgmPlayMode == 2) {
                 List<String> pool = new ArrayList<>();
                 for (String k : AVAILABLE_BGMS) if (!k.equals(selectedBgmKey) && !BGM_BUILTIN_KEY.equals(k)) pool.add(k);
@@ -1749,7 +1815,6 @@ public class CarpetGuiScreen extends Screen {
                 }
                 if (!pool.isEmpty()) selectedBgmKey = pool.get(new Random().nextInt(pool.size()));
             } else {
-                // 全曲ループ（外部曲がある場合は外部曲リストを順にループ）
                 List<String> ext = new ArrayList<>();
                 for (String k : AVAILABLE_BGMS) if (!BGM_BUILTIN_KEY.equals(k)) ext.add(k);
                 if (!ext.isEmpty() && ext.contains(selectedBgmKey)) {
@@ -1808,8 +1873,8 @@ public class CarpetGuiScreen extends Screen {
         private static void playFileSession(Path file, TrackSession session, float startFade) {
             String lo = file.getFileName().toString().toLowerCase(Locale.ROOT);
             Runnable job = () -> {
-                if (lo.endsWith(".ogg")) streamOggFile(file, session, startFade);
-                else streamWavFile(file, session, startFade);
+                if (lo.endsWith(".ogg")) decodeAndStreamOgg(file, session, startFade);
+                else decodeAndStreamWav(file, session, startFade);
             };
             if (!bgmCrossfade) {
                 job.run();
@@ -1827,13 +1892,8 @@ public class CarpetGuiScreen extends Screen {
                     session.stopImmediate = true;
                     break;
                 }
-                if (switchRequested && session.fadeOut) {
-                    // クロスフェード中：旧セッションは裏でフェードアウトさせつつ次曲へ進む
-                    break;
-                }
-                if (fadingOut && session.fadeOut) {
-                    break;
-                }
+                if (switchRequested && session.fadeOut) break;
+                if (fadingOut && session.fadeOut) break;
                 try { Thread.sleep(20L); } catch (InterruptedException ignored) { break; }
             }
         }
@@ -1848,6 +1908,9 @@ public class CarpetGuiScreen extends Screen {
         }
 
         private static void streamRawPcm(byte[] pcm, AudioFormat fmt, TrackSession session, float fade) {
+            session.format = fmt;
+            session.totalBytes = pcm.length;
+            session.currentBytePos = 0;
             try {
                 DataLine.Info info = new DataLine.Info(SourceDataLine.class, fmt);
                 if (!AudioSystem.isLineSupported(info)) return;
@@ -1856,7 +1919,21 @@ public class CarpetGuiScreen extends Screen {
                     line.start();
                     byte[] buf = new byte[2048];
                     int pos = 0;
+                    boolean linePaused = false;
                     while (running && bgmEnabled && !session.stopImmediate && !isWorldExited() && pos < pcm.length) {
+                        int seek = session.seekBytePos;
+                        if (seek >= 0) {
+                            session.seekBytePos = -1;
+                            pos = Math.max(0, Math.min(pcm.length, seek));
+                            line.flush();
+                        }
+                        if (paused && !session.fadeOut) {
+                            if (!linePaused) { line.stop(); linePaused = true; }
+                            try { Thread.sleep(25L); } catch (InterruptedException ignored) { break; }
+                            continue;
+                        }
+                        if (linePaused) { line.start(); linePaused = false; }
+
                         int n = Math.min(buf.length, pcm.length - pos);
                         n -= (n % Math.max(1, fmt.getFrameSize()));
                         if (n <= 0) break;
@@ -1870,6 +1947,7 @@ public class CarpetGuiScreen extends Screen {
                         }
                         line.write(buf, 0, n);
                         pos += n;
+                        session.currentBytePos = pos;
                         if (session.fadeOut && fade <= 0.005f) break;
                     }
                     if (session.stopImmediate || !running || !bgmEnabled || isWorldExited()) {
@@ -1882,40 +1960,16 @@ public class CarpetGuiScreen extends Screen {
             } catch (Throwable ignored) {}
         }
 
-        private static void streamWavFile(Path file, TrackSession session, float fade) {
+        private static void decodeAndStreamWav(Path file, TrackSession session, float startFade) {
             try (AudioInputStream raw = AudioSystem.getAudioInputStream(file.toFile())) {
                 AudioFormat base = raw.getFormat();
+                int ch = Math.max(1, Math.min(2, base.getChannels()));
                 AudioFormat decodedFmt = new AudioFormat(AudioFormat.Encoding.PCM_SIGNED, base.getSampleRate(), 16,
-                        Math.max(1, Math.min(2, base.getChannels())), Math.max(1, Math.min(2, base.getChannels())) * 2,
-                        base.getSampleRate(), false);
+                        ch, ch * 2, base.getSampleRate(), false);
                 try (AudioInputStream din = AudioSystem.getAudioInputStream(decodedFmt, raw)) {
-                    DataLine.Info info = new DataLine.Info(SourceDataLine.class, decodedFmt);
-                    if (!AudioSystem.isLineSupported(info)) return;
-                    try (SourceDataLine line = (SourceDataLine) AudioSystem.getLine(info)) {
-                        line.open(decodedFmt, 8192);
-                        line.start();
-                        byte[] buf = new byte[2048];
-                        int r;
-                        while (running && bgmEnabled && !session.stopImmediate && !isWorldExited() && (r = din.read(buf, 0, buf.length)) > 0) {
-                            r -= (r % 2);
-                            fade = session.fadeOut ? Math.max(0f, fade - 0.012f) : Math.min(1f, fade + 0.015f);
-                            float g = effectiveGain(fade);
-                            for (int i = 0; i < r; i += 2) {
-                                short s = (short) ((buf[i] & 0xFF) | (buf[i + 1] << 8));
-                                short scaled = (short) Math.max(-32767, Math.min(32767, Math.round(s * g)));
-                                buf[i] = (byte) (scaled & 0xFF);
-                                buf[i + 1] = (byte) ((scaled >> 8) & 0xFF);
-                            }
-                            line.write(buf, 0, r);
-                            if (session.fadeOut && fade <= 0.005f) break;
-                        }
-                        if (session.stopImmediate || !running || !bgmEnabled || isWorldExited()) {
-                            line.stop();
-                            line.flush();
-                        } else {
-                            line.drain();
-                        }
-                    }
+                    byte[] pcm = din.readAllBytes();
+                    if (!running || !bgmEnabled || session.stopImmediate || isWorldExited()) return;
+                    streamRawPcm(pcm, decodedFmt, session, startFade);
                 }
             } catch (Throwable t) {
                 t.printStackTrace();
@@ -1923,7 +1977,7 @@ public class CarpetGuiScreen extends Screen {
             }
         }
 
-        private static void streamOggFile(Path file, TrackSession session, float fade) {
+        private static void decodeAndStreamOgg(Path file, TrackSession session, float startFade) {
             try (InputStream is = Files.newInputStream(file);
                  OggAudioStream ogg = new OggAudioStream(is)) {
                 AudioFormat rawFmt = ogg.getFormat();
@@ -1937,44 +1991,14 @@ public class CarpetGuiScreen extends Screen {
                         rawFmt.getSampleRate(),
                         false
                 );
-                DataLine.Info info = new DataLine.Info(SourceDataLine.class, fmt);
-                if (!AudioSystem.isLineSupported(info)) {
+                if (!AudioSystem.isLineSupported(new DataLine.Info(SourceDataLine.class, fmt))) {
                     fmt = rawFmt;
-                    info = new DataLine.Info(SourceDataLine.class, fmt);
-                    if (!AudioSystem.isLineSupported(info)) return;
                 }
-                try (SourceDataLine line = (SourceDataLine) AudioSystem.getLine(info)) {
-                    line.open(fmt, 8192);
-                    line.start();
-                    byte[] buf = new byte[2048];
-                    while (running && bgmEnabled && !session.stopImmediate && !isWorldExited()) {
-                        ByteBuffer bb = ogg.read(8192);
-                        if (bb == null || !bb.hasRemaining()) break;
-                        while (running && bgmEnabled && !session.stopImmediate && !isWorldExited() && bb.hasRemaining()) {
-                            int n = Math.min(buf.length, bb.remaining());
-                            n -= (n % Math.max(1, fmt.getFrameSize()));
-                            if (n <= 0) break;
-                            bb.get(buf, 0, n);
-                            fade = session.fadeOut ? Math.max(0f, fade - 0.012f) : Math.min(1f, fade + 0.015f);
-                            float g = effectiveGain(fade);
-                            for (int i = 0; i < n; i += 2) {
-                                short s = (short) ((buf[i] & 0xFF) | (buf[i + 1] << 8));
-                                short scaled = (short) Math.max(-32767, Math.min(32767, Math.round(s * g)));
-                                buf[i] = (byte) (scaled & 0xFF);
-                                buf[i + 1] = (byte) ((scaled >> 8) & 0xFF);
-                            }
-                            line.write(buf, 0, n);
-                            if (session.fadeOut && fade <= 0.005f) break;
-                        }
-                        if (session.fadeOut && fade <= 0.005f) break;
-                    }
-                    if (session.stopImmediate || !running || !bgmEnabled || isWorldExited()) {
-                        line.stop();
-                        line.flush();
-                    } else {
-                        line.drain();
-                    }
-                }
+                ByteBuffer bb = ogg.readAll();
+                if (bb == null || !bb.hasRemaining() || !running || !bgmEnabled || session.stopImmediate || isWorldExited()) return;
+                byte[] pcm = new byte[bb.remaining()];
+                bb.get(pcm);
+                streamRawPcm(pcm, fmt, session, startFade);
             } catch (Throwable t) {
                 t.printStackTrace();
                 selectedBgmKey = BGM_BUILTIN_KEY;
@@ -3931,7 +3955,7 @@ public class CarpetGuiScreen extends Screen {
         this.settingsModalOpen = true;
         this.activeSettingsTab = tab;
         this.draggingWheel = this.draggingBright = this.draggingAlpha = this.draggingPickerListBar = this.draggingModal = false;
-        this.draggingSndVol = this.draggingSndPitch = this.draggingSndLen = this.draggingBgmVol = false;
+        this.draggingSndVol = this.draggingSndPitch = this.draggingSndLen = this.draggingBgmVol = this.draggingBgmSeek = false;
         this.draggingBgBlur = this.draggingBgDim = this.draggingBgBright = this.draggingBgSlide = false;
         layoutSettingsModal();
         selectColorSlot(this.activeColorSlot);
@@ -3939,7 +3963,7 @@ public class CarpetGuiScreen extends Screen {
 
     private void closeSettingsModal(boolean saveColors) {
         this.draggingWheel = this.draggingBright = this.draggingAlpha = this.draggingPickerListBar = this.draggingModal = false;
-        this.draggingSndVol = this.draggingSndPitch = this.draggingSndLen = this.draggingBgmVol = false;
+        this.draggingSndVol = this.draggingSndPitch = this.draggingSndLen = this.draggingBgmVol = this.draggingBgmSeek = false;
         this.draggingBgBlur = this.draggingBgDim = this.draggingBgBright = this.draggingBgSlide = false;
         if (this.colorHexField != null) this.colorHexField.setFocused(false);
         if (this.bgSlideField != null) this.bgSlideField.setFocused(false);
@@ -3952,7 +3976,7 @@ public class CarpetGuiScreen extends Screen {
         if (this.activeSettingsTab == tab) return;
         int prevX = this.modalX, prevY = this.modalY;
         this.draggingWheel = this.draggingBright = this.draggingAlpha = this.draggingPickerListBar = false;
-        this.draggingSndVol = this.draggingSndPitch = this.draggingSndLen = this.draggingBgmVol = false;
+        this.draggingSndVol = this.draggingSndPitch = this.draggingSndLen = this.draggingBgmVol = this.draggingBgmSeek = false;
         this.draggingBgBlur = this.draggingBgDim = this.draggingBgBright = this.draggingBgSlide = false;
         if (this.colorHexField != null) this.colorHexField.setFocused(false);
         if (this.bgSlideField != null) this.bgSlideField.setFocused(false);
@@ -4046,8 +4070,8 @@ public class CarpetGuiScreen extends Screen {
             this.modalW = Math.min(232, Math.max(210, this.width - 20));
             this.modalH = Math.min(124, Math.max(112, this.height - 24));
         } else if (this.activeSettingsTab == SettingsTab.BGM) {
-            this.modalW = Math.min(264, Math.max(226, this.width - 20));
-            this.modalH = Math.min(176, Math.max(156, this.height - 16));
+            this.modalW = Math.min(268, Math.max(228, this.width - 20));
+            this.modalH = Math.min(198, Math.max(178, this.height - 14));
         } else if (this.activeSettingsTab == SettingsTab.OTHER) {
             this.modalW = Math.min(244, Math.max(218, this.width - 20));
             this.modalH = Math.min(104, Math.max(92, this.height - 24));
@@ -4111,13 +4135,18 @@ public class CarpetGuiScreen extends Screen {
             this.langCloseBtnY = footerY;
         } else if (this.activeSettingsTab == SettingsTab.BGM) {
             int lx = this.modalX + 8, rx = this.modalX + this.modalW - 8;
-            this.bgmToggleBtnX = lx; this.bgmToggleBtnY = topY + 6;
+            this.bgmToggleBtnX = lx; this.bgmToggleBtnY = topY + 5;
             this.bgmToggleBtnW = 68; this.bgmToggleBtnH = 14;
-            this.bgmVolBarX = lx + 114; this.bgmVolBarY = topY + 10;
+            this.bgmVolBarX = lx + 114; this.bgmVolBarY = topY + 9;
             this.bgmVolBarW = Math.max(52, rx - this.bgmVolBarX); this.bgmVolBarH = 6;
 
+            this.bgmPauseBtnX = lx; this.bgmPauseBtnY = this.bgmToggleBtnY + 18;
+            this.bgmPauseBtnW = 58; this.bgmPauseBtnH = 14;
+            this.bgmSeekBarX = lx + 118; this.bgmSeekBarY = this.bgmPauseBtnY + 4;
+            this.bgmSeekBarW = Math.max(48, rx - this.bgmSeekBarX); this.bgmSeekBarH = 6;
+
             this.bgmRowX = lx; this.bgmRowW = this.modalW - 16; this.bgmRowH = 20; this.bgmArrowSz = 10;
-            this.bgmTrackRowY = this.bgmToggleBtnY + 20;
+            this.bgmTrackRowY = this.bgmPauseBtnY + 19;
             this.bgmTrackArrowY = this.bgmTrackRowY + (this.bgmRowH - this.bgmArrowSz) / 2;
             this.bgmTrackNextX = lx + this.bgmRowW - 6 - this.bgmArrowSz;
             this.bgmTrackPrevX = this.bgmTrackNextX - 110 - this.bgmArrowSz;
@@ -4376,7 +4405,20 @@ public class CarpetGuiScreen extends Screen {
         drawModalSlider(ctx, this.bgmVolBarX, this.bgmVolBarY, this.bgmVolBarW, this.bgmVolBarH, bgmVolume,
                 bgmEnabled ? 0xCC529BFF : 0x666C7A8E, mx, my);
 
-        boolean tHov = !this.draggingModal && !this.draggingBgmVol && isInside(mx, my, this.bgmRowX, this.bgmTrackRowY, this.bgmRowW, this.bgmRowH);
+        boolean bgmPausedNow = BgmEngine.isPaused();
+        drawModalBtn(ctx, this.bgmPauseBtnX, this.bgmPauseBtnY, this.bgmPauseBtnW, this.bgmPauseBtnH,
+                bgmPausedNow ? trUi("▶ 再開", "▶ Play") : trUi("⏸ 停止", "⏸ Pause"),
+                bgmPausedNow ? 0xFF6EE7A0 : 0xFFFFD480, mx, my, false);
+        long posMs = BgmEngine.getPositionMs();
+        long durMs = BgmEngine.getDurationMs();
+        String timeStr = durMs > 0
+                ? BgmEngine.formatTimeMs(posMs) + " / " + BgmEngine.formatTimeMs(durMs)
+                : "--:-- / --:--";
+        drawSmoothText(ctx, timeStr, this.bgmPauseBtnX + this.bgmPauseBtnW + 5, this.bgmPauseBtnY + 3, 0xFFDCE6F4);
+        drawModalSlider(ctx, this.bgmSeekBarX, this.bgmSeekBarY, this.bgmSeekBarW, this.bgmSeekBarH,
+                (float) BgmEngine.getProgressRatio(), bgmEnabled && durMs > 0 ? 0xCC6EE7A0 : 0x666C7A8E, mx, my);
+
+        boolean tHov = !this.draggingModal && !this.draggingBgmVol && !this.draggingBgmSeek && isInside(mx, my, this.bgmRowX, this.bgmTrackRowY, this.bgmRowW, this.bgmRowH);
         drawGlassBox(ctx, this.bgmRowX, this.bgmTrackRowY, this.bgmRowW, this.bgmRowH, 5,
                 tHov ? 0x7A253042 : 0x5C19212E, tHov ? 0xB0DCE8F8 : 0x78DCE8F8);
         drawSmoothText(ctx, trUi("曲", "Track"), this.bgmRowX + 8, this.bgmTrackRowY + (this.bgmRowH - 8) * 0.5f, 0xFFF5F8FC);
@@ -4870,6 +4912,16 @@ public class CarpetGuiScreen extends Screen {
             if (isInside(mx, my, this.bgmVolBarX - 2, this.bgmVolBarY - 3, this.bgmVolBarW + 4, this.bgmVolBarH + 6)) {
                 this.draggingBgmVol = true;
                 updateBgmVolFromMouse(mx);
+                return true;
+            }
+            if (isInside(mx, my, this.bgmPauseBtnX, this.bgmPauseBtnY, this.bgmPauseBtnW, this.bgmPauseBtnH)) {
+                BgmEngine.togglePaused();
+                playSfx(UiSfx.TOGGLE);
+                return true;
+            }
+            if (isInside(mx, my, this.bgmSeekBarX - 2, this.bgmSeekBarY - 3, this.bgmSeekBarW + 4, this.bgmSeekBarH + 6)) {
+                this.draggingBgmSeek = true;
+                BgmEngine.seekToRatio(clamp01((mx - this.bgmSeekBarX) / Math.max(1.0, (double) this.bgmSeekBarW)));
                 return true;
             }
             if (isInside(mx, my, this.bgmTrackPrevX - 4, this.bgmTrackRowY, (this.bgmTrackNextX + this.bgmArrowSz + 4) - (this.bgmTrackPrevX - 4), this.bgmRowH)) {
@@ -6617,6 +6669,7 @@ public class CarpetGuiScreen extends Screen {
 
                 } else if (this.activeSettingsTab == SettingsTab.BGM) {
                     if (this.draggingBgmVol) { updateBgmVolFromMouse(mx); return true; }
+                    if (this.draggingBgmSeek) { BgmEngine.seekToRatio(clamp01((mx - this.bgmSeekBarX) / Math.max(1.0, (double) this.bgmSeekBarW))); return true; }
                 } else if (this.activeSettingsTab == SettingsTab.BG) {
                     if (this.draggingBgBlur) { updateBgBlurFromMouse(mx, false); return true; }
                     if (this.draggingBgDim) { updateBgDimFromMouse(mx); return true; }
@@ -6662,7 +6715,7 @@ public class CarpetGuiScreen extends Screen {
                 playSfx(UiSfx.TAP);
             }
             if (this.draggingWheel || this.draggingBright || this.draggingAlpha) this.blinkStartMs = System.currentTimeMillis();
-            this.draggingSndVol = this.draggingSndPitch = this.draggingSndLen = this.draggingBgmVol = false;
+            this.draggingSndVol = this.draggingSndPitch = this.draggingSndLen = this.draggingBgmVol = this.draggingBgmSeek = false;
         this.draggingBgBlur = this.draggingBgDim = this.draggingBgBright = this.draggingBgSlide = false;
             this.draggingWheel = this.draggingBright = this.draggingAlpha = this.draggingPickerListBar = this.draggingModal = false;
             return true;

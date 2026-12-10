@@ -17,6 +17,7 @@ import net.minecraft.client.gui.widget.TextFieldWidget;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.render.RenderLayer;
 import net.minecraft.client.resource.language.I18n;
+import net.minecraft.client.sound.OggAudioStream;
 import net.minecraft.client.texture.NativeImage;
 import net.minecraft.client.texture.NativeImageBackedTexture;
 import net.minecraft.sound.SoundCategory;
@@ -1756,7 +1757,12 @@ public class CarpetGuiScreen extends Screen {
                         pos += n;
                         if (fadingOut && fade <= 0.005f) break;
                     }
-                    line.drain();
+                    if (switchRequested || !running || !bgmEnabled) {
+                        line.stop();
+                        line.flush();
+                    } else {
+                        line.drain();
+                    }
                 }
             } catch (Throwable ignored) {}
             return fade;
@@ -1789,26 +1795,75 @@ public class CarpetGuiScreen extends Screen {
                             line.write(buf, 0, r);
                             if (fadingOut && fade <= 0.005f) break;
                         }
-                        line.drain();
+                        if (switchRequested || !running || !bgmEnabled) {
+                            line.stop();
+                            line.flush();
+                        } else {
+                            line.drain();
+                        }
                     }
                 }
-            } catch (Throwable ignored) {
+            } catch (Throwable t) {
+                t.printStackTrace();
                 selectedBgmKey = BGM_BUILTIN_KEY;
             }
             return fade;
         }
 
         private static float streamOggFile(Path file, float fade) {
-            try (InputStream is = Files.newInputStream(file)) {
-                Class<?> oggCls = Class.forName("net.minecraft.client.sound.OggAudioStream");
-                try (AutoCloseable ogg = (AutoCloseable) oggCls.getConstructor(InputStream.class).newInstance(is)) {
-                    AudioFormat fmt = (AudioFormat) oggCls.getMethod("getFormat").invoke(ogg);
-                    ByteBuffer bb = (ByteBuffer) oggCls.getMethod("readAll").invoke(ogg);
-                    byte[] pcm = new byte[bb.remaining()];
-                    bb.get(pcm);
-                    return streamRawPcm(pcm, fmt, fade);
+            try (InputStream is = Files.newInputStream(file);
+                 OggAudioStream ogg = new OggAudioStream(is)) {
+                AudioFormat rawFmt = ogg.getFormat();
+                int ch = Math.max(1, Math.min(2, rawFmt.getChannels()));
+                AudioFormat fmt = new AudioFormat(
+                        AudioFormat.Encoding.PCM_SIGNED,
+                        rawFmt.getSampleRate(),
+                        16,
+                        ch,
+                        ch * 2,
+                        rawFmt.getSampleRate(),
+                        false
+                );
+                DataLine.Info info = new DataLine.Info(SourceDataLine.class, fmt);
+                if (!AudioSystem.isLineSupported(info)) {
+                    fmt = rawFmt;
+                    info = new DataLine.Info(SourceDataLine.class, fmt);
+                    if (!AudioSystem.isLineSupported(info)) return fade;
                 }
-            } catch (Throwable ignored) {
+                try (SourceDataLine line = (SourceDataLine) AudioSystem.getLine(info)) {
+                    line.open(fmt, 8192);
+                    line.start();
+                    byte[] buf = new byte[2048];
+                    while (running && bgmEnabled && !switchRequested) {
+                        ByteBuffer bb = ogg.read(8192);
+                        if (bb == null || !bb.hasRemaining()) break;
+                        while (running && bgmEnabled && !switchRequested && bb.hasRemaining()) {
+                            int n = Math.min(buf.length, bb.remaining());
+                            n -= (n % Math.max(1, fmt.getFrameSize()));
+                            if (n <= 0) break;
+                            bb.get(buf, 0, n);
+                            fade = fadingOut ? Math.max(0f, fade - 0.04f) : Math.min(1f, fade + 0.03f);
+                            float g = effectiveGain(fade);
+                            for (int i = 0; i < n; i += 2) {
+                                short s = (short) ((buf[i] & 0xFF) | (buf[i + 1] << 8));
+                                short scaled = (short) Math.max(-32767, Math.min(32767, Math.round(s * g)));
+                                buf[i] = (byte) (scaled & 0xFF);
+                                buf[i + 1] = (byte) ((scaled >> 8) & 0xFF);
+                            }
+                            line.write(buf, 0, n);
+                            if (fadingOut && fade <= 0.005f) break;
+                        }
+                        if (fadingOut && fade <= 0.005f) break;
+                    }
+                    if (switchRequested || !running || !bgmEnabled) {
+                        line.stop();
+                        line.flush();
+                    } else {
+                        line.drain();
+                    }
+                }
+            } catch (Throwable t) {
+                t.printStackTrace();
                 selectedBgmKey = BGM_BUILTIN_KEY;
             }
             return fade;

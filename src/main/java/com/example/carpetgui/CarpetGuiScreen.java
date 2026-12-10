@@ -77,6 +77,7 @@ public class CarpetGuiScreen extends Screen {
     private static final int TOGGLE_DRAW_W = 28, TOGGLE_DRAW_H = 14, TEX_SCALE = 4;
     private static final int TOGGLE_TEX_W = TOGGLE_DRAW_W * TEX_SCALE, TOGGLE_TEX_H = TOGGLE_DRAW_H * TEX_SCALE;
     private static final int KNOB_TEX_SIZE = TOGGLE_DRAW_H * TEX_SCALE;
+    private static final int SLIDER_KNOB_TEX_SIZE = 24;
     private static final int STAR_LIST_SIZE = 10, STAR_TAB_SIZE = 11, RESET_DRAW_SIZE = 10;
     private static final int SEARCH_ICON_SIZE = 10, CLEAR_ICON_SIZE = 8, ARROW_ICON_SIZE = 6;
     private static final int ICON_TEX_SIZE = 48, ROUND_TEX_SIZE = 128, ROUND_TEX_CORNER = 48;
@@ -88,6 +89,7 @@ public class CarpetGuiScreen extends Screen {
 
     private static final Identifier TEX_TRACK_PILL = Identifier.of("carpetgui", "dynamic/toggle_track_pill");
     private static final Identifier TEX_KNOB = Identifier.of("carpetgui", "dynamic/toggle_knob");
+    private static final Identifier TEX_SLIDER_KNOB = Identifier.of("carpetgui", "dynamic/slider_knob");
     private static final Identifier TEX_GLASS_FILL = Identifier.of("carpetgui", "dynamic/glass_fill");
     private static final Identifier TEX_GLASS_BORDER = Identifier.of("carpetgui", "dynamic/glass_border");
     private static final Identifier TEX_STAR_OFF = Identifier.of("carpetgui", "dynamic/star_off");
@@ -2806,6 +2808,7 @@ public class CarpetGuiScreen extends Screen {
 
         registerSmoothTex(mc, TEX_TRACK_PILL, buildPillImage(TOGGLE_TEX_W, TOGGLE_TEX_H, 0xFFFFFFFF));
         registerSmoothTex(mc, TEX_KNOB, buildKnobImage(KNOB_TEX_SIZE));
+        registerSmoothTex(mc, TEX_SLIDER_KNOB, buildSliderKnobImage(SLIDER_KNOB_TEX_SIZE));
         registerSmoothTex(mc, TEX_GLASS_FILL, buildGlassImage(ROUND_TEX_SIZE, ROUND_TEX_CORNER, false));
         registerSmoothTex(mc, TEX_GLASS_BORDER, buildGlassImage(ROUND_TEX_SIZE, ROUND_TEX_CORNER, true));
         registerSmoothTex(mc, TEX_STAR_OFF, buildStarImage(ICON_TEX_SIZE, false));
@@ -2874,11 +2877,26 @@ public class CarpetGuiScreen extends Screen {
         double c = (size - 1.0) / 2.0, r = size * 0.38, sCy = c + size * 0.03;
         for (int y = 0; y < size; y++)
             for (int x = 0; x < size; x++) {
-                double dx = x - c, kCov = clamp01(0.5 - (Math.hypot(dx, y - c) - r) / 1.5);
-                double sCov = clamp01(0.5 - (Math.hypot(dx, y - sCy) - (r + 1.5)) / 4.5) * 0.28;
+                double dx = x - c, kCov = clamp01(0.5 - (Math.hypot(dx, y - c) - r) / 3.2);
+                double sCov = clamp01(0.5 - (Math.hypot(dx, y - sCy) - (r + 1.8)) / 5.2) * 0.24;
                 double outA = kCov + sCov * (1.0 - kCov);
                 if (outA <= 0.001) { img.setColorArgb(x, y, 0); continue; }
                 int v = clampByte((int) Math.round((kCov * 0.98 / outA) * 255.0));
+                img.setColorArgb(x, y, (clampByte((int) Math.round(outA * 255.0)) << 24) | (v << 16) | (v << 8) | v);
+            }
+        return img;
+    }
+
+    private static NativeImage buildSliderKnobImage(int size) {
+        NativeImage img = new NativeImage(size, size, true);
+        double c = (size - 1.0) / 2.0, r = size * 0.35, sCy = c + size * 0.025;
+        for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++) {
+                double dx = x - c, kCov = clamp01(0.5 - (Math.hypot(dx, y - c) - r) / 2.2);
+                double sCov = clamp01(0.5 - (Math.hypot(dx, y - sCy) - (r + 1.2)) / 3.4) * 0.18;
+                double outA = kCov + sCov * (1.0 - kCov);
+                if (outA <= 0.001) { img.setColorArgb(x, y, 0); continue; }
+                int v = clampByte((int) Math.round((kCov * 0.99 / outA) * 255.0));
                 img.setColorArgb(x, y, (clampByte((int) Math.round(outA * 255.0)) << 24) | (v << 16) | (v << 8) | v);
             }
         return img;
@@ -4662,8 +4680,8 @@ public class CarpetGuiScreen extends Screen {
         int cx = x + 3 + Math.round(r * Math.max(0, w - 6));
         int kx = cx - knobSz / 2;
         int ky = y + h / 2 - knobSz / 2;
-        ctx.drawTexture(RenderLayer::getGuiTextured, TEX_KNOB, kx, ky, 0f, 0f,
-                knobSz, knobSz, KNOB_TEX_SIZE, KNOB_TEX_SIZE, KNOB_TEX_SIZE, KNOB_TEX_SIZE,
+        ctx.drawTexture(RenderLayer::getGuiTextured, TEX_SLIDER_KNOB, kx, ky, 0f, 0f,
+                knobSz, knobSz, SLIDER_KNOB_TEX_SIZE, SLIDER_KNOB_TEX_SIZE, SLIDER_KNOB_TEX_SIZE, SLIDER_KNOB_TEX_SIZE,
                 hov ? 0xFFFFFFFF : 0xFFF4F8FF);
     }
 
@@ -4786,8 +4804,8 @@ public class CarpetGuiScreen extends Screen {
         ensureUiTextures();
         int sz = 11;
         int cx = bx + 4 + Math.round(Math.max(0, bw - 8) * (float) clamp01(ratio));
-        ctx.drawTexture(RenderLayer::getGuiTextured, TEX_KNOB, cx - sz / 2, by + bh / 2 - sz / 2, 0f, 0f,
-                sz, sz, KNOB_TEX_SIZE, KNOB_TEX_SIZE, KNOB_TEX_SIZE, KNOB_TEX_SIZE, 0xFFFFFFFF);
+        ctx.drawTexture(RenderLayer::getGuiTextured, TEX_SLIDER_KNOB, cx - sz / 2, by + bh / 2 - sz / 2, 0f, 0f,
+                sz, sz, SLIDER_KNOB_TEX_SIZE, SLIDER_KNOB_TEX_SIZE, SLIDER_KNOB_TEX_SIZE, SLIDER_KNOB_TEX_SIZE, 0xFFFFFFFF);
     }
 
     private boolean handleSettingsModalClick(double mx, double my, int btn) {

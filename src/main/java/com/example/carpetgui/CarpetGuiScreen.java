@@ -409,6 +409,8 @@ public class CarpetGuiScreen extends Screen {
     private int bgmDoneBtnX, bgmDoneBtnY, bgmDoneBtnW, bgmDoneBtnH;
     private boolean draggingBgmVol = false;
     private boolean draggingBgmSeek = false;
+    private boolean bgmTrackPickerOpen = false;
+    private int bgmTrackPickerScroll = 0;
 
     // 背景タブ用矩形＆ドラッグ状態
     private int bgBlurBarX, bgBlurBarY, bgBlurBarW, bgBlurBarH, bgBlurRstX, bgBlurRstY;
@@ -5186,7 +5188,7 @@ public class CarpetGuiScreen extends Screen {
         if (this.closing || this.client == null || this.width <= 0 || this.height <= 0) { super.close(); return; }
         playSfx(UiSfx.CLOSE);
         clearTextFieldFocus();
-        this.draggingScrollbar = this.draggingSlider = this.draggingTabs = this.settingsModalOpen = this.bgPickerOpen = this.draggingModal = this.draggingBgModal = false;
+        this.draggingScrollbar = this.draggingSlider = this.draggingTabs = this.settingsModalOpen = this.bgPickerOpen = this.bgmTrackPickerOpen = this.draggingModal = this.draggingBgModal = false;
         this.closing = this.capturePending = true;
         this.closeProgress = 0f;
         this.dissolveShards.clear();
@@ -5912,7 +5914,7 @@ public class CarpetGuiScreen extends Screen {
         int ov = scaleAlpha(uiCol(ColorSlot.BG_OVERLAY), bgDim);
         context.fillGradient(0, 0, this.width, this.height, scaleAlpha(ov, 0.65f), ov);
 
-        boolean modalOpen = this.settingsModalOpen || this.bgPickerOpen || this.playerModalOpen;
+        boolean modalOpen = this.settingsModalOpen || this.bgPickerOpen || this.playerModalOpen || this.bgmTrackPickerOpen;
         int effMX = (this.capturePending || modalOpen) ? -1000 : mouseX;
         int effMY = (this.capturePending || modalOpen) ? -1000 : mouseY;
         renderTabsAndIcons(context, effMX, effMY);
@@ -5924,6 +5926,7 @@ public class CarpetGuiScreen extends Screen {
         if (this.settingsModalOpen && !this.capturePending) renderSettingsModal(context, mouseX, mouseY, delta);
         else if (this.bgPickerOpen && !this.capturePending) renderBgPickerModal(context, mouseX, mouseY);
         else if (this.playerModalOpen && !this.capturePending) renderPlayerModal(context, mouseX, mouseY, delta);
+        else if (this.bgmTrackPickerOpen && !this.capturePending) renderBgmTrackPickerPopup(context, mouseX, mouseY);
         if (this.capturePending) { context.draw(); captureDissolveFrame(); this.capturePending = false; }
     }
 
@@ -6149,7 +6152,8 @@ public class CarpetGuiScreen extends Screen {
         int fillW = (int) Math.round(barW * BgmEngine.getProgressRatio());
         if (fillW > 0) ctx.fill(barX, barY, barX + Math.min(barW, fillW), barY + 1, uiCol(ColorSlot.MINI_BGM_BAR));
 
-        int nextX = px + pw - 14;
+        int listX = px + pw - 15;
+        int nextX = listX - 14;
         int playX = nextX - 15;
         int prevX = playX - 14;
         int iconY = py + 3;
@@ -6157,18 +6161,133 @@ public class CarpetGuiScreen extends Screen {
         boolean pHov = isInside(mx, my, prevX - 2, py, 13, ph);
         boolean tHov = isInside(mx, my, playX - 2, py, 14, ph);
         boolean nHov = isInside(mx, my, nextX - 2, py, 13, ph);
+        boolean lHov = isInside(mx, my, listX - 2, py, 14, ph);
         int iconCol = uiCol(ColorSlot.MINI_BGM_ICON);
         drawIcon(ctx, TEX_TRI_LEFT, prevX, iconY, 8, pHov ? 0xFFFFFFFF : iconCol);
         boolean isPausedNow = BgmEngine.isPaused();
         drawSmoothCenteredText(ctx, isPausedNow ? "▶" : "⏸", playX + 5f, py + 2.5f,
                 tHov ? 0xFFFFFFFF : (isPausedNow ? uiCol(ColorSlot.MINI_BGM_BAR) : iconCol));
         drawIcon(ctx, TEX_TRI_RIGHT, nextX, iconY, 8, nHov ? 0xFFFFFFFF : iconCol);
+        drawSmoothCenteredText(ctx, "♫", listX + 5f, py + 2.5f,
+                (lHov || this.bgmTrackPickerOpen) ? 0xFFFFFFFF : iconCol);
 
         String title = "♪ " + BgmEngine.getBgmDisplayName(selectedBgmKey);
         int maxTitleW = Math.max(24, prevX - (px + 6) - 4);
         String trimmed = trimSmoothText(title, maxTitleW, true);
         int txtCol = uiCol(ColorSlot.MINI_BGM_TEXT);
         drawSmoothText(ctx, trimmed, px + 6, py + 2.5f, hov ? adjustArgb(txtCol, 24, 24, 24, 24) : txtCol);
+    }
+
+    private int[] getBgmTrackPickerBounds() {
+        int listW = (int) (this.width * 0.62);
+        int w = Math.min(240, Math.max(150, listW - 14));
+        int itemH = 16;
+        int count = Math.max(1, AVAILABLE_BGMS.size());
+        int h = Math.min(Math.max(60, this.height - 56), Math.max(46, count * itemH + 24));
+        int x = 4;
+        int y = Math.max(TOP_BAR_HEIGHT + 4, (this.height - 22) - h);
+        return new int[] { x, y, w, h };
+    }
+
+    private int getBgmTrackPickerMaxScroll() {
+        int[] b = getBgmTrackPickerBounds();
+        int viewH = Math.max(16, b[3] - 22);
+        int totalH = AVAILABLE_BGMS.size() * 16;
+        return Math.max(0, totalH - viewH);
+    }
+
+    private void renderBgmTrackPickerPopup(DrawContext ctx, int mx, int my) {
+        int[] b = getBgmTrackPickerBounds();
+        int x = b[0], y = b[1], w = b[2], h = b[3];
+        ctx.fill(0, 0, this.width, this.height, 0x18060A12);
+        drawGlassBox(ctx, x, y, w, h, 7, 0xDF182130, uiCol(ColorSlot.MINI_BGM_BORDER));
+
+        String header = trUi("♫ 曲を選択 (", "♫ Select Track (") + AVAILABLE_BGMS.size() + ")";
+        drawSmoothText(ctx, header, x + 8, y + 5.5f, uiCol(ColorSlot.MINI_BGM_TEXT));
+
+        int closeSz = 10, closeX = x + w - 14, closeY = y + 4;
+        boolean cHov = isInside(mx, my, closeX, closeY, closeSz, closeSz);
+        drawGlassBox(ctx, closeX, closeY, closeSz, closeSz, 4,
+                cHov ? 0x99FFFFFF : 0x48DCE8F8, cHov ? 0xEEFFFFFF : 0x80FFFFFF);
+        drawClearIcon(ctx, closeX + 2, closeY + 2, 6, 0xFFF5F8FC);
+
+        int lx = x + 5, ly = y + 18, lw = w - 10, lh = h - 22;
+        int maxS = getBgmTrackPickerMaxScroll();
+        if (this.bgmTrackPickerScroll > maxS) this.bgmTrackPickerScroll = maxS;
+
+        ctx.enableScissor(lx, ly, lx + lw, ly + lh);
+        if (AVAILABLE_BGMS.isEmpty()) {
+            drawSmoothCenteredText(ctx, trUi("曲ファイルがありません", "No tracks in folder"),
+                    lx + lw * 0.5f, ly + lh * 0.5f - 4, 0xFFAAB6C6);
+        } else {
+            int rowW = maxS > 0 ? lw - 7 : lw;
+            for (int i = 0; i < AVAILABLE_BGMS.size(); i++) {
+                int iy = ly + i * 16 - this.bgmTrackPickerScroll;
+                if (iy + 16 < ly || iy > ly + lh) continue;
+                String key = AVAILABLE_BGMS.get(i);
+                boolean cur = key.equals(selectedBgmKey);
+                boolean hov = isInside(mx, my, lx, iy, rowW, 15) && my >= ly && my <= ly + lh;
+                if (cur) {
+                    drawGlassBox(ctx, lx, iy, rowW, 15, 4, 0xA62B4568, uiCol(ColorSlot.MINI_BGM_BAR));
+                } else if (hov) {
+                    drawNineSlice(ctx, TEX_GLASS_FILL, lx, iy, rowW, 15, 4, 0x42FFFFFF);
+                }
+                String label = (cur ? "▶ " : "  ") + BgmEngine.getBgmDisplayName(key);
+                String trimmed = trimSmoothText(label, Math.max(20, rowW - 10), true);
+                drawSmoothText(ctx, trimmed, lx + 5, iy + 3.5f,
+                        cur ? 0xFFFFFFFF : (hov ? 0xFFF5F8FC : uiCol(ColorSlot.MINI_BGM_TEXT)));
+            }
+        }
+        ctx.disableScissor();
+
+        if (maxS > 0) {
+            int sbX = lx + lw - 4, sbH = lh - 2;
+            int totalH = AVAILABLE_BGMS.size() * 16;
+            int thumbH = Math.max(12, (int) Math.round((double) sbH * lh / totalH));
+            int thumbY = ly + 1 + (int) Math.round((double) this.bgmTrackPickerScroll / maxS * Math.max(1, sbH - thumbH));
+            drawNineSlice(ctx, TEX_GLASS_FILL, sbX, ly + 1, 3, sbH, 1, 0x28FFFFFF);
+            drawNineSlice(ctx, TEX_GLASS_FILL, sbX, thumbY, 3, thumbH, 1, 0xAAE0ECFA);
+        }
+    }
+
+    private boolean handleBgmTrackPickerClick(double mx, double my, int btn) {
+        int[] b = getBgmTrackPickerBounds();
+        int x = b[0], y = b[1], w = b[2], h = b[3];
+        if (btn == 1) {
+            this.bgmTrackPickerOpen = false;
+            playSfx(UiSfx.BACK);
+            return true;
+        }
+        int px = 4, listW = (int) (this.width * 0.62), pw = Math.max(110, listW - 14), ph = 15, py = this.height - 20;
+        int listX = px + pw - 15;
+        if (isInside(mx, my, listX - 2, py, 14, ph)) {
+            this.bgmTrackPickerOpen = false;
+            playSfx(UiSfx.BACK);
+            return true;
+        }
+        if (!isInside(mx, my, x, y, w, h)) {
+            this.bgmTrackPickerOpen = false;
+            playSfx(UiSfx.BACK);
+            return true;
+        }
+        int closeX = x + w - 14, closeY = y + 4;
+        if (isInside(mx, my, closeX, closeY, 10, 10)) {
+            this.bgmTrackPickerOpen = false;
+            playSfx(UiSfx.BACK);
+            return true;
+        }
+        int lx = x + 5, ly = y + 18, lw = w - 10, lh = h - 22;
+        if (isInside(mx, my, lx, ly, lw, lh)) {
+            int row = (int) ((my - ly + this.bgmTrackPickerScroll) / 16);
+            if (row >= 0 && row < AVAILABLE_BGMS.size()) {
+                selectedBgmKey = AVAILABLE_BGMS.get(row);
+                BgmEngine.triggerSwitch();
+                saveSettingsToDisk();
+                this.bgmTrackPickerOpen = false;
+                playSfx(UiSfx.TAP);
+            }
+        }
+        return true;
     }
 
     private void renderRightPanel(DrawContext ctx, int mx, int my) {
@@ -6465,6 +6584,11 @@ public class CarpetGuiScreen extends Screen {
             else if (isOpenKey(keyCode, scanCode)) { playSfx(UiSfx.BACK); this.close(); }
             return true;
         }
+        if (this.bgmTrackPickerOpen) {
+            if (keyCode == GLFW.GLFW_KEY_ESCAPE) { playSfx(UiSfx.BACK); this.bgmTrackPickerOpen = false; }
+            else if (isOpenKey(keyCode, scanCode)) { playSfx(UiSfx.BACK); this.close(); }
+            return true;
+        }
         if (this.playerModalOpen) {
             if (keyCode == GLFW.GLFW_KEY_ESCAPE) { playSfx(UiSfx.BACK); closePlayerModal(); return true; }
             if (this.playerNameField != null && this.playerNameField.isFocused()) {
@@ -6516,6 +6640,7 @@ public class CarpetGuiScreen extends Screen {
         if (this.settingsModalOpen) return handleSettingsModalClick(mx, my, btn);
         if (this.bgPickerOpen) return handleBgPickerClick(mx, my, btn);
         if (this.playerModalOpen) return handlePlayerModalClick(mx, my, btn);
+        if (this.bgmTrackPickerOpen) return handleBgmTrackPickerClick(mx, my, btn);
 
         if (btn == 1) {
             if (!presetMenuOpen && usePhotoBackground && isInside(mx, my, presetAreaX, presetSlotsY, presetAreaW, presetSlotsH)) {
@@ -6607,7 +6732,8 @@ public class CarpetGuiScreen extends Screen {
         if (bgmEnabled && btn == 0) {
             int px = 4, mw = (int) (this.width * 0.62), pw = Math.max(110, mw - 14), ph = 15, py = this.height - 20;
             if (isInside(mx, my, px, py, pw, ph)) {
-                int nextX = px + pw - 14;
+                int listX = px + pw - 15;
+                int nextX = listX - 14;
                 int playX = nextX - 15;
                 int prevX = playX - 14;
                 if (mx >= prevX - 2 && mx <= prevX + 11) {
@@ -6624,6 +6750,13 @@ public class CarpetGuiScreen extends Screen {
                 if (mx >= nextX - 2 && mx <= nextX + 11) {
                     BgmEngine.requestNextTrack();
                     saveSettingsToDisk();
+                    playSfx(UiSfx.TAP);
+                    return true;
+                }
+                if (mx >= listX - 2 && mx <= listX + 12) {
+                    BgmEngine.refreshBgmEntries();
+                    this.bgmTrackPickerOpen = !this.bgmTrackPickerOpen;
+                    this.bgmTrackPickerScroll = 0;
                     playSfx(UiSfx.TAP);
                     return true;
                 }
@@ -6817,6 +6950,13 @@ public class CarpetGuiScreen extends Screen {
         if (this.bgPickerOpen) {
             if (isInside(mx, my, this.bgListX, this.bgListY, this.bgListW, this.bgListH)) {
                 this.bgListScroll = (int) Math.max(0, Math.min(getBgListMaxScroll(), this.bgListScroll - vAmt * 18));
+            }
+            return true;
+        }
+        if (this.bgmTrackPickerOpen) {
+            int[] b = getBgmTrackPickerBounds();
+            if (isInside(mx, my, b[0], b[1], b[2], b[3])) {
+                this.bgmTrackPickerScroll = (int) Math.max(0, Math.min(getBgmTrackPickerMaxScroll(), this.bgmTrackPickerScroll - vAmt * 18));
             }
             return true;
         }

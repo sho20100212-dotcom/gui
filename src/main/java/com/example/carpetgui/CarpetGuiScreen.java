@@ -1758,6 +1758,24 @@ public class CarpetGuiScreen extends Screen {
             triggerSwitch();
         }
 
+        static void requestPrevTrack() {
+            refreshBgmEntries();
+            if (AVAILABLE_BGMS.isEmpty()) {
+                selectedBgmKey = "";
+                stopImmediate();
+                return;
+            }
+            if (bgmPlayMode == 2 && AVAILABLE_BGMS.size() > 1) {
+                List<String> pool = new ArrayList<>();
+                for (String k : AVAILABLE_BGMS) if (!k.equals(selectedBgmKey)) pool.add(k);
+                if (!pool.isEmpty()) selectedBgmKey = pool.get(new Random().nextInt(pool.size()));
+            } else {
+                int idx = Math.max(0, AVAILABLE_BGMS.indexOf(selectedBgmKey));
+                selectedBgmKey = AVAILABLE_BGMS.get((idx + AVAILABLE_BGMS.size() - 1) % AVAILABLE_BGMS.size());
+            }
+            triggerSwitch();
+        }
+
         static void beginFadeOut() {
             fadingOut = true;
             paused = false;
@@ -5792,7 +5810,9 @@ public class CarpetGuiScreen extends Screen {
         } else selectRule(null);
     }
 
-    private int getMaxScrollOffset() { return Math.max(0, (filteredRules.size() * ROW_HEIGHT) - Math.max(1, (this.height - 6) - CONTENT_TOP)); }
+    private int getRuleListBottom() { return this.height - (bgmEnabled ? 24 : 6); }
+
+    private int getMaxScrollOffset() { return Math.max(0, (filteredRules.size() * ROW_HEIGHT) - Math.max(1, getRuleListBottom() - CONTENT_TOP)); }
     private void selectRule(CarpetRule<?> rule) { this.selectedRule = rule; this.detailScrollOffset = 0; configureControlsForRule(rule); syncValueEditField(); }
     private boolean isBooleanValue(String v) { return "true".equalsIgnoreCase(v.trim()) || "false".equalsIgnoreCase(v.trim()); }
 
@@ -5892,6 +5912,7 @@ public class CarpetGuiScreen extends Screen {
         int effMY = (this.capturePending || modalOpen) ? -1000 : mouseY;
         renderTabsAndIcons(context, effMX, effMY);
         renderRuleList(context, effMX, effMY);
+        if (bgmEnabled) renderMiniBgmPlayer(context, effMX, effMY);
         renderRightPanel(context, effMX, effMY);
         super.render(context, effMX, effMY, delta);
 
@@ -6026,7 +6047,7 @@ public class CarpetGuiScreen extends Screen {
     }
 
     private void renderRuleList(DrawContext ctx, int mx, int my) {
-        int listBottom = this.height - 6, listW = (int) (this.width * 0.62), cardR = listW - 10;
+        int listBottom = getRuleListBottom(), listW = (int) (this.width * 0.62), cardR = listW - 10;
         if (SmoothFont.ensureReady()) {
             for (int i = 0; i < filteredRules.size(); i++) {
                 int y = CONTENT_TOP + i * ROW_HEIGHT - scrollOffset;
@@ -6108,6 +6129,37 @@ public class CarpetGuiScreen extends Screen {
         if ("true".equalsIgnoreCase(v)) return trUi("オン", "ON");
         if ("false".equalsIgnoreCase(v)) return trUi("オフ", "OFF");
         return v.length() > 12 ? v.substring(0, 11) + "…" : v;
+    }
+
+    private void renderMiniBgmPlayer(DrawContext ctx, int mx, int my) {
+        int px = 4, listW = (int) (this.width * 0.62), pw = Math.max(110, listW - 14), ph = 15, py = this.height - 20;
+        boolean hov = isInside(mx, my, px, py, pw, ph);
+        drawGlassBox(ctx, px, py, pw, ph, 5, hov ? 0x8C1E2838 : 0x6E141B26, hov ? 0xB8DCE8F8 : 0x68DCE8F8);
+        recordMaskRect(px, py, pw, ph, 5);
+
+        int barX = px + 5, barW = Math.max(20, pw - 10), barY = py + ph - 2;
+        ctx.fill(barX, barY, barX + barW, barY + 1, 0x30FFFFFF);
+        int fillW = (int) Math.round(barW * BgmEngine.getProgressRatio());
+        if (fillW > 0) ctx.fill(barX, barY, barX + Math.min(barW, fillW), barY + 1, 0xCC6EE7A0);
+
+        int nextX = px + pw - 14;
+        int playX = nextX - 15;
+        int prevX = playX - 14;
+        int iconY = py + 3;
+
+        boolean pHov = isInside(mx, my, prevX - 2, py, 13, ph);
+        boolean tHov = isInside(mx, my, playX - 2, py, 14, ph);
+        boolean nHov = isInside(mx, my, nextX - 2, py, 13, ph);
+        drawIcon(ctx, TEX_TRI_LEFT, prevX, iconY, 8, pHov ? 0xFFFFFFFF : 0xFF9FD0FF);
+        boolean isPausedNow = BgmEngine.isPaused();
+        drawSmoothCenteredText(ctx, isPausedNow ? "▶" : "⏸", playX + 5f, py + 2.5f,
+                tHov ? 0xFFFFFFFF : (isPausedNow ? 0xFF6EE7A0 : 0xFFFFD480));
+        drawIcon(ctx, TEX_TRI_RIGHT, nextX, iconY, 8, nHov ? 0xFFFFFFFF : 0xFF9FD0FF);
+
+        String title = "♪ " + BgmEngine.getBgmDisplayName(selectedBgmKey);
+        int maxTitleW = Math.max(24, prevX - (px + 6) - 4);
+        String trimmed = trimSmoothText(title, maxTitleW, true);
+        drawSmoothText(ctx, trimmed, px + 6, py + 2.5f, hov ? 0xFFFFFFFF : 0xFFDCE6F4);
     }
 
     private void renderRightPanel(DrawContext ctx, int mx, int my) {
@@ -6298,7 +6350,7 @@ public class CarpetGuiScreen extends Screen {
     }
 
     private void updateScrollFromMouseY(double my) {
-        int viewH = (this.height - 6) - CONTENT_TOP, contentH = filteredRules.size() * ROW_HEIGHT;
+        int viewH = getRuleListBottom() - CONTENT_TOP, contentH = filteredRules.size() * ROW_HEIGHT;
         if (contentH <= viewH) return;
         int tTop = CONTENT_TOP + 2, tH = viewH - 4, thumbH = Math.max(18, (int) Math.round((double) tH * viewH / contentH));
         this.scrollOffset = (int) Math.round(clamp01((my - scrollbarDragOffsetY - tTop) / Math.max(1, tH - thumbH)) * (contentH - viewH));
@@ -6543,7 +6595,38 @@ public class CarpetGuiScreen extends Screen {
             return true;
         }
 
-        int listB = this.height - 6, listW = (int) (this.width * 0.62), cardR = listW - 10;
+        if (bgmEnabled && btn == 0) {
+            int px = 4, mw = (int) (this.width * 0.62), pw = Math.max(110, mw - 14), ph = 15, py = this.height - 20;
+            if (isInside(mx, my, px, py, pw, ph)) {
+                int nextX = px + pw - 14;
+                int playX = nextX - 15;
+                int prevX = playX - 14;
+                if (mx >= prevX - 2 && mx <= prevX + 11) {
+                    BgmEngine.requestPrevTrack();
+                    saveSettingsToDisk();
+                    playSfx(UiSfx.TAP);
+                    return true;
+                }
+                if (mx >= playX - 2 && mx <= playX + 12) {
+                    BgmEngine.togglePaused();
+                    playSfx(UiSfx.TOGGLE);
+                    return true;
+                }
+                if (mx >= nextX - 2 && mx <= nextX + 11) {
+                    BgmEngine.requestNextTrack();
+                    saveSettingsToDisk();
+                    playSfx(UiSfx.TAP);
+                    return true;
+                }
+                this.activeSettingsTab = SettingsTab.BGM;
+                this.settingsModalOpen = true;
+                layoutSettingsModal();
+                playSfx(UiSfx.TAP);
+                return true;
+            }
+        }
+
+        int listB = getRuleListBottom(), listW = (int) (this.width * 0.62), cardR = listW - 10;
         int contentH = filteredRules.size() * ROW_HEIGHT, viewH = listB - CONTENT_TOP;
         if (btn == 0 && contentH > viewH && mx >= listW - 9 && mx <= listW && my >= CONTENT_TOP && my <= listB) {
             int tTop = CONTENT_TOP + 2, tH = viewH - 4, thumbH = Math.max(18, (int) Math.round((double) tH * viewH / contentH));

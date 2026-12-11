@@ -272,6 +272,11 @@ public class CarpetGuiScreen extends Screen {
         DETAIL_TITLE("詳細タイトル", "Detail Title", "colDetailTitle", null, 0xFFF5F8FC),
         DETAIL_TAG("詳細デフォルト/元", "Detail Tag/Default", "colDetailTag", null, 0xFF9FD0FF),
         DETAIL_DESC("詳細説明文", "Detail Description", "colDetailDesc", null, 0xFFC6D0DE),
+        MINI_BGM_BG("ミニBGM 背景", "Mini BGM BG", "colMiniBgmBg", null, 0x6E141B26),
+        MINI_BGM_BORDER("ミニBGM 枠線", "Mini BGM Border", "colMiniBgmBorder", null, 0x68DCE8F8),
+        MINI_BGM_TEXT("ミニBGM 曲名", "Mini BGM Title", "colMiniBgmText", null, 0xFFDCE6F4),
+        MINI_BGM_BAR("ミニBGM 進捗バー", "Mini BGM Progress", "colMiniBgmBar", null, 0xCC6EE7A0),
+        MINI_BGM_ICON("ミニBGM 操作アイコン", "Mini BGM Icons", "colMiniBgmIcon", null, 0xFF9FD0FF),
         BG_OVERLAY("背景暗幕", "Backdrop Tint", "colBgOverlay", null, 0x6A060A10);
 
         final String jaLabel, enLabel, jsonKey, legacyKey;
@@ -6134,13 +6139,15 @@ public class CarpetGuiScreen extends Screen {
     private void renderMiniBgmPlayer(DrawContext ctx, int mx, int my) {
         int px = 4, listW = (int) (this.width * 0.62), pw = Math.max(110, listW - 14), ph = 15, py = this.height - 20;
         boolean hov = isInside(mx, my, px, py, pw, ph);
-        drawGlassBox(ctx, px, py, pw, ph, 5, hov ? 0x8C1E2838 : 0x6E141B26, hov ? 0xB8DCE8F8 : 0x68DCE8F8);
+        int bgCol = hov ? uiHoverBg(ColorSlot.MINI_BGM_BG) : uiCol(ColorSlot.MINI_BGM_BG);
+        int bdCol = hov ? adjustArgb(uiCol(ColorSlot.MINI_BGM_BORDER), 45, 20, 20, 20) : uiCol(ColorSlot.MINI_BGM_BORDER);
+        drawGlassBox(ctx, px, py, pw, ph, 5, bgCol, bdCol);
         recordMaskRect(px, py, pw, ph, 5);
 
         int barX = px + 5, barW = Math.max(20, pw - 10), barY = py + ph - 2;
         ctx.fill(barX, barY, barX + barW, barY + 1, 0x30FFFFFF);
         int fillW = (int) Math.round(barW * BgmEngine.getProgressRatio());
-        if (fillW > 0) ctx.fill(barX, barY, barX + Math.min(barW, fillW), barY + 1, 0xCC6EE7A0);
+        if (fillW > 0) ctx.fill(barX, barY, barX + Math.min(barW, fillW), barY + 1, uiCol(ColorSlot.MINI_BGM_BAR));
 
         int nextX = px + pw - 14;
         int playX = nextX - 15;
@@ -6150,16 +6157,18 @@ public class CarpetGuiScreen extends Screen {
         boolean pHov = isInside(mx, my, prevX - 2, py, 13, ph);
         boolean tHov = isInside(mx, my, playX - 2, py, 14, ph);
         boolean nHov = isInside(mx, my, nextX - 2, py, 13, ph);
-        drawIcon(ctx, TEX_TRI_LEFT, prevX, iconY, 8, pHov ? 0xFFFFFFFF : 0xFF9FD0FF);
+        int iconCol = uiCol(ColorSlot.MINI_BGM_ICON);
+        drawIcon(ctx, TEX_TRI_LEFT, prevX, iconY, 8, pHov ? 0xFFFFFFFF : iconCol);
         boolean isPausedNow = BgmEngine.isPaused();
         drawSmoothCenteredText(ctx, isPausedNow ? "▶" : "⏸", playX + 5f, py + 2.5f,
-                tHov ? 0xFFFFFFFF : (isPausedNow ? 0xFF6EE7A0 : 0xFFFFD480));
-        drawIcon(ctx, TEX_TRI_RIGHT, nextX, iconY, 8, nHov ? 0xFFFFFFFF : 0xFF9FD0FF);
+                tHov ? 0xFFFFFFFF : (isPausedNow ? uiCol(ColorSlot.MINI_BGM_BAR) : iconCol));
+        drawIcon(ctx, TEX_TRI_RIGHT, nextX, iconY, 8, nHov ? 0xFFFFFFFF : iconCol);
 
         String title = "♪ " + BgmEngine.getBgmDisplayName(selectedBgmKey);
         int maxTitleW = Math.max(24, prevX - (px + 6) - 4);
         String trimmed = trimSmoothText(title, maxTitleW, true);
-        drawSmoothText(ctx, trimmed, px + 6, py + 2.5f, hov ? 0xFFFFFFFF : 0xFFDCE6F4);
+        int txtCol = uiCol(ColorSlot.MINI_BGM_TEXT);
+        drawSmoothText(ctx, trimmed, px + 6, py + 2.5f, hov ? adjustArgb(txtCol, 24, 24, 24, 24) : txtCol);
     }
 
     private void renderRightPanel(DrawContext ctx, int mx, int my) {

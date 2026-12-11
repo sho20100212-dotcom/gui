@@ -38,7 +38,6 @@ import java.awt.AlphaComposite;
 import java.awt.Color;
 import java.awt.Font;
 import java.awt.Graphics2D;
-import java.awt.GraphicsEnvironment;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.font.FontRenderContext;
@@ -244,8 +243,6 @@ public class CarpetGuiScreen extends Screen {
     private static final int FIX_TXT_SUB = 0xFFC6D0DE;
     private static final int FIX_TXT_DIM = 0xFF8C98AA;
     private static final int FIX_SKY = 0xFF9FD0FF;
-    private static final int FIX_PANEL_BG = 0x761D232D;
-    private static final int FIX_SLIDER_FILL = 0xCC5E81AC;
     private static final int FIX_STAR_ON = 0xFFFFD966;
     private static final int FIX_STAR_OFF = 0xFF8C98AA;
     private static final int FIX_TOGGLE_ON = 0xE034C759;
@@ -3953,6 +3950,19 @@ public class CarpetGuiScreen extends Screen {
 
     // --- 「設定」モーダル（カラー / 言語 / サウンド） ---
 
+    private void clearModalDragFlags(boolean includeModal) {
+        this.draggingWheel = this.draggingBright = this.draggingAlpha = this.draggingPickerListBar = false;
+        this.draggingSndVol = this.draggingSndPitch = this.draggingSndLen = this.draggingBgmVol = this.draggingBgmSeek = false;
+        this.draggingBgBlur = this.draggingBgDim = this.draggingBgBright = this.draggingBgSlide = false;
+        this.draggingUiSpeed = false;
+        if (includeModal) this.draggingModal = false;
+    }
+
+    private void clearSettingsFieldFocus() {
+        if (this.colorHexField != null) this.colorHexField.setFocused(false);
+        if (this.bgSlideField != null) this.bgSlideField.setFocused(false);
+    }
+
     private void openSettingsModal(SettingsTab tab) {
         clearTextFieldFocus();
         this.presetMenuOpen = false;
@@ -3961,21 +3971,14 @@ public class CarpetGuiScreen extends Screen {
         for (ColorSlot s : ColorSlot.values()) this.pickerBackupColors.put(s, rawCol(s));
         this.settingsModalOpen = true;
         this.activeSettingsTab = tab;
-        this.draggingWheel = this.draggingBright = this.draggingAlpha = this.draggingPickerListBar = this.draggingModal = false;
-        this.draggingSndVol = this.draggingSndPitch = this.draggingSndLen = this.draggingBgmVol = this.draggingBgmSeek = false;
-        this.draggingBgBlur = this.draggingBgDim = this.draggingBgBright = this.draggingBgSlide = false;
-        this.draggingUiSpeed = false;
+        clearModalDragFlags(true);
         layoutSettingsModal();
         selectColorSlot(this.activeColorSlot);
     }
 
     private void closeSettingsModal(boolean saveColors) {
-        this.draggingWheel = this.draggingBright = this.draggingAlpha = this.draggingPickerListBar = this.draggingModal = false;
-        this.draggingSndVol = this.draggingSndPitch = this.draggingSndLen = this.draggingBgmVol = this.draggingBgmSeek = false;
-        this.draggingBgBlur = this.draggingBgDim = this.draggingBgBright = this.draggingBgSlide = false;
-        this.draggingUiSpeed = false;
-        if (this.colorHexField != null) this.colorHexField.setFocused(false);
-        if (this.bgSlideField != null) this.bgSlideField.setFocused(false);
+        clearModalDragFlags(true);
+        clearSettingsFieldFocus();
         if (saveColors) {
             saveSettingsToDisk();
             pushToast(trUi("設定を保存しました", "Settings saved"), 0xFF6EE7A0);
@@ -3988,12 +3991,8 @@ public class CarpetGuiScreen extends Screen {
     private void switchSettingsTab(SettingsTab tab) {
         if (this.activeSettingsTab == tab) return;
         int prevX = this.modalX, prevY = this.modalY;
-        this.draggingWheel = this.draggingBright = this.draggingAlpha = this.draggingPickerListBar = false;
-        this.draggingSndVol = this.draggingSndPitch = this.draggingSndLen = this.draggingBgmVol = this.draggingBgmSeek = false;
-        this.draggingBgBlur = this.draggingBgDim = this.draggingBgBright = this.draggingBgSlide = false;
-        this.draggingUiSpeed = false;
-        if (this.colorHexField != null) this.colorHexField.setFocused(false);
-        if (this.bgSlideField != null) this.bgSlideField.setFocused(false);
+        clearModalDragFlags(false);
+        clearSettingsFieldFocus();
         this.activeSettingsTab = tab;
         if (tab == SettingsTab.COLOR) {
             this.blinkStartMs = System.currentTimeMillis();
@@ -4423,6 +4422,20 @@ public class CarpetGuiScreen extends Screen {
         bgmVolume = (float) clamp01((mx - this.bgmVolBarX) / Math.max(1.0, (double) this.bgmVolBarW));
     }
 
+    private void drawModalCycleRow(DrawContext ctx, int x, int y, int w, int h, int radius,
+            String label, String valText, int valCol, int prevX, int nextX, int arrowY, int arrowSz, int valCenterX,
+            boolean blockHover, int mx, int my) {
+        boolean rowHov = !blockHover && isInside(mx, my, x, y, w, h);
+        drawGlassBox(ctx, x, y, w, h, radius,
+                rowHov ? 0x7A253042 : 0x5C19212E, rowHov ? 0xB0DCE8F8 : 0x78DCE8F8);
+        drawSmoothText(ctx, label, x + (radius >= 6 ? 9 : 8), y + (h - 8) * 0.5f, 0xFFF5F8FC);
+        boolean pHov = !this.draggingModal && isInside(mx, my, prevX - 4, y, arrowSz + 8, h);
+        boolean nHov = !this.draggingModal && isInside(mx, my, nextX - 4, y, arrowSz + 8, h);
+        drawIcon(ctx, TEX_TRI_LEFT, prevX, arrowY, arrowSz, pHov ? 0xFFFFFFFF : 0xFF7CC4FF);
+        drawIcon(ctx, TEX_TRI_RIGHT, nextX, arrowY, arrowSz, nHov ? 0xFFFFFFFF : 0xFF7CC4FF);
+        drawSmoothCenteredText(ctx, valText, valCenterX, y + (h - 8) * 0.5f, valCol);
+    }
+
     private void renderBgmTabContent(DrawContext ctx, int mx, int my) {
         drawModalBtn(ctx, this.bgmToggleBtnX, this.bgmToggleBtnY, this.bgmToggleBtnW, this.bgmToggleBtnH,
                 bgmEnabled ? "BGM: ON" : "BGM: OFF", bgmEnabled ? 0xFF6EE7A0 : 0xFFFF9B9B, mx, my, false);
@@ -4444,51 +4457,24 @@ public class CarpetGuiScreen extends Screen {
         drawModalSlider(ctx, this.bgmSeekBarX, this.bgmSeekBarY, this.bgmSeekBarW, this.bgmSeekBarH,
                 (float) BgmEngine.getProgressRatio(), bgmEnabled && durMs > 0 ? 0xCC6EE7A0 : 0x666C7A8E, mx, my);
 
-        boolean tHov = !this.draggingModal && !this.draggingBgmVol && !this.draggingBgmSeek && isInside(mx, my, this.bgmRowX, this.bgmTrackRowY, this.bgmRowW, this.bgmRowH);
-        drawGlassBox(ctx, this.bgmRowX, this.bgmTrackRowY, this.bgmRowW, this.bgmRowH, 5,
-                tHov ? 0x7A253042 : 0x5C19212E, tHov ? 0xB0DCE8F8 : 0x78DCE8F8);
-        drawSmoothText(ctx, trUi("曲", "Track"), this.bgmRowX + 8, this.bgmTrackRowY + (this.bgmRowH - 8) * 0.5f, 0xFFF5F8FC);
-        boolean tpHov = !this.draggingModal && isInside(mx, my, this.bgmTrackPrevX - 4, this.bgmTrackRowY, this.bgmArrowSz + 8, this.bgmRowH);
-        boolean tnHov = !this.draggingModal && isInside(mx, my, this.bgmTrackNextX - 4, this.bgmTrackRowY, this.bgmArrowSz + 8, this.bgmRowH);
-        drawIcon(ctx, TEX_TRI_LEFT, this.bgmTrackPrevX, this.bgmTrackArrowY, this.bgmArrowSz, tpHov ? 0xFFFFFFFF : 0xFF7CC4FF);
-        drawIcon(ctx, TEX_TRI_RIGHT, this.bgmTrackNextX, this.bgmTrackArrowY, this.bgmArrowSz, tnHov ? 0xFFFFFFFF : 0xFF7CC4FF);
+        boolean blkBgm = this.draggingModal || this.draggingBgmVol || this.draggingBgmSeek;
         String trackName = trimSmoothText(BgmEngine.getBgmDisplayName(selectedBgmKey), Math.max(40, (this.bgmTrackNextX - this.bgmTrackPrevX - this.bgmArrowSz - 8)), true);
-        drawSmoothCenteredText(ctx, trackName, this.bgmTrackValCenterX, this.bgmTrackRowY + (this.bgmRowH - 8) * 0.5f, 0xFFFFFFFF);
+        drawModalCycleRow(ctx, this.bgmRowX, this.bgmTrackRowY, this.bgmRowW, this.bgmRowH, 5,
+                trUi("曲", "Track"), trackName, 0xFFFFFFFF, this.bgmTrackPrevX, this.bgmTrackNextX, this.bgmTrackArrowY, this.bgmArrowSz, this.bgmTrackValCenterX, blkBgm, mx, my);
 
-        boolean mHov = !this.draggingModal && !this.draggingBgmVol && isInside(mx, my, this.bgmRowX, this.bgmModeRowY, this.bgmRowW, this.bgmRowH);
-        drawGlassBox(ctx, this.bgmRowX, this.bgmModeRowY, this.bgmRowW, this.bgmRowH, 5,
-                mHov ? 0x7A253042 : 0x5C19212E, mHov ? 0xB0DCE8F8 : 0x78DCE8F8);
-        drawSmoothText(ctx, trUi("再生順", "Order"), this.bgmRowX + 8, this.bgmModeRowY + (this.bgmRowH - 8) * 0.5f, 0xFFF5F8FC);
-        boolean mpHov = !this.draggingModal && isInside(mx, my, this.bgmModePrevX - 4, this.bgmModeRowY, this.bgmArrowSz + 8, this.bgmRowH);
-        boolean mnHov = !this.draggingModal && isInside(mx, my, this.bgmModeNextX - 4, this.bgmModeRowY, this.bgmArrowSz + 8, this.bgmRowH);
-        drawIcon(ctx, TEX_TRI_LEFT, this.bgmModePrevX, this.bgmModeArrowY, this.bgmArrowSz, mpHov ? 0xFFFFFFFF : 0xFF7CC4FF);
-        drawIcon(ctx, TEX_TRI_RIGHT, this.bgmModeNextX, this.bgmModeArrowY, this.bgmArrowSz, mnHov ? 0xFFFFFFFF : 0xFF7CC4FF);
         String modeText = bgmPlayMode == 1 ? trUi("1曲リピート", "Repeat One") : (bgmPlayMode == 2 ? trUi("ランダム", "Shuffle") : trUi("全曲ループ", "Loop All"));
         int modeCol = bgmPlayMode == 2 ? 0xFF6EE7A0 : (bgmPlayMode == 1 ? 0xFF7CC4FF : 0xFFFFFFFF);
-        drawSmoothCenteredText(ctx, modeText,
-                this.bgmModeValCenterX, this.bgmModeRowY + (this.bgmRowH - 8) * 0.5f, modeCol);
+        drawModalCycleRow(ctx, this.bgmRowX, this.bgmModeRowY, this.bgmRowW, this.bgmRowH, 5,
+                trUi("再生順", "Order"), modeText, modeCol, this.bgmModePrevX, this.bgmModeNextX, this.bgmModeArrowY, this.bgmArrowSz, this.bgmModeValCenterX, blkBgm, mx, my);
 
-        boolean fHov = !this.draggingModal && !this.draggingBgmVol && isInside(mx, my, this.bgmRowX, this.bgmFadeRowY, this.bgmRowW, this.bgmRowH);
-        drawGlassBox(ctx, this.bgmRowX, this.bgmFadeRowY, this.bgmRowW, this.bgmRowH, 5,
-                fHov ? 0x7A253042 : 0x5C19212E, fHov ? 0xB0DCE8F8 : 0x78DCE8F8);
-        drawSmoothText(ctx, trUi("クロスフェード", "Crossfade"), this.bgmRowX + 8, this.bgmFadeRowY + (this.bgmRowH - 8) * 0.5f, 0xFFF5F8FC);
-        boolean fpHov = !this.draggingModal && isInside(mx, my, this.bgmFadePrevX - 4, this.bgmFadeRowY, this.bgmArrowSz + 8, this.bgmRowH);
-        boolean fnHov = !this.draggingModal && isInside(mx, my, this.bgmFadeNextX - 4, this.bgmFadeRowY, this.bgmArrowSz + 8, this.bgmRowH);
-        drawIcon(ctx, TEX_TRI_LEFT, this.bgmFadePrevX, this.bgmFadeArrowY, this.bgmArrowSz, fpHov ? 0xFFFFFFFF : 0xFF7CC4FF);
-        drawIcon(ctx, TEX_TRI_RIGHT, this.bgmFadeNextX, this.bgmFadeArrowY, this.bgmArrowSz, fnHov ? 0xFFFFFFFF : 0xFF7CC4FF);
-        drawSmoothCenteredText(ctx, bgmCrossfade ? "ON" : "OFF",
-                this.bgmFadeValCenterX, this.bgmFadeRowY + (this.bgmRowH - 8) * 0.5f, bgmCrossfade ? 0xFF6EE7A0 : 0xFFFF9B9B);
+        drawModalCycleRow(ctx, this.bgmRowX, this.bgmFadeRowY, this.bgmRowW, this.bgmRowH, 5,
+                trUi("クロスフェード", "Crossfade"), bgmCrossfade ? "ON" : "OFF", bgmCrossfade ? 0xFF6EE7A0 : 0xFFFF9B9B,
+                this.bgmFadePrevX, this.bgmFadeNextX, this.bgmFadeArrowY, this.bgmArrowSz, this.bgmFadeValCenterX, blkBgm, mx, my);
 
-        boolean pHov = !this.draggingModal && !this.draggingBgmVol && isInside(mx, my, this.bgmRowX, this.bgmPersistRowY, this.bgmRowW, this.bgmRowH);
-        drawGlassBox(ctx, this.bgmRowX, this.bgmPersistRowY, this.bgmRowW, this.bgmRowH, 5,
-                pHov ? 0x7A253042 : 0x5C19212E, pHov ? 0xB0DCE8F8 : 0x78DCE8F8);
-        drawSmoothText(ctx, trUi("GUI外再生", "Keep Playing"), this.bgmRowX + 8, this.bgmPersistRowY + (this.bgmRowH - 8) * 0.5f, 0xFFF5F8FC);
-        boolean ppHov = !this.draggingModal && isInside(mx, my, this.bgmPersistPrevX - 4, this.bgmPersistRowY, this.bgmArrowSz + 8, this.bgmRowH);
-        boolean pnHov = !this.draggingModal && isInside(mx, my, this.bgmPersistNextX - 4, this.bgmPersistRowY, this.bgmArrowSz + 8, this.bgmRowH);
-        drawIcon(ctx, TEX_TRI_LEFT, this.bgmPersistPrevX, this.bgmPersistArrowY, this.bgmArrowSz, ppHov ? 0xFFFFFFFF : 0xFF7CC4FF);
-        drawIcon(ctx, TEX_TRI_RIGHT, this.bgmPersistNextX, this.bgmPersistArrowY, this.bgmArrowSz, pnHov ? 0xFFFFFFFF : 0xFF7CC4FF);
-        drawSmoothCenteredText(ctx, bgmKeepPlayingOutsideGui ? trUi("閉じた後も継続", "Keep in World") : trUi("GUI中のみ", "GUI Only"),
-                this.bgmPersistValCenterX, this.bgmPersistRowY + (this.bgmRowH - 8) * 0.5f, bgmKeepPlayingOutsideGui ? 0xFF6EE7A0 : 0xFFFFFFFF);
+        drawModalCycleRow(ctx, this.bgmRowX, this.bgmPersistRowY, this.bgmRowW, this.bgmRowH, 5,
+                trUi("GUI外再生", "Keep Playing"), bgmKeepPlayingOutsideGui ? trUi("閉じた後も継続", "Keep in World") : trUi("GUI中のみ", "GUI Only"),
+                bgmKeepPlayingOutsideGui ? 0xFF6EE7A0 : 0xFFFFFFFF,
+                this.bgmPersistPrevX, this.bgmPersistNextX, this.bgmPersistArrowY, this.bgmArrowSz, this.bgmPersistValCenterX, blkBgm, mx, my);
 
         drawModalBtn(ctx, this.bgmFolderBtnX, this.bgmFolderBtnY, this.bgmFolderBtnW, this.bgmFolderBtnH,
                 trUi("フォルダを開く", "Open Folder"), 0xFFD4DEE9, mx, my, false);
@@ -4578,27 +4564,14 @@ public class CarpetGuiScreen extends Screen {
     }
 
     private void renderLangTabContent(DrawContext ctx, int mx, int my) {
-        boolean rowHov = !this.draggingModal && isInside(mx, my, this.langRowX, this.langRowY, this.langRowW, this.langRowH);
-        drawGlassBox(ctx, this.langRowX, this.langRowY, this.langRowW, this.langRowH, 6,
-                rowHov ? 0x7A253042 : 0x5C19212E, rowHov ? 0xB0DCE8F8 : 0x78DCE8F8);
-        drawSmoothText(ctx, trUi("言語", "Language"), this.langRowX + 9, this.langRowY + (this.langRowH - 8) * 0.5f, 0xFFF5F8FC);
-        boolean prevHov = !this.draggingModal && isInside(mx, my, this.langPrevX - 4, this.langRowY, this.langArrowSz + 8, this.langRowH);
-        boolean nextHov = !this.draggingModal && isInside(mx, my, this.langNextX - 4, this.langRowY, this.langArrowSz + 8, this.langRowH);
-        drawIcon(ctx, TEX_TRI_LEFT, this.langPrevX, this.langArrowY, this.langArrowSz, prevHov ? 0xFFFFFFFF : 0xFF7CC4FF);
-        drawIcon(ctx, TEX_TRI_RIGHT, this.langNextX, this.langArrowY, this.langArrowSz, nextHov ? 0xFFFFFFFF : 0xFF7CC4FF);
-        drawSmoothCenteredText(ctx, getLangDisplayName(appLang), this.langValCenterX, this.langRowY + (this.langRowH - 8) * 0.5f, 0xFFFFFFFF);
+        drawModalCycleRow(ctx, this.langRowX, this.langRowY, this.langRowW, this.langRowH, 6,
+                trUi("言語", "Language"), getLangDisplayName(appLang), 0xFFFFFFFF,
+                this.langPrevX, this.langNextX, this.langArrowY, this.langArrowSz, this.langValCenterX, this.draggingModal, mx, my);
 
-        boolean dRowHov = !this.draggingModal && isInside(mx, my, this.langRowX, this.langDetailRowY, this.langRowW, this.langRowH);
-        drawGlassBox(ctx, this.langRowX, this.langDetailRowY, this.langRowW, this.langRowH, 6,
-                dRowHov ? 0x7A253042 : 0x5C19212E, dRowHov ? 0xB0DCE8F8 : 0x78DCE8F8);
-        drawSmoothText(ctx, trUi("詳細", "Details"), this.langRowX + 9, this.langDetailRowY + (this.langRowH - 8) * 0.5f, 0xFFF5F8FC);
-        boolean dPrevHov = !this.draggingModal && isInside(mx, my, this.langDetailPrevX - 4, this.langDetailRowY, this.langArrowSz + 8, this.langRowH);
-        boolean dNextHov = !this.draggingModal && isInside(mx, my, this.langDetailNextX - 4, this.langDetailRowY, this.langArrowSz + 8, this.langRowH);
-        drawIcon(ctx, TEX_TRI_LEFT, this.langDetailPrevX, this.langDetailArrowY, this.langArrowSz, dPrevHov ? 0xFFFFFFFF : 0xFF7CC4FF);
-        drawIcon(ctx, TEX_TRI_RIGHT, this.langDetailNextX, this.langDetailArrowY, this.langArrowSz, dNextHov ? 0xFFFFFFFF : 0xFF7CC4FF);
         String dVal = ruleDetailForceJa ? trUi("日本語", "Japanese") : trUi("選択言語", "Follow UI");
-        drawSmoothCenteredText(ctx, dVal, this.langDetailValCenterX, this.langDetailRowY + (this.langRowH - 8) * 0.5f,
-                ruleDetailForceJa ? 0xFF9FD0FF : 0xFFFFFFFF);
+        drawModalCycleRow(ctx, this.langRowX, this.langDetailRowY, this.langRowW, this.langRowH, 6,
+                trUi("詳細", "Details"), dVal, ruleDetailForceJa ? 0xFF9FD0FF : 0xFFFFFFFF,
+                this.langDetailPrevX, this.langDetailNextX, this.langDetailArrowY, this.langArrowSz, this.langDetailValCenterX, this.draggingModal, mx, my);
 
         drawModalBtn(ctx, this.langCloseBtnX, this.langCloseBtnY, this.langCloseBtnW, this.langCloseBtnH,
                 trUi("完了", "Done"), 0xFFFFFFFF, mx, my, true);
@@ -4610,14 +4583,6 @@ public class CarpetGuiScreen extends Screen {
     }
 
     private void renderOtherTabContent(DrawContext ctx, int mx, int my) {
-        boolean pRowHov = !this.draggingModal && isInside(mx, my, this.langRowX, this.otherPlayerRowY, this.langRowW, this.langRowH);
-        drawGlassBox(ctx, this.langRowX, this.otherPlayerRowY, this.langRowW, this.langRowH, 6,
-                pRowHov ? 0x7A253042 : 0x5C19212E, pRowHov ? 0xB0DCE8F8 : 0x78DCE8F8);
-        drawSmoothText(ctx, trUi("Player実行後", "After Player"), this.langRowX + 9, this.otherPlayerRowY + (this.langRowH - 8) * 0.5f, 0xFFF5F8FC);
-        boolean pPrevHov = !this.draggingModal && isInside(mx, my, this.otherPlayerPrevX - 4, this.otherPlayerRowY, this.langArrowSz + 8, this.langRowH);
-        boolean pNextHov = !this.draggingModal && isInside(mx, my, this.otherPlayerNextX - 4, this.otherPlayerRowY, this.langArrowSz + 8, this.langRowH);
-        drawIcon(ctx, TEX_TRI_LEFT, this.otherPlayerPrevX, this.otherPlayerArrowY, this.langArrowSz, pPrevHov ? 0xFFFFFFFF : 0xFF7CC4FF);
-        drawIcon(ctx, TEX_TRI_RIGHT, this.otherPlayerNextX, this.otherPlayerArrowY, this.langArrowSz, pNextHov ? 0xFFFFFFFF : 0xFF7CC4FF);
         String pVal = switch (playerAfterExecMode) {
             case 1 -> trUi("画面を閉じる", "Close Screen");
             case 2 -> trUi("閉じない", "Stay Open");
@@ -4628,16 +4593,10 @@ public class CarpetGuiScreen extends Screen {
             case 2 -> 0xFF7CC4FF;
             default -> 0xFF6EE7A0;
         };
-        drawSmoothCenteredText(ctx, pVal, this.otherPlayerValCenterX, this.otherPlayerRowY + (this.langRowH - 8) * 0.5f, pCol);
+        drawModalCycleRow(ctx, this.langRowX, this.otherPlayerRowY, this.langRowW, this.langRowH, 6,
+                trUi("Player実行後", "After Player"), pVal, pCol,
+                this.otherPlayerPrevX, this.otherPlayerNextX, this.otherPlayerArrowY, this.langArrowSz, this.otherPlayerValCenterX, this.draggingModal, mx, my);
 
-        boolean aRowHov = !this.draggingModal && isInside(mx, my, this.langRowX, this.otherAnimRowY, this.langRowW, this.langRowH);
-        drawGlassBox(ctx, this.langRowX, this.otherAnimRowY, this.langRowW, this.langRowH, 6,
-                aRowHov ? 0x7A253042 : 0x5C19212E, aRowHov ? 0xB0DCE8F8 : 0x78DCE8F8);
-        drawSmoothText(ctx, trUi("閉じる演出", "Close Anim"), this.langRowX + 9, this.otherAnimRowY + (this.langRowH - 8) * 0.5f, 0xFFF5F8FC);
-        boolean aPrevHov = !this.draggingModal && isInside(mx, my, this.otherAnimPrevX - 4, this.otherAnimRowY, this.langArrowSz + 8, this.langRowH);
-        boolean aNextHov = !this.draggingModal && isInside(mx, my, this.otherAnimNextX - 4, this.otherAnimRowY, this.langArrowSz + 8, this.langRowH);
-        drawIcon(ctx, TEX_TRI_LEFT, this.otherAnimPrevX, this.otherAnimArrowY, this.langArrowSz, aPrevHov ? 0xFFFFFFFF : 0xFF7CC4FF);
-        drawIcon(ctx, TEX_TRI_RIGHT, this.otherAnimNextX, this.otherAnimArrowY, this.langArrowSz, aNextHov ? 0xFFFFFFFF : 0xFF7CC4FF);
         String aVal = switch (uiCloseAnimMode) {
             case 1 -> trUi("フェード", "Fade");
             case 2 -> trUi("オフ (即時)", "Off (Instant)");
@@ -4648,7 +4607,9 @@ public class CarpetGuiScreen extends Screen {
             case 2 -> 0xFFFFB28A;
             default -> 0xFF6EE7A0;
         };
-        drawSmoothCenteredText(ctx, aVal, this.otherAnimValCenterX, this.otherAnimRowY + (this.langRowH - 8) * 0.5f, aCol);
+        drawModalCycleRow(ctx, this.langRowX, this.otherAnimRowY, this.langRowW, this.langRowH, 6,
+                trUi("閉じる演出", "Close Anim"), aVal, aCol,
+                this.otherAnimPrevX, this.otherAnimNextX, this.otherAnimArrowY, this.langArrowSz, this.otherAnimValCenterX, this.draggingModal, mx, my);
 
         drawSmoothText(ctx, String.format(Locale.ROOT, "%s %.1fx", trUi("演出速度", "Anim Spd"), uiCloseAnimSpeed),
                 this.modalX + 8, this.otherSpeedBarY - 1, uiCloseAnimMode == 2 ? 0xFF8C98AA : 0xFFDCE6F4);
@@ -7083,11 +7044,7 @@ public class CarpetGuiScreen extends Screen {
             }
             if (this.draggingUiSpeed) { saveSettingsToDisk(); playSfx(UiSfx.TAP); }
             if (this.draggingWheel || this.draggingBright || this.draggingAlpha) this.blinkStartMs = System.currentTimeMillis();
-            this.draggingSndVol = this.draggingSndPitch = this.draggingSndLen = this.draggingBgmVol = this.draggingBgmSeek = false;
-            this.draggingBgBlur = this.draggingBgDim = this.draggingBgBright = this.draggingBgSlide = false;
-            this.draggingUiSpeed = false;
-        this.draggingUiSpeed = false;
-            this.draggingWheel = this.draggingBright = this.draggingAlpha = this.draggingPickerListBar = this.draggingModal = false;
+            clearModalDragFlags(true);
             return true;
         }
         if (this.draggingTabs) { this.draggingTabs = false; return true; }

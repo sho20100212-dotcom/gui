@@ -409,6 +409,7 @@ public class CarpetGuiScreen extends Screen {
     private int bgmDoneBtnX, bgmDoneBtnY, bgmDoneBtnW, bgmDoneBtnH;
     private boolean draggingBgmVol = false;
     private boolean draggingBgmSeek = false;
+    private boolean draggingMiniBgmSeek = false;
     private boolean bgmTrackPickerOpen = false;
     private int bgmTrackPickerScroll = 0;
 
@@ -5188,7 +5189,7 @@ public class CarpetGuiScreen extends Screen {
         if (this.closing || this.client == null || this.width <= 0 || this.height <= 0) { super.close(); return; }
         playSfx(UiSfx.CLOSE);
         clearTextFieldFocus();
-        this.draggingScrollbar = this.draggingSlider = this.draggingTabs = this.settingsModalOpen = this.bgPickerOpen = this.bgmTrackPickerOpen = this.draggingModal = this.draggingBgModal = false;
+        this.draggingScrollbar = this.draggingSlider = this.draggingTabs = this.draggingMiniBgmSeek = this.settingsModalOpen = this.bgPickerOpen = this.bgmTrackPickerOpen = this.draggingModal = this.draggingBgModal = false;
         this.closing = this.capturePending = true;
         this.closeProgress = 0f;
         this.dissolveShards.clear();
@@ -6141,16 +6142,25 @@ public class CarpetGuiScreen extends Screen {
 
     private void renderMiniBgmPlayer(DrawContext ctx, int mx, int my) {
         int px = 4, listW = (int) (this.width * 0.62), pw = Math.max(110, listW - 14), ph = 15, py = this.height - 20;
-        boolean hov = isInside(mx, my, px, py, pw, ph);
+        int barX = px + 5, barW = Math.max(20, pw - 10), barY = py + ph - 2;
+        boolean barHov = !this.bgmTrackPickerOpen && isInside(mx, my, barX - 2, py + ph - 4, barW + 4, 5);
+        boolean barActive = this.draggingMiniBgmSeek || barHov;
+        boolean hov = barActive || isInside(mx, my, px, py, pw, ph);
         int bgCol = hov ? uiHoverBg(ColorSlot.MINI_BGM_BG) : uiCol(ColorSlot.MINI_BGM_BG);
         int bdCol = hov ? adjustArgb(uiCol(ColorSlot.MINI_BGM_BORDER), 45, 20, 20, 20) : uiCol(ColorSlot.MINI_BGM_BORDER);
         drawGlassBox(ctx, px, py, pw, ph, 5, bgCol, bdCol);
         recordMaskRect(px, py, pw, ph, 5);
 
-        int barX = px + 5, barW = Math.max(20, pw - 10), barY = py + ph - 2;
-        ctx.fill(barX, barY, barX + barW, barY + 1, 0x30FFFFFF);
-        int fillW = (int) Math.round(barW * BgmEngine.getProgressRatio());
-        if (fillW > 0) ctx.fill(barX, barY, barX + Math.min(barW, fillW), barY + 1, uiCol(ColorSlot.MINI_BGM_BAR));
+        int barTop = barActive ? barY - 1 : barY;
+        int barBottom = barY + 1;
+        ctx.fill(barX, barTop, barX + barW, barBottom, barActive ? 0x55FFFFFF : 0x30FFFFFF);
+        int fillW = Math.min(barW, (int) Math.round(barW * BgmEngine.getProgressRatio()));
+        if (fillW > 0) ctx.fill(barX, barTop, barX + fillW, barBottom, uiCol(ColorSlot.MINI_BGM_BAR));
+        if (barActive) {
+            int kx = barX + fillW - 3, ky = barY - 2;
+            ctx.drawTexture(RenderLayer::getGuiTextured, TEX_SLIDER_KNOB, kx, ky, 0f, 0f,
+                    5, 5, 5, 5, 0xFFFFFFFF);
+        }
 
         int listX = px + pw - 15;
         int nextX = listX - 14;
@@ -6158,10 +6168,10 @@ public class CarpetGuiScreen extends Screen {
         int prevX = playX - 14;
         int iconY = py + 3;
 
-        boolean pHov = isInside(mx, my, prevX - 2, py, 13, ph);
-        boolean tHov = isInside(mx, my, playX - 2, py, 14, ph);
-        boolean nHov = isInside(mx, my, nextX - 2, py, 13, ph);
-        boolean lHov = isInside(mx, my, listX - 2, py, 14, ph);
+        boolean pHov = !barActive && isInside(mx, my, prevX - 2, py, 13, ph - 4);
+        boolean tHov = !barActive && isInside(mx, my, playX - 2, py, 14, ph - 4);
+        boolean nHov = !barActive && isInside(mx, my, nextX - 2, py, 13, ph - 4);
+        boolean lHov = !barActive && isInside(mx, my, listX - 2, py, 14, ph - 4);
         int iconCol = uiCol(ColorSlot.MINI_BGM_ICON);
         drawIcon(ctx, TEX_TRI_LEFT, prevX, iconY, 8, pHov ? 0xFFFFFFFF : iconCol);
         boolean isPausedNow = BgmEngine.isPaused();
@@ -6731,6 +6741,13 @@ public class CarpetGuiScreen extends Screen {
 
         if (bgmEnabled && btn == 0) {
             int px = 4, mw = (int) (this.width * 0.62), pw = Math.max(110, mw - 14), ph = 15, py = this.height - 20;
+            int barX = px + 5, barW = Math.max(20, pw - 10);
+            if (isInside(mx, my, barX - 2, py + ph - 4, barW + 4, 5)) {
+                this.draggingMiniBgmSeek = true;
+                BgmEngine.seekToRatio(clamp01((mx - barX) / Math.max(1.0, (double) barW)));
+                playSfx(UiSfx.TAP);
+                return true;
+            }
             if (isInside(mx, my, px, py, pw, ph)) {
                 int listX = px + pw - 15;
                 int nextX = listX - 14;
@@ -6875,6 +6892,11 @@ public class CarpetGuiScreen extends Screen {
         }
         if (this.draggingTabs && btn == 0) { if (my >= 0 && my <= TOP_BAR_HEIGHT) selectTabAtX(mx, true); return true; }
         if (this.draggingScrollbar && btn == 0) { updateScrollFromMouseY(my); return true; }
+        if (this.draggingMiniBgmSeek && btn == 0) {
+            int mw = (int) (this.width * 0.62), pw = Math.max(110, mw - 14), barX = 9, barW = Math.max(20, pw - 10);
+            BgmEngine.seekToRatio(clamp01((mx - barX) / Math.max(1.0, (double) barW)));
+            return true;
+        }
         if (this.draggingSlider && btn == 0) { updateValueFromMouseSlider(mx); return true; }
         if (btn == 0 && my >= 0 && my <= TOP_BAR_HEIGHT
                 && (this.searchField == null || !this.searchField.isFocused())
@@ -6911,6 +6933,7 @@ public class CarpetGuiScreen extends Screen {
         }
         if (this.draggingTabs) { this.draggingTabs = false; return true; }
         if (this.draggingScrollbar) { this.draggingScrollbar = false; return true; }
+        if (this.draggingMiniBgmSeek) { this.draggingMiniBgmSeek = false; return true; }
         if (this.draggingSlider) { this.draggingSlider = false; return true; }
         return super.mouseReleased(mx, my, btn);
     }

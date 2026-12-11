@@ -169,6 +169,11 @@ public class CarpetGuiScreen extends Screen {
     private static int bgmPlayMode = 0; // 0: 全曲ループ, 1: 1曲リピート, 2: ランダム
     private static boolean bgmCrossfade = true;
     private static boolean bgmKeepPlayingOutsideGui = false;
+    private static float uiCornerScale = 1.0f;
+    private static float uiGlassAlpha = 1.0f;
+    private static int uiCloseAnimMode = 0; // 0: ディゾルブ, 1: フェード, 2: オフ
+    private static float uiCloseAnimSpeed = 1.0f;
+    private static boolean toastEnabled = true;
     private static String selectedBgmKey = "";
     private static final List<String> AVAILABLE_BGMS = new ArrayList<>();
 
@@ -382,7 +387,17 @@ public class CarpetGuiScreen extends Screen {
     // 言語タブ用ボタン矩形
     private int langRowX, langRowY, langRowW, langRowH, langPrevX, langNextX, langArrowY, langArrowSz, langValCenterX;
     private int langDetailRowY, langDetailArrowY, langDetailPrevX, langDetailNextX, langDetailValCenterX;
-    private int otherPlayerRowY, otherPlayerArrowY, otherPlayerPrevX, otherPlayerNextX, otherPlayerValCenterX, otherDoneBtnX, otherDoneBtnY, otherDoneBtnW, otherDoneBtnH;
+    private int otherPlayerRowY, otherPlayerArrowY, otherPlayerPrevX, otherPlayerNextX, otherPlayerValCenterX;
+    private int otherAnimRowY, otherAnimArrowY, otherAnimPrevX, otherAnimNextX, otherAnimValCenterX;
+    private int otherCornerBarX, otherCornerBarY, otherCornerBarW, otherCornerBarH, otherCornerRstX, otherCornerRstY;
+    private int otherAlphaBarX, otherAlphaBarY, otherAlphaBarW, otherAlphaBarH, otherAlphaRstX, otherAlphaRstY;
+    private int otherSpeedBarX, otherSpeedBarY, otherSpeedBarW, otherSpeedBarH, otherSpeedRstX, otherSpeedRstY;
+    private int otherToastBtnX, otherToastBtnY, otherToastBtnW, otherToastBtnH;
+    private int otherResetBtnX, otherResetBtnY, otherResetBtnW, otherResetBtnH;
+    private int otherDoneBtnX, otherDoneBtnY, otherDoneBtnW, otherDoneBtnH;
+    private boolean draggingUiCorner = false, draggingUiAlpha = false, draggingUiSpeed = false;
+    private record ToastEntry(String text, int accentCol, long createdMs, long durationMs) {}
+    private final List<ToastEntry> activeToasts = new ArrayList<>();
     private int langCloseBtnX, langCloseBtnY, langCloseBtnW, langCloseBtnH;
 
     // サウンドタブ用矩形＆ドラッグ状態
@@ -2095,6 +2110,11 @@ public class CarpetGuiScreen extends Screen {
                 if (obj.has("bgBrightness")) bgBrightness = Math.max(0.4f, Math.min(1.4f, obj.get("bgBrightness").getAsFloat()));
                 if (obj.has("bgRandom")) bgRandom = obj.get("bgRandom").getAsBoolean();
                 if (obj.has("bgSlideshowSec")) bgSlideshowSec = Math.max(0, Math.min(3600, obj.get("bgSlideshowSec").getAsInt()));
+                if (obj.has("uiCornerScale")) uiCornerScale = Math.max(0.0f, Math.min(1.8f, obj.get("uiCornerScale").getAsFloat()));
+                if (obj.has("uiGlassAlpha")) uiGlassAlpha = Math.max(0.30f, Math.min(1.60f, obj.get("uiGlassAlpha").getAsFloat()));
+                if (obj.has("uiCloseAnimMode")) uiCloseAnimMode = Math.max(0, Math.min(2, obj.get("uiCloseAnimMode").getAsInt()));
+                if (obj.has("uiCloseAnimSpeed")) uiCloseAnimSpeed = Math.max(0.5f, Math.min(2.0f, obj.get("uiCloseAnimSpeed").getAsFloat()));
+                if (obj.has("toastEnabled")) toastEnabled = obj.get("toastEnabled").getAsBoolean();
                 for (ColorSlot s : ColorSlot.values()) {
                     Integer v = parseHexColor(obj, s.jsonKey);
                     if (v == null) v = parseHexColor(obj, s.legacyKey);
@@ -2168,6 +2188,11 @@ public class CarpetGuiScreen extends Screen {
             sb.append(",\n  \"bgBrightness\": ").append(String.format(Locale.ROOT, "%.3f", bgBrightness));
             sb.append(",\n  \"bgRandom\": ").append(bgRandom);
             sb.append(",\n  \"bgSlideshowSec\": ").append(bgSlideshowSec);
+            sb.append(",\n  \"uiCornerScale\": ").append(String.format(Locale.ROOT, "%.3f", uiCornerScale));
+            sb.append(",\n  \"uiGlassAlpha\": ").append(String.format(Locale.ROOT, "%.3f", uiGlassAlpha));
+            sb.append(",\n  \"uiCloseAnimMode\": ").append(uiCloseAnimMode);
+            sb.append(",\n  \"uiCloseAnimSpeed\": ").append(String.format(Locale.ROOT, "%.3f", uiCloseAnimSpeed));
+            sb.append(",\n  \"toastEnabled\": ").append(toastEnabled);
             for (ColorSlot s : ColorSlot.values()) {
                 sb.append(",\n  \"").append(s.jsonKey).append("\": \"").append(String.format(Locale.ROOT, "%08X", rawCol(s))).append("\"");
             }
@@ -3947,6 +3972,7 @@ public class CarpetGuiScreen extends Screen {
         this.draggingWheel = this.draggingBright = this.draggingAlpha = this.draggingPickerListBar = this.draggingModal = false;
         this.draggingSndVol = this.draggingSndPitch = this.draggingSndLen = this.draggingBgmVol = this.draggingBgmSeek = false;
         this.draggingBgBlur = this.draggingBgDim = this.draggingBgBright = this.draggingBgSlide = false;
+        this.draggingUiCorner = this.draggingUiAlpha = this.draggingUiSpeed = false;
         layoutSettingsModal();
         selectColorSlot(this.activeColorSlot);
     }
@@ -3955,10 +3981,15 @@ public class CarpetGuiScreen extends Screen {
         this.draggingWheel = this.draggingBright = this.draggingAlpha = this.draggingPickerListBar = this.draggingModal = false;
         this.draggingSndVol = this.draggingSndPitch = this.draggingSndLen = this.draggingBgmVol = this.draggingBgmSeek = false;
         this.draggingBgBlur = this.draggingBgDim = this.draggingBgBright = this.draggingBgSlide = false;
+        this.draggingUiCorner = this.draggingUiAlpha = this.draggingUiSpeed = false;
         if (this.colorHexField != null) this.colorHexField.setFocused(false);
         if (this.bgSlideField != null) this.bgSlideField.setFocused(false);
-        if (saveColors) saveSettingsToDisk();
-        else for (var e : this.pickerBackupColors.entrySet()) THEME_COLORS.put(e.getKey(), e.getValue());
+        if (saveColors) {
+            saveSettingsToDisk();
+            pushToast(trUi("設定を保存しました", "Settings saved"), 0xFF6EE7A0);
+        } else {
+            for (var e : this.pickerBackupColors.entrySet()) THEME_COLORS.put(e.getKey(), e.getValue());
+        }
         this.settingsModalOpen = false;
     }
 
@@ -3968,6 +3999,7 @@ public class CarpetGuiScreen extends Screen {
         this.draggingWheel = this.draggingBright = this.draggingAlpha = this.draggingPickerListBar = false;
         this.draggingSndVol = this.draggingSndPitch = this.draggingSndLen = this.draggingBgmVol = this.draggingBgmSeek = false;
         this.draggingBgBlur = this.draggingBgDim = this.draggingBgBright = this.draggingBgSlide = false;
+        this.draggingUiCorner = this.draggingUiAlpha = this.draggingUiSpeed = false;
         if (this.colorHexField != null) this.colorHexField.setFocused(false);
         if (this.bgSlideField != null) this.bgSlideField.setFocused(false);
         this.activeSettingsTab = tab;
@@ -4063,8 +4095,8 @@ public class CarpetGuiScreen extends Screen {
             this.modalW = Math.min(268, Math.max(228, this.width - 20));
             this.modalH = Math.min(198, Math.max(178, this.height - 14));
         } else if (this.activeSettingsTab == SettingsTab.OTHER) {
-            this.modalW = Math.min(244, Math.max(218, this.width - 20));
-            this.modalH = Math.min(104, Math.max(92, this.height - 24));
+            this.modalW = Math.min(264, Math.max(226, this.width - 20));
+            this.modalH = Math.min(182, Math.max(166, this.height - 16));
         } else if (this.activeSettingsTab == SettingsTab.SOUND) {
             this.modalW = Math.min(254, Math.max(216, this.width - 20));
             this.modalH = Math.min(162, Math.max(146, this.height - 20));
@@ -4167,18 +4199,36 @@ public class CarpetGuiScreen extends Screen {
         } else if (this.activeSettingsTab == SettingsTab.OTHER) {
             this.langRowX = this.modalX + 8;
             this.langRowW = this.modalW - 16;
-            this.langRowH = 22;
+            this.langRowH = 20;
             this.langArrowSz = 10;
-            this.otherPlayerRowY = topY + 8;
+            this.otherPlayerRowY = topY + 2;
             this.otherPlayerArrowY = this.otherPlayerRowY + (this.langRowH - this.langArrowSz) / 2;
             this.otherPlayerNextX = this.langRowX + this.langRowW - 6 - this.langArrowSz;
-            this.otherPlayerPrevX = this.otherPlayerNextX - 72 - this.langArrowSz;
+            this.otherPlayerPrevX = this.otherPlayerNextX - 74 - this.langArrowSz;
             this.otherPlayerValCenterX = (this.otherPlayerPrevX + this.langArrowSz + this.otherPlayerNextX) / 2;
 
-            this.otherDoneBtnW = 46;
-            this.otherDoneBtnH = footerH;
-            this.otherDoneBtnX = this.modalX + this.modalW - 8 - this.otherDoneBtnW;
-            this.otherDoneBtnY = footerY;
+            this.otherAnimRowY = topY + 25;
+            this.otherAnimArrowY = this.otherAnimRowY + (this.langRowH - this.langArrowSz) / 2;
+            this.otherAnimNextX = this.otherPlayerNextX;
+            this.otherAnimPrevX = this.otherPlayerPrevX;
+            this.otherAnimValCenterX = this.otherPlayerValCenterX;
+
+            int lx = this.modalX + 8, rx = this.modalX + this.modalW - 8;
+            int rstX = rx - BG_RST_BTN_SIZE;
+            int barX = lx + 78, barW = Math.max(54, rstX - 6 - barX);
+            this.otherCornerBarX = barX; this.otherCornerBarY = topY + 54; this.otherCornerBarW = barW; this.otherCornerBarH = 6;
+            this.otherCornerRstX = rstX; this.otherCornerRstY = this.otherCornerBarY - 3;
+
+            this.otherAlphaBarX = barX; this.otherAlphaBarY = topY + 76; this.otherAlphaBarW = barW; this.otherAlphaBarH = 6;
+            this.otherAlphaRstX = rstX; this.otherAlphaRstY = this.otherAlphaBarY - 3;
+
+            this.otherSpeedBarX = barX; this.otherSpeedBarY = topY + 98; this.otherSpeedBarW = barW; this.otherSpeedBarH = 6;
+            this.otherSpeedRstX = rstX; this.otherSpeedRstY = this.otherSpeedBarY - 3;
+
+            this.otherToastBtnX = lx; this.otherToastBtnY = footerY; this.otherToastBtnW = 64; this.otherToastBtnH = footerH;
+            this.otherResetBtnX = lx + 68; this.otherResetBtnY = footerY; this.otherResetBtnW = 68; this.otherResetBtnH = footerH;
+            this.otherDoneBtnW = 46; this.otherDoneBtnH = footerH;
+            this.otherDoneBtnX = rx - this.otherDoneBtnW; this.otherDoneBtnY = footerY;
         } else if (this.activeSettingsTab == SettingsTab.SOUND) {
             int lx = this.modalX + 8;
             int rx = this.modalX + this.modalW - 8;
@@ -4568,6 +4618,21 @@ public class CarpetGuiScreen extends Screen {
                 trUi("完了", "Done"), 0xFFFFFFFF, mx, my, true);
     }
 
+    private void updateUiCornerFromMouse(double mx) {
+        double t = clamp01((mx - this.otherCornerBarX) / Math.max(1.0, (double) this.otherCornerBarW));
+        uiCornerScale = Math.round((float) (t * 1.8) * 20f) / 20f;
+    }
+
+    private void updateUiAlphaFromMouse(double mx) {
+        double t = clamp01((mx - this.otherAlphaBarX) / Math.max(1.0, (double) this.otherAlphaBarW));
+        uiGlassAlpha = Math.round((0.30f + (float) t * 1.30f) * 20f) / 20f;
+    }
+
+    private void updateUiSpeedFromMouse(double mx) {
+        double t = clamp01((mx - this.otherSpeedBarX) / Math.max(1.0, (double) this.otherSpeedBarW));
+        uiCloseAnimSpeed = Math.round((0.50f + (float) t * 1.50f) * 20f) / 20f;
+    }
+
     private void renderOtherTabContent(DrawContext ctx, int mx, int my) {
         boolean pRowHov = !this.draggingModal && isInside(mx, my, this.langRowX, this.otherPlayerRowY, this.langRowW, this.langRowH);
         drawGlassBox(ctx, this.langRowX, this.otherPlayerRowY, this.langRowW, this.langRowH, 6,
@@ -4589,6 +4654,50 @@ public class CarpetGuiScreen extends Screen {
         };
         drawSmoothCenteredText(ctx, pVal, this.otherPlayerValCenterX, this.otherPlayerRowY + (this.langRowH - 8) * 0.5f, pCol);
 
+        boolean aRowHov = !this.draggingModal && isInside(mx, my, this.langRowX, this.otherAnimRowY, this.langRowW, this.langRowH);
+        drawGlassBox(ctx, this.langRowX, this.otherAnimRowY, this.langRowW, this.langRowH, 6,
+                aRowHov ? 0x7A253042 : 0x5C19212E, aRowHov ? 0xB0DCE8F8 : 0x78DCE8F8);
+        drawSmoothText(ctx, trUi("閉じる演出", "Close Anim"), this.langRowX + 9, this.otherAnimRowY + (this.langRowH - 8) * 0.5f, 0xFFF5F8FC);
+        boolean aPrevHov = !this.draggingModal && isInside(mx, my, this.otherAnimPrevX - 4, this.otherAnimRowY, this.langArrowSz + 8, this.langRowH);
+        boolean aNextHov = !this.draggingModal && isInside(mx, my, this.otherAnimNextX - 4, this.otherAnimRowY, this.langArrowSz + 8, this.langRowH);
+        drawIcon(ctx, TEX_TRI_LEFT, this.otherAnimPrevX, this.otherAnimArrowY, this.langArrowSz, aPrevHov ? 0xFFFFFFFF : 0xFF7CC4FF);
+        drawIcon(ctx, TEX_TRI_RIGHT, this.otherAnimNextX, this.otherAnimArrowY, this.langArrowSz, aNextHov ? 0xFFFFFFFF : 0xFF7CC4FF);
+        String aVal = switch (uiCloseAnimMode) {
+            case 1 -> trUi("フェード", "Fade");
+            case 2 -> trUi("オフ (即時)", "Off (Instant)");
+            default -> trUi("ディゾルブ", "Dissolve");
+        };
+        int aCol = switch (uiCloseAnimMode) {
+            case 1 -> 0xFF7CC4FF;
+            case 2 -> 0xFFFFB28A;
+            default -> 0xFF6EE7A0;
+        };
+        drawSmoothCenteredText(ctx, aVal, this.otherAnimValCenterX, this.otherAnimRowY + (this.langRowH - 8) * 0.5f, aCol);
+
+        drawSmoothText(ctx, String.format(Locale.ROOT, "%s %d%%", trUi("UI角丸", "Radius"), Math.round(uiCornerScale * 100f)),
+                this.modalX + 8, this.otherCornerBarY - 1, 0xFFDCE6F4);
+        drawModalSlider(ctx, this.otherCornerBarX, this.otherCornerBarY, this.otherCornerBarW, this.otherCornerBarH,
+                (float) clamp01(uiCornerScale / 1.8f), 0xCC529BFF, mx, my);
+        drawMiniResetBtn(ctx, this.otherCornerRstX, this.otherCornerRstY, Math.abs(uiCornerScale - 1.0f) < 0.02f, mx, my);
+
+        drawSmoothText(ctx, String.format(Locale.ROOT, "%s %d%%", trUi("ガラス濃度", "Opacity"), Math.round(uiGlassAlpha * 100f)),
+                this.modalX + 8, this.otherAlphaBarY - 1, 0xFFDCE6F4);
+        drawModalSlider(ctx, this.otherAlphaBarX, this.otherAlphaBarY, this.otherAlphaBarW, this.otherAlphaBarH,
+                (float) clamp01((uiGlassAlpha - 0.30f) / 1.30f), 0xCC529BFF, mx, my);
+        drawMiniResetBtn(ctx, this.otherAlphaRstX, this.otherAlphaRstY, Math.abs(uiGlassAlpha - 1.0f) < 0.02f, mx, my);
+
+        drawSmoothText(ctx, String.format(Locale.ROOT, "%s %.1fx", trUi("演出速度", "Anim Spd"), uiCloseAnimSpeed),
+                this.modalX + 8, this.otherSpeedBarY - 1, uiCloseAnimMode == 2 ? 0xFF8C98AA : 0xFFDCE6F4);
+        drawModalSlider(ctx, this.otherSpeedBarX, this.otherSpeedBarY, this.otherSpeedBarW, this.otherSpeedBarH,
+                (float) clamp01((uiCloseAnimSpeed - 0.50f) / 1.50f),
+                uiCloseAnimMode == 2 ? 0x666C7A8E : 0xCC529BFF, mx, my);
+        drawMiniResetBtn(ctx, this.otherSpeedRstX, this.otherSpeedRstY, Math.abs(uiCloseAnimSpeed - 1.0f) < 0.02f, mx, my);
+
+        drawModalBtn(ctx, this.otherToastBtnX, this.otherToastBtnY, this.otherToastBtnW, this.otherToastBtnH,
+                toastEnabled ? trUi("通知: ON", "Toast: ON") : trUi("通知: OFF", "Toast: OFF"),
+                toastEnabled ? 0xFF6EE7A0 : 0xFFFF8A8A, mx, my, false);
+        drawModalBtn(ctx, this.otherResetBtnX, this.otherResetBtnY, this.otherResetBtnW, this.otherResetBtnH,
+                trUi("標準に戻す", "Reset UI"), 0xFFE0ECFA, mx, my, false);
         drawModalBtn(ctx, this.otherDoneBtnX, this.otherDoneBtnY, this.otherDoneBtnW, this.otherDoneBtnH,
                 trUi("完了", "Done"), 0xFFFFFFFF, mx, my, true);
     }
@@ -4971,6 +5080,45 @@ public class CarpetGuiScreen extends Screen {
                 playSfx(UiSfx.TOGGLE);
                 return true;
             }
+            if (isInside(mx, my, this.otherAnimPrevX - 4, this.otherAnimRowY, (this.otherAnimNextX + this.langArrowSz + 4) - (this.otherAnimPrevX - 4), this.langRowH)) {
+                boolean goPrev = mx < this.otherAnimValCenterX;
+                uiCloseAnimMode = (uiCloseAnimMode + (goPrev ? 2 : 1)) % 3;
+                saveSettingsToDisk();
+                playSfx(UiSfx.TOGGLE);
+                return true;
+            }
+            if (isInside(mx, my, this.otherCornerBarX - 2, this.otherCornerBarY - 3, this.otherCornerBarW + 4, this.otherCornerBarH + 6)) {
+                this.draggingUiCorner = true; updateUiCornerFromMouse(mx); playSfx(UiSfx.TAP); return true;
+            }
+            if (isInside(mx, my, this.otherCornerRstX, this.otherCornerRstY, BG_RST_BTN_SIZE, BG_RST_BTN_SIZE)) {
+                uiCornerScale = 1.0f; saveSettingsToDisk(); playSfx(UiSfx.BACK); return true;
+            }
+            if (isInside(mx, my, this.otherAlphaBarX - 2, this.otherAlphaBarY - 3, this.otherAlphaBarW + 4, this.otherAlphaBarH + 6)) {
+                this.draggingUiAlpha = true; updateUiAlphaFromMouse(mx); playSfx(UiSfx.TAP); return true;
+            }
+            if (isInside(mx, my, this.otherAlphaRstX, this.otherAlphaRstY, BG_RST_BTN_SIZE, BG_RST_BTN_SIZE)) {
+                uiGlassAlpha = 1.0f; saveSettingsToDisk(); playSfx(UiSfx.BACK); return true;
+            }
+            if (isInside(mx, my, this.otherSpeedBarX - 2, this.otherSpeedBarY - 3, this.otherSpeedBarW + 4, this.otherSpeedBarH + 6)) {
+                this.draggingUiSpeed = true; updateUiSpeedFromMouse(mx); playSfx(UiSfx.TAP); return true;
+            }
+            if (isInside(mx, my, this.otherSpeedRstX, this.otherSpeedRstY, BG_RST_BTN_SIZE, BG_RST_BTN_SIZE)) {
+                uiCloseAnimSpeed = 1.0f; saveSettingsToDisk(); playSfx(UiSfx.BACK); return true;
+            }
+            if (isInside(mx, my, this.otherToastBtnX, this.otherToastBtnY, this.otherToastBtnW, this.otherToastBtnH)) {
+                toastEnabled = !toastEnabled;
+                saveSettingsToDisk();
+                playSfx(UiSfx.TOGGLE);
+                if (toastEnabled) pushToast(trUi("トースト通知を有効にしました", "Toast notifications enabled"), 0xFF6EE7A0);
+                return true;
+            }
+            if (isInside(mx, my, this.otherResetBtnX, this.otherResetBtnY, this.otherResetBtnW, this.otherResetBtnH)) {
+                uiCornerScale = 1.0f; uiGlassAlpha = 1.0f; uiCloseAnimMode = 0; uiCloseAnimSpeed = 1.0f; toastEnabled = true;
+                saveSettingsToDisk();
+                playSfx(UiSfx.BACK);
+                pushToast(trUi("UI設定を標準に戻しました", "UI settings reset to default"), 0xFF7CC4FF);
+                return true;
+            }
             if (isInside(mx, my, this.otherDoneBtnX, this.otherDoneBtnY, this.otherDoneBtnW, this.otherDoneBtnH)) {
                 playSfx(UiSfx.BACK); closeSettingsModal(true); return true;
             }
@@ -5094,6 +5242,7 @@ public class CarpetGuiScreen extends Screen {
                 if ((bgRandom || bgSlideshowSec > 0) && usePhotoBackground) prefetchNextRandomBgAsync();
                 else prefetchedBgPixels = null;
                 playSfx(UiSfx.TOGGLE);
+                pushToast(bgRandom ? trUi("背景ランダム: ON", "Random BG: ON") : trUi("背景ランダム: OFF", "Random BG: OFF"), 0xFF7CC4FF);
                 return true;
             }
             if (isInside(mx, my, this.bgTabDoneBtnX, this.bgTabDoneBtnY, this.bgTabDoneBtnW, this.bgTabDoneBtnH)) {
@@ -5186,7 +5335,7 @@ public class CarpetGuiScreen extends Screen {
     @Override
     public void close() {
         if (!bgmKeepPlayingOutsideGui) BgmEngine.beginFadeOut();
-        if (this.closing || this.client == null || this.width <= 0 || this.height <= 0) { super.close(); return; }
+        if (uiCloseAnimMode == 2 || this.closing || this.client == null || this.width <= 0 || this.height <= 0) { super.close(); return; }
         playSfx(UiSfx.CLOSE);
         clearTextFieldFocus();
         this.draggingScrollbar = this.draggingSlider = this.draggingTabs = this.draggingMiniBgmSeek = this.settingsModalOpen = this.bgPickerOpen = this.bgmTrackPickerOpen = this.draggingModal = this.draggingBgModal = false;
@@ -5339,13 +5488,21 @@ public class CarpetGuiScreen extends Screen {
 
     private void renderClosingDissolve(DrawContext ctx) {
         if (this.dissolveImage == null || this.dissolveTexture == null) { super.close(); return; }
-        this.closeProgress += this.dt / CLOSE_DURATION_SEC;
+        float baseDur = (uiCloseAnimMode == 1) ? 0.28f : CLOSE_DURATION_SEC;
+        this.closeProgress += this.dt / (baseDur / Math.max(0.5f, uiCloseAnimSpeed));
         if (this.closeProgress >= 1f) { super.close(); return; }
         float p = this.closeProgress, bgFade = Math.max(0f, 1f - p * 1.25f);
         if (bgFade > 0.01f) {
             if (isPhotoBackgroundActive()) renderCustomBackground(ctx, bgFade);
             int ov = scaleAlpha(rawCol(ColorSlot.BG_OVERLAY), bgDim);
             ctx.fillGradient(0, 0, this.width, this.height, scaleAlpha(ov, 0.65f * bgFade), scaleAlpha(ov, bgFade));
+        }
+        if (uiCloseAnimMode == 1) {
+            int sinkY = Math.round(p * p * 10f);
+            ctx.drawTexture(RenderLayer::getGuiTextured, TEX_DISSOLVE, 0, sinkY, 0f, 0f,
+                    this.width, this.height, this.dissolveW, this.dissolveH, this.dissolveW, this.dissolveH,
+                    scaleAlpha(0xFFFFFFFF, Math.max(0f, 1f - p)));
+            return;
         }
         int threshold = Math.round(((float) Math.pow(p, 1.08) * 1.14f - 0.04f) * 10000f);
         int whiteB = 190, glowB = 560, sinkY = Math.round(p * p * 7f), w = this.dissolveW, h = this.dissolveH;
@@ -5928,6 +6085,7 @@ public class CarpetGuiScreen extends Screen {
         else if (this.bgPickerOpen && !this.capturePending) renderBgPickerModal(context, mouseX, mouseY);
         else if (this.playerModalOpen && !this.capturePending) renderPlayerModal(context, mouseX, mouseY, delta);
         else if (this.bgmTrackPickerOpen && !this.capturePending) renderBgmTrackPickerPopup(context, mouseX, mouseY);
+        if (!this.capturePending) renderToasts(context);
         if (this.capturePending) { context.draw(); captureDissolveFrame(); this.capturePending = false; }
     }
 
@@ -5950,10 +6108,62 @@ public class CarpetGuiScreen extends Screen {
         if (mw > 0 && mh > 0) ctx.drawTexture(RenderLayer::getGuiTextured, tex, x + c, y + c, tc, tc, mw, mh, tm, tm, ts, ts, col);
     }
 
+    private void pushToast(String text, int accentCol) {
+        if (!toastEnabled || text == null || text.isBlank()) return;
+        long now = System.currentTimeMillis();
+        this.activeToasts.add(new ToastEntry(text, accentCol, now, 2400L));
+        while (this.activeToasts.size() > 3) this.activeToasts.remove(0);
+    }
+
+    private void renderToasts(DrawContext ctx) {
+        if (this.activeToasts.isEmpty()) return;
+        long now = System.currentTimeMillis();
+        this.activeToasts.removeIf(t -> now - t.createdMs >= t.durationMs);
+        if (this.activeToasts.isEmpty()) return;
+
+        int baseBottomY = (this.settingsModalOpen || this.bgPickerOpen || this.playerModalOpen)
+                ? (this.height - 8)
+                : Math.max(TOP_BAR_HEIGHT + 24, this.cancelBtnY - 6);
+        int th = 18;
+        int curY = baseBottomY;
+        for (int i = this.activeToasts.size() - 1; i >= 0; i--) {
+            ToastEntry t = this.activeToasts.get(i);
+            long elapsed = now - t.createdMs;
+            long rem = t.durationMs - elapsed;
+            float inT = Math.min(1f, elapsed / 160f);
+            float outT = rem < 320L ? Math.max(0f, rem / 320f) : 1f;
+            float easeIn = 1f - (1f - inT) * (1f - inT) * (1f - inT);
+            float alpha = Math.min(easeIn, outT);
+            if (alpha <= 0.02f) continue;
+
+            int tw = Math.min(Math.max(90, this.width / 2), textWidth(t.text) + 18);
+            int slideOff = Math.round((1f - easeIn) * 14f);
+            int tx = this.width - tw - 8 + slideOff;
+            int ty = curY - th;
+            curY -= (th + 4);
+
+            drawGlassBox(ctx, tx, ty, tw, th, 6, scaleAlpha(0xDE141B26, alpha), scaleAlpha(t.accentCol, 0.85f * alpha));
+            ctx.fill(tx + 4, ty + 4, tx + 6, ty + th - 4, scaleAlpha(t.accentCol, alpha));
+            String trimmed = trimSmoothText(t.text, tw - 14, true);
+            drawSmoothText(ctx, trimmed, tx + 10, ty + 5f, scaleAlpha(0xFFF5F8FC, alpha));
+        }
+    }
+
     private void drawGlassBox(DrawContext ctx, int x, int y, int w, int h, int r, int fill, int border) {
         ensureUiTextures();
-        drawNineSlice(ctx, TEX_GLASS_FILL, x, y, w, h, r, fill);
-        drawNineSlice(ctx, TEX_GLASS_BORDER, x, y, w, h, r, border);
+        int adjR = r <= 2 ? r : Math.max(0, Math.round(r * uiCornerScale));
+        int adjFill = scaleAlpha(fill, uiGlassAlpha);
+        int adjBorder = scaleAlpha(border, Math.min(1.25f, 0.55f + 0.45f * uiGlassAlpha));
+        if (adjR <= 0) {
+            ctx.fill(x, y, x + w, y + h, adjFill);
+            ctx.fill(x, y, x + w, y + 1, adjBorder);
+            ctx.fill(x, y + h - 1, x + w, y + h, adjBorder);
+            ctx.fill(x, y + 1, x + 1, y + h - 1, adjBorder);
+            ctx.fill(x + w - 1, y + 1, x + w, y + h - 1, adjBorder);
+            return;
+        }
+        drawNineSlice(ctx, TEX_GLASS_FILL, x, y, w, h, adjR, adjFill);
+        drawNineSlice(ctx, TEX_GLASS_BORDER, x, y, w, h, adjR, adjBorder);
     }
 
     private void drawIcon(DrawContext ctx, Identifier tex, int x, int y, int sz, int col) {
@@ -6295,6 +6505,7 @@ public class CarpetGuiScreen extends Screen {
                 saveSettingsToDisk();
                 this.bgmTrackPickerOpen = false;
                 playSfx(UiSfx.TAP);
+                pushToast("♪ " + BgmEngine.getBgmDisplayName(selectedBgmKey), uiCol(ColorSlot.MINI_BGM_BAR));
             }
         }
         return true;
@@ -6690,8 +6901,8 @@ public class CarpetGuiScreen extends Screen {
                     if (isInside(mx, my, sx, presetSlotsY, sw, presetSlotsH)) { this.selectedPresetSlot = s; playSfx(UiSfx.TAP); return true; }
                 }
                 int actW = (presetAreaW - gap) / 2, apX = presetAreaX + actW + gap;
-                if (isInside(mx, my, presetAreaX, presetActionsY, actW, presetActionsH)) { saveCurrentToPreset(selectedPresetSlot); this.presetMenuOpen = false; return true; }
-                if (isInside(mx, my, apX, presetActionsY, presetAreaX + presetAreaW - apX, presetActionsH)) { applyPresetSlot(selectedPresetSlot); this.presetMenuOpen = false; return true; }
+                if (isInside(mx, my, presetAreaX, presetActionsY, actW, presetActionsH)) { saveCurrentToPreset(selectedPresetSlot); this.presetMenuOpen = false; pushToast(trUi("プリセット保存: スロット " + selectedPresetSlot, "Saved Preset " + selectedPresetSlot), 0xFF6EE7A0); return true; }
+                if (isInside(mx, my, apX, presetActionsY, presetAreaX + presetAreaW - apX, presetActionsH)) { applyPresetSlot(selectedPresetSlot); this.presetMenuOpen = false; pushToast(trUi("プリセット適用: スロット " + selectedPresetSlot, "Applied Preset " + selectedPresetSlot), 0xFF7CC4FF); return true; }
             } else {
                 if (isInside(mx, my, presetAreaX, presetSlotsY, presetAreaW, presetSlotsH)) {
                     if (usePhotoBackground) {
@@ -6757,6 +6968,7 @@ public class CarpetGuiScreen extends Screen {
                     BgmEngine.requestPrevTrack();
                     saveSettingsToDisk();
                     playSfx(UiSfx.TAP);
+                    pushToast("♪ " + BgmEngine.getBgmDisplayName(selectedBgmKey), uiCol(ColorSlot.MINI_BGM_BAR));
                     return true;
                 }
                 if (mx >= playX - 2 && mx <= playX + 12) {
@@ -6768,6 +6980,7 @@ public class CarpetGuiScreen extends Screen {
                     BgmEngine.requestNextTrack();
                     saveSettingsToDisk();
                     playSfx(UiSfx.TAP);
+                    pushToast("♪ " + BgmEngine.getBgmDisplayName(selectedBgmKey), uiCol(ColorSlot.MINI_BGM_BAR));
                     return true;
                 }
                 if (mx >= listX - 2 && mx <= listX + 12) {
@@ -6881,6 +7094,10 @@ public class CarpetGuiScreen extends Screen {
                     if (this.draggingBgDim) { updateBgDimFromMouse(mx); return true; }
                     if (this.draggingBgBright) { updateBgBrightFromMouse(mx); return true; }
                     if (this.draggingBgSlide) { updateBgSlideFromMouse(mx); return true; }
+                } else if (this.activeSettingsTab == SettingsTab.OTHER) {
+                    if (this.draggingUiCorner) { updateUiCornerFromMouse(mx); return true; }
+                    if (this.draggingUiAlpha) { updateUiAlphaFromMouse(mx); return true; }
+                    if (this.draggingUiSpeed) { updateUiSpeedFromMouse(mx); return true; }
                 } else if (this.activeSettingsTab == SettingsTab.COLOR) {
                     if (this.draggingWheel) { updateWheelFromMouse(mx, my); return true; }
                     if (this.draggingBright) { updateBrightFromMouse(mx); return true; }
@@ -6925,9 +7142,12 @@ public class CarpetGuiScreen extends Screen {
                 saveSettingsToDisk();
                 playSfx(UiSfx.TAP);
             }
+            if (this.draggingUiCorner || this.draggingUiAlpha || this.draggingUiSpeed) { saveSettingsToDisk(); playSfx(UiSfx.TAP); }
             if (this.draggingWheel || this.draggingBright || this.draggingAlpha) this.blinkStartMs = System.currentTimeMillis();
             this.draggingSndVol = this.draggingSndPitch = this.draggingSndLen = this.draggingBgmVol = this.draggingBgmSeek = false;
-        this.draggingBgBlur = this.draggingBgDim = this.draggingBgBright = this.draggingBgSlide = false;
+            this.draggingBgBlur = this.draggingBgDim = this.draggingBgBright = this.draggingBgSlide = false;
+            this.draggingUiCorner = this.draggingUiAlpha = this.draggingUiSpeed = false;
+        this.draggingUiCorner = this.draggingUiAlpha = this.draggingUiSpeed = false;
             this.draggingWheel = this.draggingBright = this.draggingAlpha = this.draggingPickerListBar = this.draggingModal = false;
             return true;
         }

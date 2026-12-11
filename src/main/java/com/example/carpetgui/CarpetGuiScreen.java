@@ -6073,11 +6073,10 @@ public class CarpetGuiScreen extends Screen {
         this.activeToasts.removeIf(t -> now - t.createdMs >= t.durationMs);
         if (this.activeToasts.isEmpty()) return;
 
-        int baseBottomY = (this.settingsModalOpen || this.bgPickerOpen || this.playerModalOpen)
-                ? (this.height - 8)
-                : Math.max(TOP_BAR_HEIGHT + 24, this.cancelBtnY - 6);
-        int th = 18;
-        int curY = baseBottomY;
+        boolean searchActive = searchField != null && (searchField.isFocused() || !searchField.getText().isEmpty());
+        int rightEdge = searchActive ? (getSearchInputX() - 6) : (getSearchIconX() - 6);
+        int th = 19;
+        int curY = 3;
         for (int i = this.activeToasts.size() - 1; i >= 0; i--) {
             ToastEntry t = this.activeToasts.get(i);
             long elapsed = now - t.createdMs;
@@ -6088,16 +6087,17 @@ public class CarpetGuiScreen extends Screen {
             float alpha = Math.min(easeIn, outT);
             if (alpha <= 0.02f) continue;
 
-            int tw = Math.min(Math.max(90, this.width / 2), textWidth(t.text) + 18);
+            int maxW = Math.max(90, Math.min(this.width / 2, rightEdge - 8));
+            int tw = Math.min(maxW, textWidth(t.text) + 18);
             int slideOff = Math.round((1f - easeIn) * 14f);
-            int tx = this.width - tw - 8 + slideOff;
-            int ty = curY - th;
-            curY -= (th + 4);
+            int tx = rightEdge - tw + slideOff;
+            int ty = curY;
+            curY += (th + 4);
 
             drawGlassBox(ctx, tx, ty, tw, th, 6, scaleAlpha(0xDE141B26, alpha), scaleAlpha(t.accentCol, 0.85f * alpha));
             ctx.fill(tx + 4, ty + 4, tx + 6, ty + th - 4, scaleAlpha(t.accentCol, alpha));
             String trimmed = trimSmoothText(t.text, tw - 14, true);
-            drawSmoothText(ctx, trimmed, tx + 10, ty + 5f, scaleAlpha(0xFFF5F8FC, alpha));
+            drawSmoothText(ctx, trimmed, tx + 10, ty + 5.5f, scaleAlpha(0xFFF5F8FC, alpha));
         }
     }
 

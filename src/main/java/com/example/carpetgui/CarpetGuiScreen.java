@@ -2696,7 +2696,7 @@ public class CarpetGuiScreen extends Screen {
                 CarpetGuiTranslations.getRuleName("");
                 SmoothFont.prewarmAwtSubsystem();
                 GlassSoundEngine.rebuildBankIfNeeded(false);
-                findCrystalSettingsManagersSync();
+                findExtensionSettingsManagersSync();
             } catch (Throwable ignored) {}
         }, "CarpetGui-Prewarm");
         t.setDaemon(true);

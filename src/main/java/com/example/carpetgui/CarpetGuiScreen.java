@@ -141,6 +141,11 @@ public class CarpetGuiScreen extends Screen {
         POP("pop", "ポップ", "Pop"),
         SYNTH("synth", "シンセ", "Synth"),
         CHIME("chime", "チャイム", "Chime"),
+        BUBBLE("bubble", "バブル", "Bubble"),
+        PIANO("piano", "ピアノ", "Piano"),
+        BELL("bell", "ベル", "Bell"),
+        CYBER("cyber", "サイバー", "Cyber"),
+        BAMBOO("bamboo", "竹", "Bamboo"),
         CUSTOM("custom", "カスタム", "Custom");
 
         final String id, jaLabel, enLabel;
@@ -1088,6 +1093,41 @@ public class CarpetGuiScreen extends Screen {
                     case BACK -> synthChimeBack();
                     case CLOSE -> synthChimeClose();
                 };
+                case BUBBLE -> switch (sfx) {
+                    case TAP -> synthBubbleTap();
+                    case TOGGLE -> synthBubbleToggle();
+                    case STAR -> synthBubbleStar();
+                    case BACK -> synthBubbleBack();
+                    case CLOSE -> synthBubbleClose();
+                };
+                case PIANO -> switch (sfx) {
+                    case TAP -> synthPianoTap();
+                    case TOGGLE -> synthPianoToggle();
+                    case STAR -> synthPianoStar();
+                    case BACK -> synthPianoBack();
+                    case CLOSE -> synthPianoClose();
+                };
+                case BELL -> switch (sfx) {
+                    case TAP -> synthBellTap();
+                    case TOGGLE -> synthBellToggle();
+                    case STAR -> synthBellStar();
+                    case BACK -> synthBellBack();
+                    case CLOSE -> synthBellClose();
+                };
+                case CYBER -> switch (sfx) {
+                    case TAP -> synthCyberTap();
+                    case TOGGLE -> synthCyberToggle();
+                    case STAR -> synthCyberStar();
+                    case BACK -> synthCyberBack();
+                    case CLOSE -> synthCyberClose();
+                };
+                case BAMBOO -> switch (sfx) {
+                    case TAP -> synthBambooTap();
+                    case TOGGLE -> synthBambooToggle();
+                    case STAR -> synthBambooStar();
+                    case BACK -> synthBambooBack();
+                    case CLOSE -> synthBambooClose();
+                };
                 default -> switch (sfx) {
                     case TAP -> synthTap();
                     case TOGGLE -> synthToggle();
@@ -1676,6 +1716,201 @@ public class CarpetGuiScreen extends Screen {
                 double t3 = t - 0.08; if (t3 > 0) { p3 += 2 * Math.PI * 523.25 / SR; s += Math.sin(p3) * Math.min(1, t3 / 0.004) * Math.exp(-t3 * 12) * 0.46; }
                 b[i] = (float) (s * 0.28);
             }
+            return b;
+        }
+
+        // 10. バブル
+        private static float[] synthBubbleTap() {
+            int n = (int) (SR * 0.055f); float[] b = new float[n]; double ph = 0;
+            for (int i = 0; i < n; i++) {
+                double t = i / (double) SR;
+                ph += 2 * Math.PI * (340 + 620 * (1 - Math.exp(-t * 48))) / SR;
+                b[i] = (float) (Math.sin(ph) * Math.min(1, t / 0.003) * Math.exp(-t * 46) * 0.34);
+            }
+            return b;
+        }
+        private static float[] synthBubbleToggle() {
+            int n = (int) (SR * 0.11f); float[] b = new float[n]; double p1 = 0, p2 = 0;
+            for (int i = 0; i < n; i++) {
+                double t = i / (double) SR;
+                p1 += 2 * Math.PI * (360 + 520 * (1 - Math.exp(-t * 50))) / SR;
+                double s = Math.sin(p1) * Math.min(1, t / 0.003) * Math.exp(-t * 42) * 0.30;
+                double t2 = t - 0.035;
+                if (t2 > 0) { p2 += 2 * Math.PI * (520 + 700 * (1 - Math.exp(-t2 * 48))) / SR; s += Math.sin(p2) * Math.min(1, t2 / 0.003) * Math.exp(-t2 * 38) * 0.32; }
+                b[i] = (float) s;
+            }
+            return b;
+        }
+        private static float[] synthBubbleStar() {
+            int n = (int) (SR * 0.15f); float[] b = new float[n]; double p1 = 0, p2 = 0;
+            for (int i = 0; i < n; i++) {
+                double t = i / (double) SR;
+                p1 += 2 * Math.PI * (520 + 660 * (1 - Math.exp(-t * 45))) / SR;
+                double s = Math.sin(p1) * Math.min(1, t / 0.003) * Math.exp(-t * 32) * 0.28;
+                double t2 = t - 0.045;
+                if (t2 > 0) { p2 += 2 * Math.PI * (740 + 880 * (1 - Math.exp(-t2 * 42))) / SR; s += Math.sin(p2) * Math.min(1, t2 / 0.003) * Math.exp(-t2 * 28) * 0.30; }
+                b[i] = (float) s;
+            }
+            return b;
+        }
+        private static float[] synthBubbleBack() {
+            int n = (int) (SR * 0.08f); float[] b = new float[n]; double ph = 0;
+            for (int i = 0; i < n; i++) {
+                double t = i / (double) SR;
+                ph += 2 * Math.PI * (640 - 340 * (1 - Math.exp(-t * 40))) / SR;
+                b[i] = (float) (Math.sin(ph) * Math.min(1, t / 0.003) * Math.exp(-t * 38) * 0.30);
+            }
+            return b;
+        }
+        private static float[] synthBubbleClose() {
+            int n = (int) (SR * 0.14f); float[] b = new float[n]; double ph = 0;
+            for (int i = 0; i < n; i++) {
+                double t = i / (double) SR;
+                ph += 2 * Math.PI * (580 - 380 * (1 - Math.exp(-t * 28))) / SR;
+                b[i] = (float) (Math.sin(ph) * Math.min(1, t / 0.004) * Math.exp(-t * 22) * 0.28);
+            }
+            return b;
+        }
+
+        // 11. ピアノ
+        private static float[] synthPianoNote(double freq, double durSec, double gain) {
+            int n = (int) (SR * durSec); float[] b = new float[n]; double p1 = 0, p2 = 0, p3 = 0;
+            for (int i = 0; i < n; i++) {
+                double t = i / (double) SR;
+                p1 += 2 * Math.PI * freq / SR; p2 += 2 * Math.PI * (freq * 2) / SR; p3 += 2 * Math.PI * (freq * 3) / SR;
+                double s = Math.sin(p1) * 0.65 + Math.sin(p2) * 0.25 * Math.exp(-t * 14) + Math.sin(p3) * 0.10 * Math.exp(-t * 24);
+                b[i] = (float) (s * Math.min(1, t / 0.0025) * Math.exp(-t * 10) * gain);
+            }
+            return b;
+        }
+        private static float[] synthPianoTap() { return synthPianoNote(880.0, 0.09, 0.34); }
+        private static float[] synthPianoToggle() {
+            float[] a = synthPianoNote(587.33, 0.12, 0.28), c = synthPianoNote(880.0, 0.14, 0.30);
+            int off = (int) (SR * 0.032f), n = Math.max(a.length, off + c.length); float[] b = new float[n];
+            for (int i = 0; i < a.length; i++) b[i] += a[i];
+            for (int i = 0; i < c.length; i++) b[off + i] += c[i];
+            return b;
+        }
+        private static float[] synthPianoStar() {
+            float[] a = synthPianoNote(659.25, 0.16, 0.24), c = synthPianoNote(987.77, 0.18, 0.24), e = synthPianoNote(1318.51, 0.22, 0.26);
+            int o1 = (int) (SR * 0.03f), o2 = (int) (SR * 0.06f), n = o2 + e.length; float[] b = new float[n];
+            for (int i = 0; i < a.length; i++) b[i] += a[i];
+            for (int i = 0; i < c.length; i++) b[o1 + i] += c[i];
+            for (int i = 0; i < e.length; i++) b[o2 + i] += e[i];
+            return b;
+        }
+        private static float[] synthPianoBack() { return synthPianoNote(493.88, 0.11, 0.30); }
+        private static float[] synthPianoClose() {
+            float[] a = synthPianoNote(659.25, 0.16, 0.24), c = synthPianoNote(440.0, 0.22, 0.26);
+            int off = (int) (SR * 0.05f), n = Math.max(a.length, off + c.length); float[] b = new float[n];
+            for (int i = 0; i < a.length; i++) b[i] += a[i];
+            for (int i = 0; i < c.length; i++) b[off + i] += c[i];
+            return b;
+        }
+
+        // 12. ベル
+        private static float[] synthBellNote(double freq, double durSec, double gain) {
+            int n = (int) (SR * durSec); float[] b = new float[n]; double p1 = 0, p2 = 0, p3 = 0;
+            for (int i = 0; i < n; i++) {
+                double t = i / (double) SR;
+                p1 += 2 * Math.PI * freq / SR; p2 += 2 * Math.PI * (freq * 2.0) / SR; p3 += 2 * Math.PI * (freq * 3.41) / SR;
+                double s = Math.sin(p1) * 0.55 + Math.sin(p2) * 0.30 * Math.exp(-t * 10) + Math.sin(p3) * 0.15 * Math.exp(-t * 22);
+                b[i] = (float) (s * Math.min(1, t / 0.0015) * Math.exp(-t * 8.5) * gain);
+            }
+            return b;
+        }
+        private static float[] synthBellTap() { return synthBellNote(1318.5, 0.12, 0.30); }
+        private static float[] synthBellToggle() { return synthBellNote(1567.98, 0.16, 0.30); }
+        private static float[] synthBellStar() {
+            float[] a = synthBellNote(1174.66, 0.20, 0.22), c = synthBellNote(1760.0, 0.26, 0.25);
+            int off = (int) (SR * 0.035f), n = Math.max(a.length, off + c.length); float[] b = new float[n];
+            for (int i = 0; i < a.length; i++) b[i] += a[i];
+            for (int i = 0; i < c.length; i++) b[off + i] += c[i];
+            return b;
+        }
+        private static float[] synthBellBack() { return synthBellNote(987.77, 0.14, 0.28); }
+        private static float[] synthBellClose() { return synthBellNote(783.99, 0.24, 0.26); }
+
+        // 13. サイバー
+        private static float[] synthCyberTap() {
+            int n = (int) (SR * 0.045f); float[] b = new float[n]; double ph = 0, mod = 0;
+            for (int i = 0; i < n; i++) {
+                double t = i / (double) SR;
+                mod += 2 * Math.PI * 180 / SR; ph += 2 * Math.PI * (920 + 600 * Math.exp(-t * 85) + 140 * Math.sin(mod)) / SR;
+                b[i] = (float) (Math.sin(ph) * Math.min(1, t / 0.001) * Math.exp(-t * 62) * 0.28);
+            }
+            return b;
+        }
+        private static float[] synthCyberToggle() {
+            int n = (int) (SR * 0.085f); float[] b = new float[n]; double ph = 0, mod = 0;
+            for (int i = 0; i < n; i++) {
+                double t = i / (double) SR;
+                mod += 2 * Math.PI * 240 / SR; ph += 2 * Math.PI * (640 + 820 * (1 - Math.exp(-t * 45)) + 90 * Math.sin(mod)) / SR;
+                b[i] = (float) (Math.sin(ph) * Math.min(1, t / 0.0015) * Math.exp(-t * 36) * 0.26);
+            }
+            return b;
+        }
+        private static float[] synthCyberStar() {
+            int n = (int) (SR * 0.15f); float[] b = new float[n]; double ph = 0;
+            for (int i = 0; i < n; i++) {
+                double t = i / (double) SR; double f = t < 0.05 ? 880 : (t < 0.10 ? 1175 : 1568);
+                ph += 2 * Math.PI * f / SR;
+                b[i] = (float) ((Math.sin(ph) * 0.7 + Math.sin(ph * 2) * 0.25) * Math.min(1, t / 0.002) * Math.exp(-t * 22) * 0.25);
+            }
+            return b;
+        }
+        private static float[] synthCyberBack() {
+            int n = (int) (SR * 0.07f); float[] b = new float[n]; double ph = 0;
+            for (int i = 0; i < n; i++) {
+                double t = i / (double) SR;
+                ph += 2 * Math.PI * (980 - 520 * (1 - Math.exp(-t * 50))) / SR;
+                b[i] = (float) (Math.sin(ph) * Math.min(1, t / 0.0015) * Math.exp(-t * 42) * 0.26);
+            }
+            return b;
+        }
+        private static float[] synthCyberClose() {
+            int n = (int) (SR * 0.16f); float[] b = new float[n]; double ph = 0;
+            for (int i = 0; i < n; i++) {
+                double t = i / (double) SR;
+                ph += 2 * Math.PI * (820 * Math.exp(-t * 10) + 180) / SR;
+                b[i] = (float) (Math.sin(ph) * Math.min(1, t / 0.002) * Math.exp(-t * 18) * 0.26);
+            }
+            return b;
+        }
+
+        // 14. 竹
+        private static float[] synthBambooNote(double freq, double durSec, double gain) {
+            int n = (int) (SR * durSec); float[] b = new float[n]; Random r = new Random(707); double ph = 0, lp = 0;
+            for (int i = 0; i < n; i++) {
+                double t = i / (double) SR;
+                lp += (r.nextDouble() * 2 - 1 - lp) * 0.35;
+                ph += 2 * Math.PI * (freq + freq * 0.35 * Math.exp(-t * 140)) / SR;
+                double s = Math.sin(ph) * Math.exp(-t * 28) * 0.72 + lp * Math.exp(-t * 320) * 0.28;
+                b[i] = (float) (s * Math.min(1, t / 0.001) * gain);
+            }
+            return b;
+        }
+        private static float[] synthBambooTap() { return synthBambooNote(560, 0.075, 0.38); }
+        private static float[] synthBambooToggle() {
+            float[] a = synthBambooNote(480, 0.08, 0.34), c = synthBambooNote(680, 0.09, 0.36);
+            int off = (int) (SR * 0.026f), n = Math.max(a.length, off + c.length); float[] b = new float[n];
+            for (int i = 0; i < a.length; i++) b[i] += a[i];
+            for (int i = 0; i < c.length; i++) b[off + i] += c[i];
+            return b;
+        }
+        private static float[] synthBambooStar() {
+            float[] a = synthBambooNote(587, 0.09, 0.30), c = synthBambooNote(880, 0.11, 0.32);
+            int off = (int) (SR * 0.032f), n = Math.max(a.length, off + c.length); float[] b = new float[n];
+            for (int i = 0; i < a.length; i++) b[i] += a[i];
+            for (int i = 0; i < c.length; i++) b[off + i] += c[i];
+            return b;
+        }
+        private static float[] synthBambooBack() { return synthBambooNote(390, 0.085, 0.34); }
+        private static float[] synthBambooClose() {
+            float[] a = synthBambooNote(520, 0.09, 0.28), c = synthBambooNote(350, 0.13, 0.30);
+            int off = (int) (SR * 0.045f), n = Math.max(a.length, off + c.length); float[] b = new float[n];
+            for (int i = 0; i < a.length; i++) b[i] += a[i];
+            for (int i = 0; i < c.length; i++) b[off + i] += c[i];
             return b;
         }
     }
@@ -4156,7 +4391,7 @@ public class CarpetGuiScreen extends Screen {
             this.modalH = Math.min(138, Math.max(126, this.height - 20));
         } else if (this.activeSettingsTab == SettingsTab.SOUND) {
             this.modalW = Math.min(254, Math.max(216, this.width - 20));
-            this.modalH = Math.min(162, Math.max(146, this.height - 20));
+            this.modalH = Math.min(178, Math.max(162, this.height - 18));
         } else if (this.activeSettingsTab == SettingsTab.BG) {
             this.modalW = Math.min(254, Math.max(216, this.width - 20));
             this.modalH = Math.min(144, Math.max(132, this.height - 20));
@@ -6157,9 +6392,14 @@ public class CarpetGuiScreen extends Screen {
         this.activeToasts.removeIf(t -> now - t.createdMs >= t.durationMs);
         if (this.activeToasts.isEmpty()) return;
 
-        int rightEdge = this.width - 8;
+        boolean anyModal = this.settingsModalOpen || this.bgPickerOpen || this.bgmTrackPickerOpen;
         int th = 19;
-        int curY = CONTENT_TOP + 2;
+        int listW = (int) (this.width * 0.62);
+        int areaW = anyModal ? (this.width - 16) : Math.max(100, listW - 14);
+        int curY = anyModal
+                ? ((this.modalY >= th + 10) ? (this.modalY - th - 6) : Math.min(this.height - th - 6, this.modalY + this.modalH + 6))
+                : (getRuleListBottom() - th - 6);
+        int stepY = anyModal && this.modalY >= th + 10 ? -(th + 4) : -(th + 4);
         for (int i = this.activeToasts.size() - 1; i >= 0; i--) {
             ToastEntry t = this.activeToasts.get(i);
             long elapsed = now - t.createdMs;
@@ -6170,12 +6410,12 @@ public class CarpetGuiScreen extends Screen {
             float alpha = Math.min(easeIn, outT);
             if (alpha <= 0.02f) continue;
 
-            int maxW = Math.max(90, Math.min(this.width / 2, rightEdge - 8));
+            int maxW = Math.max(90, Math.min(this.width / 2, areaW));
             int tw = Math.min(maxW, textWidth(t.text) + 18);
-            int slideOff = Math.round((1f - easeIn) * 14f);
-            int tx = rightEdge - tw + slideOff;
-            int ty = curY;
-            curY += (th + 4);
+            int slideOff = Math.round((1f - easeIn) * 6f);
+            int tx = anyModal ? ((this.width - tw) / 2) : (4 + Math.max(0, (areaW - tw) / 2));
+            int ty = curY + slideOff;
+            curY += stepY;
 
             drawGlassBox(ctx, tx, ty, tw, th, 6, scaleAlpha(0xDE141B26, alpha), scaleAlpha(t.accentCol, 0.85f * alpha));
             ctx.fill(tx + 4, ty + 4, tx + 6, ty + th - 4, scaleAlpha(t.accentCol, alpha));

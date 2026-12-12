@@ -1,0 +1,11 @@
+{
+  "required": true,
+  "package": "com.example.carpetgui.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "NetherPortalCullMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

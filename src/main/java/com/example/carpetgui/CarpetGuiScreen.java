@@ -456,10 +456,14 @@ public class CarpetGuiScreen extends Screen {
     private int otherPlayerRowY, otherPlayerArrowY, otherPlayerPrevX, otherPlayerNextX, otherPlayerValCenterX;
     private int otherAnimRowY, otherAnimArrowY, otherAnimPrevX, otherAnimNextX, otherAnimValCenterX;
     private int otherSpeedBarX, otherSpeedBarY, otherSpeedBarW, otherSpeedBarH, otherSpeedRstX, otherSpeedRstY;
+    private int otherSubModeRowY, otherSubModeArrowY, otherSubModePrevX, otherSubModeNextX, otherSubModeValCenterX;
+    private int otherSubWidthBarX, otherSubWidthBarY, otherSubWidthBarW, otherSubWidthBarH, otherSubWidthRstX, otherSubWidthRstY;
+    private int otherSubThroughBtnX, otherSubThroughBtnY, otherSubThroughBtnW, otherSubThroughBtnH;
+    private int otherPortalKeepBtnX, otherPortalKeepBtnY, otherPortalKeepBtnW, otherPortalKeepBtnH;
     private int otherToastBtnX, otherToastBtnY, otherToastBtnW, otherToastBtnH;
     private int otherResetBtnX, otherResetBtnY, otherResetBtnW, otherResetBtnH;
     private int otherDoneBtnX, otherDoneBtnY, otherDoneBtnW, otherDoneBtnH;
-    private boolean draggingUiSpeed = false;
+    private boolean draggingUiSpeed = false, draggingSubchunkWidth = false;
     private record ToastEntry(String text, int accentCol, long createdMs, long durationMs) {}
     private final List<ToastEntry> activeToasts = new ArrayList<>();
     private int langCloseBtnX, langCloseBtnY, langCloseBtnW, langCloseBtnH;
@@ -2405,6 +2409,10 @@ public class CarpetGuiScreen extends Screen {
                 if (obj.has("bgRandom")) bgRandom = obj.get("bgRandom").getAsBoolean();
                 if (obj.has("bgSlideshowSec")) bgSlideshowSec = Math.max(0, Math.min(3600, obj.get("bgSlideshowSec").getAsInt()));
                 if (obj.has("uiCloseAnimMode")) uiCloseAnimMode = Math.max(0, Math.min(2, obj.get("uiCloseAnimMode").getAsInt()));
+                if (obj.has("subchunkMode")) SubchunkBorderRenderer.mode = Math.max(0, Math.min(2, obj.get("subchunkMode").getAsInt()));
+                if (obj.has("subchunkThrough")) SubchunkBorderRenderer.throughBlocks = obj.get("subchunkThrough").getAsBoolean();
+                if (obj.has("subchunkWidth")) SubchunkBorderRenderer.lineWidth = Math.max(1.0f, Math.min(6.0f, obj.get("subchunkWidth").getAsFloat()));
+                if (obj.has("keepFloatingPortals")) PortalItems.keepFloatingPortals = obj.get("keepFloatingPortals").getAsBoolean();
                 if (obj.has("uiCloseAnimSpeed")) uiCloseAnimSpeed = Math.max(0.5f, Math.min(2.0f, obj.get("uiCloseAnimSpeed").getAsFloat()));
                 if (obj.has("toastEnabled")) toastEnabled = obj.get("toastEnabled").getAsBoolean();
                 for (ColorSlot s : ColorSlot.values()) {
@@ -2481,6 +2489,10 @@ public class CarpetGuiScreen extends Screen {
             sb.append(",\n  \"bgRandom\": ").append(bgRandom);
             sb.append(",\n  \"bgSlideshowSec\": ").append(bgSlideshowSec);
             sb.append(",\n  \"uiCloseAnimMode\": ").append(uiCloseAnimMode);
+            sb.append(",\n  \"subchunkMode\": ").append(SubchunkBorderRenderer.mode);
+            sb.append(",\n  \"subchunkThrough\": ").append(SubchunkBorderRenderer.throughBlocks);
+            sb.append(",\n  \"subchunkWidth\": ").append(String.format(Locale.ROOT, "%.2f", SubchunkBorderRenderer.lineWidth));
+            sb.append(",\n  \"keepFloatingPortals\": ").append(PortalItems.keepFloatingPortals);
             sb.append(",\n  \"uiCloseAnimSpeed\": ").append(String.format(Locale.ROOT, "%.3f", uiCloseAnimSpeed));
             sb.append(",\n  \"toastEnabled\": ").append(toastEnabled);
             for (ColorSlot s : ColorSlot.values()) {
@@ -4255,7 +4267,7 @@ public class CarpetGuiScreen extends Screen {
         this.draggingWheel = this.draggingBright = this.draggingAlpha = this.draggingPickerListBar = false;
         this.draggingSndVol = this.draggingSndPitch = this.draggingSndLen = this.draggingBgmVol = this.draggingBgmSeek = false;
         this.draggingBgBlur = this.draggingBgDim = this.draggingBgBright = this.draggingBgSlide = false;
-        this.draggingUiSpeed = false;
+        this.draggingUiSpeed = false; this.draggingSubchunkWidth = false;
         if (includeModal) this.draggingModal = false;
     }
 
@@ -4388,7 +4400,7 @@ public class CarpetGuiScreen extends Screen {
             this.modalH = Math.min(198, Math.max(178, this.height - 14));
         } else if (this.activeSettingsTab == SettingsTab.OTHER) {
             this.modalW = Math.min(264, Math.max(226, this.width - 20));
-            this.modalH = Math.min(138, Math.max(126, this.height - 20));
+            this.modalH = Math.min(200, Math.max(182, this.height - 16));
         } else if (this.activeSettingsTab == SettingsTab.SOUND) {
             this.modalW = Math.min(254, Math.max(216, this.width - 20));
             this.modalH = Math.min(178, Math.max(162, this.height - 18));
@@ -4508,8 +4520,21 @@ public class CarpetGuiScreen extends Screen {
             int lx = this.modalX + 8, rx = this.modalX + this.modalW - 8;
             int rstX = rx - BG_RST_BTN_SIZE;
             int barX = lx + 78, barW = Math.max(54, rstX - 6 - barX);
-            this.otherSpeedBarX = barX; this.otherSpeedBarY = topY + 56; this.otherSpeedBarW = barW; this.otherSpeedBarH = 6;
+            this.otherSpeedBarX = barX; this.otherSpeedBarY = topY + 54; this.otherSpeedBarW = barW; this.otherSpeedBarH = 6;
             this.otherSpeedRstX = rstX; this.otherSpeedRstY = this.otherSpeedBarY - 3;
+
+            this.otherSubModeRowY = topY + 70;
+            this.otherSubModeArrowY = this.otherSubModeRowY + (this.langRowH - this.langArrowSz) / 2;
+            this.otherSubModeNextX = this.otherPlayerNextX;
+            this.otherSubModePrevX = this.otherPlayerPrevX;
+            this.otherSubModeValCenterX = this.otherPlayerValCenterX;
+
+            this.otherSubWidthBarX = barX; this.otherSubWidthBarY = topY + 99; this.otherSubWidthBarW = barW; this.otherSubWidthBarH = 6;
+            this.otherSubWidthRstX = rstX; this.otherSubWidthRstY = this.otherSubWidthBarY - 3;
+
+            int halfW = (rx - lx - 4) / 2;
+            this.otherSubThroughBtnX = lx; this.otherSubThroughBtnY = topY + 114; this.otherSubThroughBtnW = halfW; this.otherSubThroughBtnH = 14;
+            this.otherPortalKeepBtnX = lx + halfW + 4; this.otherPortalKeepBtnY = topY + 114; this.otherPortalKeepBtnW = rx - (lx + halfW + 4); this.otherPortalKeepBtnH = 14;
 
             this.otherToastBtnX = lx; this.otherToastBtnY = footerY; this.otherToastBtnW = 64; this.otherToastBtnH = footerH;
             this.otherResetBtnX = lx + 68; this.otherResetBtnY = footerY; this.otherResetBtnW = 68; this.otherResetBtnH = footerH;
@@ -4883,6 +4908,11 @@ public class CarpetGuiScreen extends Screen {
         uiCloseAnimSpeed = Math.round((0.50f + (float) t * 1.50f) * 20f) / 20f;
     }
 
+    private void updateSubchunkWidthFromMouse(double mx) {
+        double t = clamp01((mx - this.otherSubWidthBarX) / Math.max(1.0, (double) this.otherSubWidthBarW));
+        SubchunkBorderRenderer.lineWidth = Math.round((1.0f + (float) t * 5.0f) * 2f) / 2f;
+    }
+
     private void renderOtherTabContent(DrawContext ctx, int mx, int my) {
         String pVal = switch (playerAfterExecMode) {
             case 1 -> trUi("画面を閉じる", "Close Screen");
@@ -4918,6 +4948,34 @@ public class CarpetGuiScreen extends Screen {
                 (float) clamp01((uiCloseAnimSpeed - 0.50f) / 1.50f),
                 uiCloseAnimMode == 2 ? 0x666C7A8E : 0xCC529BFF, mx, my);
         drawMiniResetBtn(ctx, this.otherSpeedRstX, this.otherSpeedRstY, Math.abs(uiCloseAnimSpeed - 1.0f) < 0.02f, mx, my);
+
+        String subVal = switch (SubchunkBorderRenderer.mode) {
+            case 1 -> trUi("常時オン", "Always On");
+            case 2 -> trUi("オフ", "Off");
+            default -> trUi("F3+G連動", "With F3+G");
+        };
+        int subCol = switch (SubchunkBorderRenderer.mode) {
+            case 1 -> 0xFF7CC4FF;
+            case 2 -> 0xFFFFB28A;
+            default -> 0xFF6EE7A0;
+        };
+        drawModalCycleRow(ctx, this.langRowX, this.otherSubModeRowY, this.langRowW, this.langRowH, 6,
+                trUi("サブチャンク", "Subchunk"), subVal, subCol,
+                this.otherSubModePrevX, this.otherSubModeNextX, this.otherSubModeArrowY, this.langArrowSz, this.otherSubModeValCenterX, this.draggingModal, mx, my);
+
+        drawSmoothText(ctx, String.format(Locale.ROOT, "%s %.1fx", trUi("線の太さ", "Line W"), SubchunkBorderRenderer.lineWidth),
+                this.modalX + 8, this.otherSubWidthBarY - 1, SubchunkBorderRenderer.mode == 2 ? 0xFF8C98AA : 0xFFDCE6F4);
+        drawModalSlider(ctx, this.otherSubWidthBarX, this.otherSubWidthBarY, this.otherSubWidthBarW, this.otherSubWidthBarH,
+                (float) clamp01((SubchunkBorderRenderer.lineWidth - 1.0f) / 5.0f),
+                SubchunkBorderRenderer.mode == 2 ? 0x666C7A8E : 0xCC529BFF, mx, my);
+        drawMiniResetBtn(ctx, this.otherSubWidthRstX, this.otherSubWidthRstY, Math.abs(SubchunkBorderRenderer.lineWidth - 3.5f) < 0.05f, mx, my);
+
+        drawModalBtn(ctx, this.otherSubThroughBtnX, this.otherSubThroughBtnY, this.otherSubThroughBtnW, this.otherSubThroughBtnH,
+                SubchunkBorderRenderer.throughBlocks ? trUi("壁越し: ON", "Through: ON") : trUi("壁越し: OFF", "Through: OFF"),
+                SubchunkBorderRenderer.throughBlocks ? 0xFF6EE7A0 : 0xFFFF8A8A, mx, my, false);
+        drawModalBtn(ctx, this.otherPortalKeepBtnX, this.otherPortalKeepBtnY, this.otherPortalKeepBtnW, this.otherPortalKeepBtnH,
+                PortalItems.keepFloatingPortals ? trUi("浮遊ポータル: ON", "Keep Portal: ON") : trUi("浮遊ポータル: OFF", "Keep Portal: OFF"),
+                PortalItems.keepFloatingPortals ? 0xFF6EE7A0 : 0xFFFF8A8A, mx, my, false);
 
         drawModalBtn(ctx, this.otherToastBtnX, this.otherToastBtnY, this.otherToastBtnW, this.otherToastBtnH,
                 toastEnabled ? trUi("通知: ON", "Toast: ON") : trUi("通知: OFF", "Toast: OFF"),
@@ -5319,6 +5377,27 @@ public class CarpetGuiScreen extends Screen {
             if (isInside(mx, my, this.otherSpeedRstX, this.otherSpeedRstY, BG_RST_BTN_SIZE, BG_RST_BTN_SIZE)) {
                 uiCloseAnimSpeed = 1.0f; saveSettingsToDisk(); playSfx(UiSfx.BACK); return true;
             }
+            if (isInside(mx, my, this.otherSubModePrevX - 4, this.otherSubModeRowY, (this.otherSubModeNextX + this.langArrowSz + 4) - (this.otherSubModePrevX - 4), this.langRowH)) {
+                boolean goPrev = mx < this.otherSubModeValCenterX;
+                SubchunkBorderRenderer.mode = (SubchunkBorderRenderer.mode + (goPrev ? 2 : 1)) % 3;
+                saveSettingsToDisk();
+                playSfx(UiSfx.TOGGLE);
+                return true;
+            }
+            if (isInside(mx, my, this.otherSubWidthBarX - 2, this.otherSubWidthBarY - 3, this.otherSubWidthBarW + 4, this.otherSubWidthBarH + 6)) {
+                this.draggingSubchunkWidth = true; updateSubchunkWidthFromMouse(mx); playSfx(UiSfx.TAP); return true;
+            }
+            if (isInside(mx, my, this.otherSubWidthRstX, this.otherSubWidthRstY, BG_RST_BTN_SIZE, BG_RST_BTN_SIZE)) {
+                SubchunkBorderRenderer.lineWidth = 3.5f; saveSettingsToDisk(); playSfx(UiSfx.BACK); return true;
+            }
+            if (isInside(mx, my, this.otherSubThroughBtnX, this.otherSubThroughBtnY, this.otherSubThroughBtnW, this.otherSubThroughBtnH)) {
+                SubchunkBorderRenderer.throughBlocks = !SubchunkBorderRenderer.throughBlocks;
+                saveSettingsToDisk(); playSfx(UiSfx.TOGGLE); return true;
+            }
+            if (isInside(mx, my, this.otherPortalKeepBtnX, this.otherPortalKeepBtnY, this.otherPortalKeepBtnW, this.otherPortalKeepBtnH)) {
+                PortalItems.keepFloatingPortals = !PortalItems.keepFloatingPortals;
+                saveSettingsToDisk(); playSfx(UiSfx.TOGGLE); return true;
+            }
             if (isInside(mx, my, this.otherToastBtnX, this.otherToastBtnY, this.otherToastBtnW, this.otherToastBtnH)) {
                 toastEnabled = !toastEnabled;
                 saveSettingsToDisk();
@@ -5328,6 +5407,8 @@ public class CarpetGuiScreen extends Screen {
             }
             if (isInside(mx, my, this.otherResetBtnX, this.otherResetBtnY, this.otherResetBtnW, this.otherResetBtnH)) {
                 uiCloseAnimMode = 0; uiCloseAnimSpeed = 1.0f; toastEnabled = true;
+                SubchunkBorderRenderer.mode = 0; SubchunkBorderRenderer.throughBlocks = true; SubchunkBorderRenderer.lineWidth = 3.5f;
+                PortalItems.keepFloatingPortals = true;
                 saveSettingsToDisk();
                 playSfx(UiSfx.BACK);
                 pushToast(trUi("UI設定を標準に戻しました", "UI settings reset to default"), 0xFF7CC4FF);
@@ -7353,6 +7434,7 @@ public class CarpetGuiScreen extends Screen {
                     if (this.draggingBgSlide) { updateBgSlideFromMouse(mx); return true; }
                 } else if (this.activeSettingsTab == SettingsTab.OTHER) {
                     if (this.draggingUiSpeed) { updateUiSpeedFromMouse(mx); return true; }
+                    if (this.draggingSubchunkWidth) { updateSubchunkWidthFromMouse(mx); return true; }
                 } else if (this.activeSettingsTab == SettingsTab.COLOR) {
                     if (this.draggingWheel) { updateWheelFromMouse(mx, my); return true; }
                     if (this.draggingBright) { updateBrightFromMouse(mx); return true; }
@@ -7398,6 +7480,7 @@ public class CarpetGuiScreen extends Screen {
                 playSfx(UiSfx.TAP);
             }
             if (this.draggingUiSpeed) { saveSettingsToDisk(); playSfx(UiSfx.TAP); }
+            if (this.draggingSubchunkWidth) { saveSettingsToDisk(); playSfx(UiSfx.TAP); }
             if (this.draggingWheel || this.draggingBright || this.draggingAlpha) this.blinkStartMs = System.currentTimeMillis();
             clearModalDragFlags(true);
             return true;

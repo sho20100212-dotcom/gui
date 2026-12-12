@@ -1,7 +1,11 @@
 package com.example.carpetgui.mixin;
 
 import net.minecraft.block.BlockState;
+import net.minecraft.block.Blocks;
 import net.minecraft.block.NetherPortalBlock;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.random.Random;
@@ -21,5 +25,14 @@ public abstract class NetherPortalNoBreakMixin {
                                                      BlockState neighborState, Random random,
                                                      CallbackInfoReturnable<BlockState> cir) {
         cir.setReturnValue(state);
+    }
+
+    @Inject(method = "getPickStack", at = @At("HEAD"), cancellable = true)
+    private void carpetgui$pickNetherPortal(WorldView world, BlockPos pos, BlockState state, boolean includeData,
+                                            CallbackInfoReturnable<ItemStack> cir) {
+        Item item = Blocks.NETHER_PORTAL.asItem();
+        if (item != Items.AIR) {
+            cir.setReturnValue(new ItemStack(item));
+        }
     }
 }

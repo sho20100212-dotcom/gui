@@ -305,6 +305,59 @@ public class CarpetGuiScreen extends Screen {
     private static boolean presetsLoaded = false;
 
     private static final Map<String, String> MOD_DESC_JA = new ConcurrentHashMap<>(), MOD_DESC_EN = new ConcurrentHashMap<>(), MOD_DESC_ZH = new ConcurrentHashMap<>();
+    private static final Map<String, String> MINITWEAKS_JA_NAMES = new HashMap<>();
+    static {
+        Object[][] miniJa = {
+            {"allChargedCreeperHeadsDrop", "帯電クリーパーによる全モブ頭ドロップ", "帯電クリーパーの爆発で倒したすべてのモブが頭をドロップするようになります（通常は1体のみ）。", null},
+            {"commandSeed", "/seed コマンド実行権限", "/seed コマンドを使用するために必要な権限レベルを設定します。", new String[]{"サーバー側でのみ有効", "ops/2: OPのみ、true/0: 全員使用可能"}},
+            {"deathItemsDespawnMinutes", "死亡時ドロップアイテム消滅時間（分）", "プレイヤー死亡時にドロップしたアイテムが消滅するまでの時間（分）を設定します。", new String[]{"-1 で無制限、0 で即時消滅、最大値 32"}},
+            {"disableBlazeFire", "ブレイズの火球による着火無効化", "ブレイズの火球によって発生する炎を無効化します。", null},
+            {"disableGhastFire", "ガストの火球による着火無効化", "ガストの火球によって発生する炎を無効化します。", null},
+            {"dispensersBucketMobs", "ディスペンサーでモブをバケツ回収", "ディスペンサーでバケツ回収可能なモブをすくえるようにします。", null},
+            {"dispensersCureVillagers", "ディスペンサーで村人ゾンビ治療", "ディスペンサーから弱体化状態の村人ゾンビへ金のリンゴを与えて治療できるようにします。", new String[]{"注意: 噂はプレイヤー固有のため、ディスペンサー治療では取引価格が下がりません"}},
+            {"dispensersDuplicateAllays", "ディスペンサーでアレイ増殖", "ディスペンサーから踊っているアレイへアメジストの欠片を与えて増殖できるようにします。", null},
+            {"dispensersDyeMobs", "ディスペンサーでモブ染色", "ディスペンサーで羊を染色できるようにします（dyeableShulkers 有効時はシュルカーも対象）。", null},
+            {"dispensersNameMobs", "ディスペンサーでモブに名札付与", "ディスペンサーでモブに名札を使用できるようにします。", null},
+            {"dispensersRepairGolems", "ディスペンサーでアイアンゴーレム修復", "ディスペンサーから鉄インゴットでアイアンゴーレムを修復できるようにします。", null},
+            {"dragonBlockDamage", "エンダードラゴンのブロック破壊設定", "mobGriefing ゲームルールに関わらず、エンダードラゴンのブロック破壊挙動を設定します。", new String[]{"default: 標準の破壊挙動", "none: ブロックを破壊しない", "break: 破壊したブロックをドロップする", "destroy: 破壊したブロックを消滅させる"}},
+            {"dyeableShearedSheep", "毛刈り後の羊を染色可能化", "毛を刈った後の羊も染色できるようにします。", null},
+            {"dyeableShulkers", "シュルカー染色可能化", "シュルカーを染料で染色できるようにします。", new String[]{"水入り瓶を使うと元の色に戻せます"}},
+            {"echoShardsEnableShriekers", "残響の欠片でスカルクシュリーカー有効化", "スカルクシュリーカーに残響の欠片を使うとウォーデンを召喚可能にできます。", null},
+            {"fasterOxidation", "水接触時の銅の酸化高速化", "水に触れているブロックの酸化速度が大幅に速くなります。", null},
+            {"infinityMendingStacking", "弓の無限と修繕の併用", "1.9〜1.11 のように弓へ「無限」と「修繕」を同時に付与できるようにします。", null},
+            {"lightningGlowifiesSquids", "落雷でイカを発光イカ化", "落雷を受けたイカがヒカリイカに変化します。", null},
+            {"maxPlayerXpDrop", "プレイヤー死亡時の最大ドロップ経験値", "プレイヤーが死亡した際にドロップする経験値の最大量を設定します。", null},
+            {"mobItemPickup", "モブのアイテム拾得率固定", "モブのスポーン時のランダムなアイテム拾得確率を上書きします。", new String[]{"ゾンビ系およびスケルトン系モブのみ対象", "default: 標準の確率を使用", "always: 必ずアイテムを拾う", "never: アイテムを拾わない"}},
+            {"mobsDropNametag", "名前付きモブの名札ドロップ", "名前が付いたモブが死亡時に名札をドロップするようになります。", new String[]{"注意: 名札以外で名前が付いたモブもドロップします", "環境によっては名札の増殖に利用される場合があります"}},
+            {"moveableWaterloggedBlocks", "含水ブロックのピストン移動時維持", "ピストンで動かしてもブロックの含水状態が維持されます。", null},
+            {"noCreeperBlockBreaking", "クリーパー爆発のブロック破壊無効化", "クリーパーの爆発によるブロック破壊を無効化します。", null},
+            {"noFeatherFallingTrample", "落下軽減ブーツで耕地踏み荒らし防止", "落下軽減エンチャント付きのブーツを履いていると耕地を踏み荒らさなくなります。", null},
+            {"noGhastBlockBreaking", "ガスト火球のブロック破壊無効化", "ガストの火球爆発によるブロック破壊を無効化します。", null},
+            {"noRepairCost", "金床の累積修繕コスト無効化", "金床を繰り返し使用した際の累積修理コスト増加を無効化します。", null},
+            {"noSnowGolemMelting", "暑いバイオームでのスノーゴーレム融解防止", "暑いバイオームでもスノーゴーレムが溶けないようにします。", null},
+            {"noVillagerWitchConversion", "落雷による村人のウィッチ化防止", "村人が落雷を受けてもウィッチに変化しないようにします。", null},
+            {"phantomSpawningTime", "ファントム出現開始時間（tick）", "ファントムが出現判定を開始するまでの経過時間（tick）を設定します。", null},
+            {"protectionStacking", "防具の複数保護エンチャント併用", "1.14〜1.14.2 のように同じ防具へ複数の保護系エンチャントを併用できるようにします。", null},
+            {"quickHarvesting", "クワ右クリックで即時収穫＆植え直し", "クワで作物を右クリックすると収穫と植え直しを同時に行います。", null},
+            {"removableCurses", "砥石・クラフトで呪いエンチャント除去", "砥石や修繕クラフトで呪いのエンチャントも除去できるようにします。", null},
+            {"renewableDragonEgg", "ドラゴンの卵の再生成", "エンダードラゴン討伐時に毎回ポータル上へドラゴンの卵が生成されるようになります。", null},
+            {"renewableRawOres", "金床落下で金属ブロックを原石ブロック化", "鉄・金・銅ブロックの上に金床が落下すると原石ブロックに変化します。", null},
+            {"shaveSnowLayers", "シャベル右クリックで積雪を1層ずつ削る", "シャベルで積雪を右クリックすると1層ずつ削れるようになります。", null},
+            {"slimeLooting", "ドロップ増加によるスライム分裂数増加", "ドロップ増加付きで大型スライムを倒すと分裂する小型スライムが増えます。", new String[]{"ドロップ増加レベルに応じて追加スポーン数が増加（Lv3で最大+3体）"}},
+            {"vexesNerf", "エヴォーカー死亡後にヴェックス消滅", "召喚元のエヴォーカーが倒されるとヴェックスが徐々にダメージを受けて消滅します。", null},
+            {"villagersAlwaysConvert", "難易度問わず村人のゾンビ化100%", "ピースフル以外のイージー・ノーマル難易度でも村人がゾンビに倒されると確実に村人ゾンビになります。", null},
+            {"villagersExplodeBeds", "村人がネザー/エンドでベッド爆破", "ネザーやエンドで村人がベッドを使おうとするとプレイヤー同様に爆発します。", new String[]{"製作者メモ: 「なぜ？」特に理由はなく面白いと思ったから"}}
+        };
+        for (Object[] entry : miniJa) {
+            String key = ((String) entry[0]).toLowerCase(Locale.ROOT);
+            MINITWEAKS_JA_NAMES.put(key, (String) entry[1]);
+            MOD_DESC_JA.putIfAbsent(key, (String) entry[2]);
+            String[] extras = (String[]) entry[3];
+            if (extras != null && extras.length > 0) {
+                MOD_EXTRA_JA.putIfAbsent(key, Arrays.asList(extras));
+            }
+        }
+    }
     private static final Map<String, List<String>> MOD_EXTRA_JA = new ConcurrentHashMap<>(), MOD_EXTRA_EN = new ConcurrentHashMap<>(), MOD_EXTRA_ZH = new ConcurrentHashMap<>();
     private static volatile boolean modLangsStarted = false;
 
@@ -5891,15 +5944,22 @@ public class CarpetGuiScreen extends Screen {
         return sb.toString();
     }
 
+    private static String getJapaneseRuleNameFull(String rawName) {
+        if (rawName == null) return "";
+        String mini = MINITWEAKS_JA_NAMES.get(rawName.toLowerCase(Locale.ROOT));
+        if (mini != null) return mini + " (" + rawName + ")";
+        return CarpetGuiTranslations.getRuleName(rawName);
+    }
+
     private String getRuleTitleText(String rawName) {
         if (!ruleDetailForceJa && !"ja".equals(appLang)) return rawName;
-        return stripFormattingCodes(CarpetGuiTranslations.getRuleName(rawName));
+        return stripFormattingCodes(getJapaneseRuleNameFull(rawName));
     }
 
     private String extractJapaneseNameOnly(String raw) {
         if (!ruleDetailForceJa && !"ja".equals(appLang)) return raw;
         return cachedJpNames.computeIfAbsent(raw, k -> {
-            String full = CarpetGuiTranslations.getRuleName(k);
+            String full = getJapaneseRuleNameFull(k);
             int idx = full.lastIndexOf(" (");
             return (idx > 0 && full.endsWith(")")) ? full.substring(0, idx) : full;
         });
@@ -5930,7 +5990,7 @@ public class CarpetGuiScreen extends Screen {
             return TAB_ALL_ID.equals(selectedTab) || detectModSource(rule).equals(selectedTab);
         }).filter(rule -> q.isEmpty()
                 || rule.name().toLowerCase(Locale.ROOT).contains(q)
-                || CarpetGuiTranslations.getRuleName(rule.name()).toLowerCase(Locale.ROOT).contains(q)
+                || getJapaneseRuleNameFull(rule.name()).toLowerCase(Locale.ROOT).contains(q)
                 || getLocalizedDescription(rule).toLowerCase(Locale.ROOT).contains(q))
                 .sorted(Comparator.comparing(CarpetRule::name)).collect(Collectors.toList());
         this.scrollOffset = Math.min(this.scrollOffset, getMaxScrollOffset());
@@ -6824,8 +6884,7 @@ public class CarpetGuiScreen extends Screen {
             if (inVal && valueEditField != null && !valueEditField.getText().isEmpty()) {
                 valueEditField.setText(""); clearTextFieldFocus(); playSfx(UiSfx.BACK); return true;
             }
-            boolean inSearchR = my >= 0 && my <= TOP_BAR_HEIGHT && mx >= getSearchInputX() - 2;
-            if (inSearchR && searchField != null && !searchField.getText().isEmpty()) {
+            if (searchField != null && !searchField.getText().isEmpty()) {
                 searchField.setText(""); this.scrollOffset = 0; updateFilteredRules(); clearTextFieldFocus(); playSfx(UiSfx.BACK); return true;
             }
             clearTextFieldFocus();

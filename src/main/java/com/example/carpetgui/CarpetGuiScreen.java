@@ -305,6 +305,7 @@ public class CarpetGuiScreen extends Screen {
     private static boolean presetsLoaded = false;
 
     private static final Map<String, String> MOD_DESC_JA = new ConcurrentHashMap<>(), MOD_DESC_EN = new ConcurrentHashMap<>(), MOD_DESC_ZH = new ConcurrentHashMap<>();
+    private static final Map<String, List<String>> MOD_EXTRA_JA = new ConcurrentHashMap<>(), MOD_EXTRA_EN = new ConcurrentHashMap<>(), MOD_EXTRA_ZH = new ConcurrentHashMap<>();
     private static final Map<String, String> MINITWEAKS_JA_NAMES = new HashMap<>();
     static {
         Object[][] miniJa = {
@@ -358,7 +359,6 @@ public class CarpetGuiScreen extends Screen {
             }
         }
     }
-    private static final Map<String, List<String>> MOD_EXTRA_JA = new ConcurrentHashMap<>(), MOD_EXTRA_EN = new ConcurrentHashMap<>(), MOD_EXTRA_ZH = new ConcurrentHashMap<>();
     private static volatile boolean modLangsStarted = false;
 
     private final List<String> tabs = new ArrayList<>();

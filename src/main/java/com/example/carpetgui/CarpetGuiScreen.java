@@ -373,6 +373,17 @@ public class CarpetGuiScreen extends Screen {
     private CarpetRule<?> selectedRule = null;
 
     private final Map<String, String> pendingChanges = new LinkedHashMap<>();
+    private final Map<String, String> committedChanges = new LinkedHashMap<>();
+
+    private String getEffectiveRuleValue(CarpetRule<?> rule) {
+        String v = pendingChanges.get(rule.name());
+        if (v != null) return v;
+        if (this.closing) {
+            v = committedChanges.get(rule.name());
+            if (v != null) return v;
+        }
+        return RuleHelper.toRuleString(rule.value());
+    }
     private boolean permanentMode = true;
     private final Map<String, Float> knobAnim = new HashMap<>();
     private final Map<String, String> cachedJpNames = new HashMap<>();
@@ -6059,6 +6070,7 @@ public class CarpetGuiScreen extends Screen {
             this.client.player.networkHandler.sendChatCommand(
                     permanentMode ? (pfx + "setDefault " + e.getKey() + " " + e.getValue()) : (pfx + e.getKey() + " " + e.getValue()));
         }
+        committedChanges.putAll(pendingChanges);
         pendingChanges.clear();
     }
 
@@ -6321,7 +6333,7 @@ public class CarpetGuiScreen extends Screen {
             drawStarIcon(ctx, 8, y + (boxH - STAR_LIST_SIZE) / 2, STAR_LIST_SIZE, fav, starCol);
 
             int sepX = cardR - 19;
-            String curV = pendingChanges.getOrDefault(rule.name(), RuleHelper.toRuleString(rule.value()));
+            String curV = getEffectiveRuleValue(rule);
             boolean isOn = "true".equalsIgnoreCase(curV.trim()), isOff = "false".equalsIgnoreCase(curV.trim());
             int rW; String fVal = null; int vX = 0;
             if (isOn || isOff) rW = TOGGLE_DRAW_W;
@@ -6660,7 +6672,7 @@ public class CarpetGuiScreen extends Screen {
     private boolean isInside(double mx, double my, int x, int y, int w, int h) { return mx >= x && mx <= x + w && my >= y && my <= y + h; }
 
     private void renderOptionButtons(DrawContext ctx, int panelX) {
-        String active = pendingChanges.getOrDefault(selectedRule.name(), RuleHelper.toRuleString(selectedRule.value()));
+        String active = getEffectiveRuleValue(selectedRule);
         int ly = this.modeBtnY - 42;
         drawSmoothText(ctx, trUi("選択肢:", "Options:"), panelX + 4, ly, FIX_TXT_SUB);
         recordMaskRect(panelX + 2, ly - 1, 44, 11, 2);
@@ -6680,7 +6692,7 @@ public class CarpetGuiScreen extends Screen {
 
     private void renderSleekSlider(DrawContext ctx, int mx, int my) {
         double val = sliderMin;
-        try { val = Double.parseDouble(pendingChanges.getOrDefault(selectedRule.name(), RuleHelper.toRuleString(selectedRule.value())).trim()); } catch (NumberFormatException ignored) {}
+        try { val = Double.parseDouble(getEffectiveRuleValue(selectedRule).trim()); } catch (NumberFormatException ignored) {}
         double ratio = sliderMax > sliderMin ? clamp01((val - sliderMin) / (sliderMax - sliderMin)) : 0.0;
         boolean hov = this.draggingSlider || (mx >= sliderX && mx <= sliderX + sliderWidth && my >= sliderY - 4 && my <= sliderY + SLIDER_HEIGHT + 4);
         drawSleekTrackAndKnob(ctx, sliderX, sliderY, sliderWidth, SLIDER_HEIGHT, (float) ratio,

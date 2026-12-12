@@ -26,7 +26,7 @@ import org.lwjgl.glfw.GLFW;
 import java.lang.reflect.Field;
 
 /**
- * Minecraft 1.21.4 向けに 1.21.11 風のサブチャンク境界強調（16ブロックごとの太い青線＋現在サブチャンク強調）を描画するクライアント用レンダラー。
+ * Minecraft 1.21.4 向けに 1.21.11 風のサブチャンク境界強調（16ブロックごとの太い青線）を描画するクライアント用レンダラー。
  * ClientModInitializer の onInitializeClient() 内で SubchunkBorderRenderer.register() を呼び出して使用します。
  */
 public final class SubchunkBorderRenderer {
@@ -41,17 +41,17 @@ public final class SubchunkBorderRenderer {
     /** true の場合、1.21.11 と同様にブロック越し（壁越し）にサブチャンク線を描画します。 */
     public static boolean throughBlocks = true;
 
-    /** true の場合、プレイヤーが現在いる 16x16x16 サブチャンクの枠をシアン系で強調します。 */
-    public static boolean highlightCurrentSubchunk = true;
+    /** true の場合、プレイヤーが現在いる 16x16x16 サブチャンクの四隅も青線で強調します（デフォルトは 1.21.11 と同じ横線のみ）。 */
+    public static boolean highlightCurrentSubchunk = false;
 
     /** サブチャンク境界線の太さ倍率 */
     public static float lineWidth = 3.5f;
 
-    /** 通常サブチャンク境界の色（1.21.11 風の濃い青） */
-    public static int subchunkColor = 0xFF2848FF;
+    /** サブチャンク境界の色（1.21.11 風の濃い青：明るい空でもくっきり見える高コントラスト） */
+    public static int subchunkColor = 0xFF1A2EFF;
 
-    /** 現在サブチャンク強調の色（明るいシアン） */
-    public static int currentSubchunkColor = 0xFF00E5FF;
+    /** 現在サブチャンク強調の色 */
+    public static int currentSubchunkColor = 0xFF1A2EFF;
 
     private static KeyBinding toggleModeKey;
     private static KeyBinding toggleThroughKey;
@@ -123,8 +123,7 @@ public final class SubchunkBorderRenderer {
         int firstSubY = Math.floorDiv(minY, 16) * 16;
         int curSubY = Math.floorDiv(player.getBlockY(), 16) * 16;
 
-        float halfThick = Math.max(0.01f, lineWidth * 0.007f);
-        float curHalfThick = Math.max(0.014f, (lineWidth + 1.0f) * 0.007f);
+        float halfThick = Math.max(0.015f, lineWidth * 0.010f);
 
         Vec3d cam = context.camera().getPos();
         matrices.push();
@@ -142,12 +141,9 @@ public final class SubchunkBorderRenderer {
             RenderSystem.enableDepthTest();
         }
 
-        // 1. 太さのある3Dリボン（QUADS）で描画：RENDERTYPE_LINES と違い近接クリッピングで消えない
+        // 1. 全サブチャンク境界（Y = 16ごと）の太い青線（現在サブチャンクもスキップせず同じ濃い青で描画）
         BufferBuilder quadBuf = Tessellator.getInstance().begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR);
         for (int y = firstSubY; y <= maxY; y += 16) {
-            if (highlightCurrentSubchunk && (y == curSubY || y == curSubY + 16)) {
-                continue;
-            }
             addHorizontalRectQuads(quadBuf, entry, startX, (float) y, startZ, endX, endZ, halfThick, subchunkColor);
         }
         if (mode == 1 && !vanillaChunkBorder) {
@@ -159,12 +155,10 @@ public final class SubchunkBorderRenderer {
         if (highlightCurrentSubchunk) {
             float y0 = (float) curSubY;
             float y1 = (float) (curSubY + 16);
-            addHorizontalRectQuads(quadBuf, entry, startX, y0, startZ, endX, endZ, curHalfThick, currentSubchunkColor);
-            addHorizontalRectQuads(quadBuf, entry, startX, y1, startZ, endX, endZ, curHalfThick, currentSubchunkColor);
-            addVerticalLineQuads(quadBuf, entry, startX, y0, y1, startZ, curHalfThick, currentSubchunkColor);
-            addVerticalLineQuads(quadBuf, entry, endX, y0, y1, startZ, curHalfThick, currentSubchunkColor);
-            addVerticalLineQuads(quadBuf, entry, endX, y0, y1, endZ, curHalfThick, currentSubchunkColor);
-            addVerticalLineQuads(quadBuf, entry, startX, y0, y1, endZ, curHalfThick, currentSubchunkColor);
+            addVerticalLineQuads(quadBuf, entry, startX, y0, y1, startZ, halfThick, currentSubchunkColor);
+            addVerticalLineQuads(quadBuf, entry, endX, y0, y1, startZ, halfThick, currentSubchunkColor);
+            addVerticalLineQuads(quadBuf, entry, endX, y0, y1, endZ, halfThick, currentSubchunkColor);
+            addVerticalLineQuads(quadBuf, entry, startX, y0, y1, endZ, halfThick, currentSubchunkColor);
         }
         BuiltBuffer builtQuads = quadBuf.endNullable();
         if (builtQuads != null) {
@@ -174,9 +168,6 @@ public final class SubchunkBorderRenderer {
         // 2. 遠距離でも線が途切れないよう 1px の DEBUG_LINES を重ねて描画
         BufferBuilder lineBuf = Tessellator.getInstance().begin(VertexFormat.DrawMode.DEBUG_LINES, VertexFormats.POSITION_COLOR);
         for (int y = firstSubY; y <= maxY; y += 16) {
-            if (highlightCurrentSubchunk && (y == curSubY || y == curSubY + 16)) {
-                continue;
-            }
             addHorizontalRectLines(lineBuf, entry, startX, (float) y, startZ, endX, endZ, subchunkColor);
         }
         if (mode == 1 && !vanillaChunkBorder) {
@@ -188,8 +179,6 @@ public final class SubchunkBorderRenderer {
         if (highlightCurrentSubchunk) {
             float y0 = (float) curSubY;
             float y1 = (float) (curSubY + 16);
-            addHorizontalRectLines(lineBuf, entry, startX, y0, startZ, endX, endZ, currentSubchunkColor);
-            addHorizontalRectLines(lineBuf, entry, startX, y1, startZ, endX, endZ, currentSubchunkColor);
             addDebugLine(lineBuf, entry, startX, y0, startZ, startX, y1, startZ, currentSubchunkColor);
             addDebugLine(lineBuf, entry, endX, y0, startZ, endX, y1, startZ, currentSubchunkColor);
             addDebugLine(lineBuf, entry, endX, y0, endZ, endX, y1, endZ, currentSubchunkColor);

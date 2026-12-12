@@ -15,5 +15,8 @@
     "minecraft": "~1.21.4",
     "fabric-api": "*",
     "carpet": "*"
-  }
+  },
+    "mixins": [
+    "carpetgui.mixins.json"
+  ]
 }

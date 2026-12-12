@@ -53,6 +53,8 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.jar.JarEntry;
@@ -495,6 +497,16 @@ public class CarpetGuiScreen extends Screen {
     private boolean draggingMiniBgmSeek = false;
     private boolean bgmTrackPickerOpen = false;
     private int bgmTrackPickerScroll = 0;
+    private boolean zenMode = false;
+    private float zenFade = 0f;
+    private long zenEnteredAtMs = 0L;
+    private boolean draggingZenBgmSeek = false;
+    private int zenExitBtnX, zenExitBtnY, zenExitBtnW, zenExitBtnH;
+    private int zenBgmPrevX, zenBgmPlayX, zenBgmNextX, zenBgmBarX, zenBgmBarY, zenBgmBarW, zenBgmPillY, zenBgmPillH;
+    private static final DateTimeFormatter ZEN_TIME_FMT = DateTimeFormatter.ofPattern("HH:mm");
+    private static final DateTimeFormatter ZEN_SEC_FMT = DateTimeFormatter.ofPattern("ss");
+    private static final DateTimeFormatter ZEN_DATE_JA_FMT = DateTimeFormatter.ofPattern("yyyy/MM/dd (E)", Locale.JAPANESE);
+    private static final DateTimeFormatter ZEN_DATE_EN_FMT = DateTimeFormatter.ofPattern("EEE, dd MMM yyyy", Locale.ENGLISH);
 
     // 背景タブ用矩形＆ドラッグ状態
     private int bgBlurBarX, bgBlurBarY, bgBlurBarW, bgBlurBarH, bgBlurRstX, bgBlurRstY;
@@ -6419,19 +6431,31 @@ public class CarpetGuiScreen extends Screen {
         }
         if (this.capturePending) this.capturedUiRects.clear();
 
+        float zenTarget = this.zenMode ? 1.0f : 0.0f;
+        if (Math.abs(this.zenFade - zenTarget) > 0.002f) {
+            this.zenFade += (zenTarget - this.zenFade) * Math.min(1.0f, dt * 10.0f);
+        } else {
+            this.zenFade = zenTarget;
+        }
+
         if (isPhotoBackgroundActive()) renderCustomBackground(context, 1f);
         else this.applyBlur();
-        int ov = scaleAlpha(uiCol(ColorSlot.BG_OVERLAY), bgDim);
+        float effDim = this.zenMode ? bgDim * (1.0f - 0.35f * this.zenFade) : bgDim;
+        int ov = scaleAlpha(uiCol(ColorSlot.BG_OVERLAY), effDim);
         context.fillGradient(0, 0, this.width, this.height, scaleAlpha(ov, 0.65f), ov);
 
-        boolean modalOpen = this.settingsModalOpen || this.bgPickerOpen || this.playerModalOpen || this.bgmTrackPickerOpen;
-        int effMX = (this.capturePending || modalOpen) ? -1000 : mouseX;
-        int effMY = (this.capturePending || modalOpen) ? -1000 : mouseY;
-        renderTabsAndIcons(context, effMX, effMY);
-        renderRuleList(context, effMX, effMY);
-        if (bgmEnabled) renderMiniBgmPlayer(context, effMX, effMY);
-        renderRightPanel(context, effMX, effMY);
-        super.render(context, effMX, effMY, delta);
+        if (this.zenMode) {
+            renderZenOverlay(context, this.capturePending ? -1000 : mouseX, this.capturePending ? -1000 : mouseY);
+        } else {
+            boolean modalOpen = this.settingsModalOpen || this.bgPickerOpen || this.playerModalOpen || this.bgmTrackPickerOpen;
+            int effMX = (this.capturePending || modalOpen) ? -1000 : mouseX;
+            int effMY = (this.capturePending || modalOpen) ? -1000 : mouseY;
+            renderTabsAndIcons(context, effMX, effMY);
+            renderRuleList(context, effMX, effMY);
+            if (bgmEnabled) renderMiniBgmPlayer(context, effMX, effMY);
+            renderRightPanel(context, effMX, effMY);
+            super.render(context, effMX, effMY, delta);
+        }
 
         if (this.settingsModalOpen && !this.capturePending) renderSettingsModal(context, mouseX, mouseY, delta);
         else if (this.bgPickerOpen && !this.capturePending) renderBgPickerModal(context, mouseX, mouseY);
@@ -6515,6 +6539,131 @@ public class CarpetGuiScreen extends Screen {
     private void drawSearchIcon(DrawContext ctx, int x, int y, int sz, int col) { drawIcon(ctx, TEX_SEARCH, x, y, sz, col); }
     private void drawClearIcon(DrawContext ctx, int x, int y, int sz, int col) { drawIcon(ctx, TEX_CLEAR, x, y, sz, col); }
     private void drawChevronIcon(DrawContext ctx, int x, int y, int sz, boolean up, int col) { drawIcon(ctx, up ? TEX_ARROW_UP : TEX_ARROW_DOWN, x, y, sz, col); }
+
+    private void setZenMode(boolean on) {
+        if (this.zenMode == on) return;
+        this.zenMode = on;
+        this.draggingZenBgmSeek = false;
+        if (on) {
+            this.zenEnteredAtMs = System.currentTimeMillis();
+            clearTextFieldFocus();
+            if (this.searchField != null) this.searchField.visible = false;
+            if (this.valueEditField != null) this.valueEditField.visible = false;
+        } else {
+            if (this.searchField != null) this.searchField.visible = true;
+            syncValueEditField();
+        }
+    }
+
+    private void renderZenOverlay(DrawContext ctx, int mx, int my) {
+        float a = Math.max(0.05f, this.zenFade);
+        LocalDateTime now = LocalDateTime.now();
+        String timeStr = now.format(ZEN_TIME_FMT);
+        String secStr = ":" + now.format(ZEN_SEC_FMT);
+        String dateStr = isJa() ? now.format(ZEN_DATE_JA_FMT) : now.format(ZEN_DATE_EN_FMT);
+        String exitLbl = trUi("戻す (Z)", "Exit (Z)");
+
+        if (SmoothFont.ensureReady()) {
+            SmoothFont.ensureChars(timeStr + secStr + dateStr + exitLbl, true);
+            SmoothFont.ensureChars(dateStr + exitLbl, false);
+            SmoothFont.uploadAllDirty();
+        }
+
+        float cx = this.width * 0.5f;
+        int clockY = Math.max(28, (int) (this.height * 0.34f));
+        float timeScale = 3.1f;
+        float secScale = 1.25f;
+        float timeW = textWidth(timeStr) * timeScale;
+        float secW = textWidth(secStr) * secScale;
+        float totalTimeW = timeW + secW + 3f;
+        float timeStartX = cx - totalTimeW * 0.5f;
+
+        // Soft shadow + crisp clock digits
+        ctx.getMatrices().push();
+        ctx.getMatrices().translate(timeStartX, clockY, 0f);
+        ctx.getMatrices().scale(timeScale, timeScale, 1f);
+        drawSmoothText(ctx, timeStr, 0.8f, 0.8f, scaleAlpha(0x88080C14, a), true, false);
+        drawSmoothText(ctx, timeStr, 0f, 0f, scaleAlpha(0xFFFFFFFF, a), true, false);
+        ctx.getMatrices().pop();
+
+        ctx.getMatrices().push();
+        ctx.getMatrices().translate(timeStartX + timeW + 3f, clockY + 12f, 0f);
+        ctx.getMatrices().scale(secScale, secScale, 1f);
+        drawSmoothText(ctx, secStr, 0.6f, 0.6f, scaleAlpha(0x88080C14, a), true, false);
+        drawSmoothText(ctx, secStr, 0f, 0f, scaleAlpha(0xFFD8E4F2, a * 0.86f), true, false);
+        ctx.getMatrices().pop();
+
+        drawSmoothCenteredText(ctx, dateStr, cx + 0.6f, clockY + 31.6f, scaleAlpha(0x88080C14, a));
+        drawSmoothCenteredText(ctx, dateStr, cx, clockY + 31f, scaleAlpha(0xFFE8F0FA, a * 0.90f));
+
+        if (bgmEnabled) {
+            int pw = Math.min(236, Math.max(150, this.width - 36));
+            int ph = 22;
+            int px = (this.width - pw) / 2;
+            int py = clockY + 50;
+            this.zenBgmPillY = py;
+            this.zenBgmPillH = ph;
+            this.zenBgmBarX = px + 8;
+            this.zenBgmBarW = Math.max(24, pw - 16);
+            this.zenBgmBarY = py + ph - 4;
+
+            boolean barHov = isInside(mx, my, this.zenBgmBarX - 2, this.zenBgmBarY - 3, this.zenBgmBarW + 4, 6);
+            boolean barActive = this.draggingZenBgmSeek || barHov;
+            boolean hov = barActive || isInside(mx, my, px, py, pw, ph);
+            int bgCol = scaleAlpha(hov ? uiHoverBg(ColorSlot.MINI_BGM_BG) : uiCol(ColorSlot.MINI_BGM_BG), a * 0.92f);
+            int bdCol = scaleAlpha(hov ? adjustArgb(uiCol(ColorSlot.MINI_BGM_BORDER), 45, 20, 20, 20) : uiCol(ColorSlot.MINI_BGM_BORDER), a * 0.90f);
+            drawGlassBox(ctx, px, py, pw, ph, 7, bgCol, bdCol);
+            recordMaskRect(px, py, pw, ph, 7);
+
+            this.zenBgmNextX = px + pw - 17;
+            this.zenBgmPlayX = this.zenBgmNextX - 15;
+            this.zenBgmPrevX = this.zenBgmPlayX - 14;
+            int iconY = py + 5;
+            boolean pHov = !barActive && isInside(mx, my, this.zenBgmPrevX - 2, py, 13, ph - 5);
+            boolean tHov = !barActive && isInside(mx, my, this.zenBgmPlayX - 2, py, 14, ph - 5);
+            boolean nHov = !barActive && isInside(mx, my, this.zenBgmNextX - 2, py, 13, ph - 5);
+            int iconCol = scaleAlpha(uiCol(ColorSlot.MINI_BGM_ICON), a);
+            drawIcon(ctx, TEX_TRI_LEFT, this.zenBgmPrevX, iconY, 8, pHov ? scaleAlpha(0xFFFFFFFF, a) : iconCol);
+            boolean isPausedNow = BgmEngine.isPaused();
+            drawSmoothCenteredText(ctx, isPausedNow ? "▶" : "⏸", this.zenBgmPlayX + 5f, py + 4.5f,
+                    tHov ? scaleAlpha(0xFFFFFFFF, a) : (isPausedNow ? scaleAlpha(uiCol(ColorSlot.MINI_BGM_BAR), a) : iconCol));
+            drawIcon(ctx, TEX_TRI_RIGHT, this.zenBgmNextX, iconY, 8, nHov ? scaleAlpha(0xFFFFFFFF, a) : iconCol);
+
+            String title = "♪ " + BgmEngine.getBgmDisplayName(selectedBgmKey);
+            int maxTitleW = Math.max(24, this.zenBgmPrevX - (px + 8) - 6);
+            String trimmed = trimSmoothText(title, maxTitleW, true);
+            drawSmoothText(ctx, trimmed, px + 8, py + 4.5f, scaleAlpha(uiCol(ColorSlot.MINI_BGM_TEXT), a));
+
+            int barTop = barActive ? this.zenBgmBarY - 1 : this.zenBgmBarY;
+            int barBot = this.zenBgmBarY + 1;
+            ctx.fill(this.zenBgmBarX, barTop, this.zenBgmBarX + this.zenBgmBarW, barBot, scaleAlpha(barActive ? 0x55FFFFFF : 0x30FFFFFF, a));
+            int fillW = Math.min(this.zenBgmBarW, (int) Math.round(this.zenBgmBarW * BgmEngine.getProgressRatio()));
+            if (fillW > 0) ctx.fill(this.zenBgmBarX, barTop, this.zenBgmBarX + fillW, barBot, scaleAlpha(uiCol(ColorSlot.MINI_BGM_BAR), a));
+            if (barActive) {
+                ctx.drawTexture(RenderLayer::getGuiTextured, TEX_SLIDER_KNOB, this.zenBgmBarX + fillW - 3, this.zenBgmBarY - 2, 0f, 0f,
+                        5, 5, 5, 5, scaleAlpha(0xFFFFFFFF, a));
+            }
+        }
+
+        // Top-right subtle exit button
+        int ew = Math.max(46, textWidth(exitLbl) + 14), eh = 16, ex = this.width - ew - 8, ey = 6;
+        this.zenExitBtnX = ex; this.zenExitBtnY = ey; this.zenExitBtnW = ew; this.zenExitBtnH = eh;
+        boolean eHov = isInside(mx, my, ex, ey, ew, eh);
+        float exitAlpha = a * (eHov ? 0.96f : 0.45f);
+        drawGlassBox(ctx, ex, ey, ew, eh, 6, scaleAlpha(uiCol(ColorSlot.BOTTOM_BTN_BG), exitAlpha),
+                scaleAlpha(eHov ? uiBorderHover() : uiCol(ColorSlot.BORDER), exitAlpha));
+        recordMaskRect(ex, ey, ew, eh, 6);
+        drawSmoothCenteredText(ctx, exitLbl, ex + ew * 0.5f, ey + (eh - 8) * 0.5f, scaleAlpha(uiCol(ColorSlot.BOTTOM_BTN_TEXT), exitAlpha));
+
+        long elapsed = System.currentTimeMillis() - this.zenEnteredAtMs;
+        if (elapsed < 2600L) {
+            float hintA = a * Math.max(0f, Math.min(1f, (2600L - elapsed) / 900f)) * 0.72f;
+            if (hintA > 0.03f) {
+                String hint = trUi("Z / 右クリック / ESC で通常画面に戻る", "Press Z, Right-Click, or ESC to return");
+                drawSmoothCenteredText(ctx, hint, cx, this.height - 16f, scaleAlpha(0xFFE4ECF8, hintA));
+            }
+        }
+    }
 
     private void renderTabsAndIcons(DrawContext ctx, int mx, int my) {
         tabRects.clear();
@@ -6965,8 +7114,11 @@ public class CarpetGuiScreen extends Screen {
                 drawBottomBtn(ctx, presetAreaX, presetSlotsY, presetAreaW, presetSlotsH,
                         trimSmoothText(trUi("背景: ワールド", "BG: World"), Math.max(20, presetAreaW - 6), false), mx, my);
             }
-            drawBottomBtn(ctx, presetAreaX, presetActionsY, presetAreaW, presetActionsH,
-                    trimSmoothText(trUi("設定", "Settings"), Math.max(20, presetAreaW - 6), false), mx, my);
+            int gap = 2, setW = Math.max(22, (int) (presetAreaW * 0.57f)), zenX = presetAreaX + setW + gap;
+            drawBottomBtn(ctx, presetAreaX, presetActionsY, setW, presetActionsH,
+                    trimSmoothText(trUi("設定", "Set"), Math.max(16, setW - 4), false), mx, my);
+            drawBottomBtn(ctx, zenX, presetActionsY, presetAreaX + presetAreaW - zenX, presetActionsH,
+                    trimSmoothText(trUi("観賞", "Zen"), Math.max(14, presetAreaX + presetAreaW - zenX - 4), false), mx, my);
         }
 
         drawBottomBtn(ctx, modeBtnX, modeBtnY, modeBtnW, modeBtnH,
@@ -7139,6 +7291,11 @@ public class CarpetGuiScreen extends Screen {
             if (!this.capturePending && (keyCode == GLFW.GLFW_KEY_ESCAPE || isOpenKey(keyCode, scanCode))) super.close();
             return true;
         }
+        if (this.zenMode) {
+            if (keyCode == GLFW.GLFW_KEY_ESCAPE || keyCode == GLFW.GLFW_KEY_Z) { playSfx(UiSfx.BACK); setZenMode(false); return true; }
+            if (isOpenKey(keyCode, scanCode)) { playSfx(UiSfx.BACK); this.close(); return true; }
+            return true;
+        }
         if (this.bgPickerOpen) {
             if (keyCode == GLFW.GLFW_KEY_ESCAPE) { playSfx(UiSfx.BACK); closeBgPicker(); }
             else if (isOpenKey(keyCode, scanCode)) { playSfx(UiSfx.BACK); this.close(); }
@@ -7182,6 +7339,7 @@ public class CarpetGuiScreen extends Screen {
         boolean typing = (searchField != null && searchField.isFocused()) || (valueEditField != null && valueEditField.isFocused());
         if (typing && (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER)) { clearTextFieldFocus(); playSfx(UiSfx.TAP); return true; }
         if (!typing && isOpenKey(keyCode, scanCode)) { this.close(); return true; }
+        if (!typing && keyCode == GLFW.GLFW_KEY_Z) { playSfx(UiSfx.TAP); setZenMode(true); return true; }
         if ((keyCode == GLFW.GLFW_KEY_LEFT || keyCode == GLFW.GLFW_KEY_RIGHT)
                 && selectedRule != null && !currentRuleIsBoolean && currentRuleOptions.isEmpty()
                 && (searchField == null || !searchField.isFocused())) {
@@ -7197,6 +7355,38 @@ public class CarpetGuiScreen extends Screen {
     @Override
     public boolean mouseClicked(double mx, double my, int btn) {
         if (this.closing) return true;
+        if (this.zenMode) {
+            if (btn == 1) { playSfx(UiSfx.BACK); setZenMode(false); return true; }
+            if (btn == 0) {
+                if (isInside(mx, my, this.zenExitBtnX, this.zenExitBtnY, this.zenExitBtnW, this.zenExitBtnH)) {
+                    playSfx(UiSfx.BACK); setZenMode(false); return true;
+                }
+                if (bgmEnabled) {
+                    if (isInside(mx, my, this.zenBgmBarX - 2, this.zenBgmBarY - 4, this.zenBgmBarW + 4, 8)) {
+                        this.draggingZenBgmSeek = true;
+                        BgmEngine.seekToRatio(clamp01((mx - this.zenBgmBarX) / Math.max(1.0, (double) this.zenBgmBarW)));
+                        playSfx(UiSfx.TAP);
+                        return true;
+                    }
+                    if (isInside(mx, my, this.zenBgmPrevX - 2, this.zenBgmPillY, 13, this.zenBgmPillH - 5)) {
+                        BgmEngine.requestPrevTrack();
+                        playSfx(UiSfx.TAP);
+                        return true;
+                    }
+                    if (isInside(mx, my, this.zenBgmPlayX - 2, this.zenBgmPillY, 14, this.zenBgmPillH - 5)) {
+                        BgmEngine.togglePaused();
+                        playSfx(UiSfx.TAP);
+                        return true;
+                    }
+                    if (isInside(mx, my, this.zenBgmNextX - 2, this.zenBgmPillY, 13, this.zenBgmPillH - 5)) {
+                        BgmEngine.requestNextTrack();
+                        playSfx(UiSfx.TAP);
+                        return true;
+                    }
+                }
+            }
+            return true;
+        }
         if (this.settingsModalOpen) return handleSettingsModalClick(mx, my, btn);
         if (this.bgPickerOpen) return handleBgPickerClick(mx, my, btn);
         if (this.playerModalOpen) return handlePlayerModalClick(mx, my, btn);
@@ -7266,7 +7456,13 @@ public class CarpetGuiScreen extends Screen {
                         return true;
                     }
                 }
-                if (isInside(mx, my, presetAreaX, presetActionsY, presetAreaW, presetActionsH)) { playSfx(UiSfx.TAP); openSettingsModal(SettingsTab.COLOR); return true; }
+                if (isInside(mx, my, presetAreaX, presetActionsY, presetAreaW, presetActionsH)) {
+                    int gap = 2, setW = Math.max(22, (int) (presetAreaW * 0.57f));
+                    playSfx(UiSfx.TAP);
+                    if (mx >= presetAreaX + setW + gap) setZenMode(true);
+                    else openSettingsModal(SettingsTab.COLOR);
+                    return true;
+                }
             }
             if (isInside(mx, my, modeBtnX, modeBtnY, modeBtnW, modeBtnH)) { this.permanentMode = !this.permanentMode; playSfx(UiSfx.TOGGLE); return true; }
             if (isInside(mx, my, cancelBtnX, cancelBtnY, cancelBtnW, cancelBtnH)) { playSfx(UiSfx.BACK); this.close(); return true; }
@@ -7381,6 +7577,12 @@ public class CarpetGuiScreen extends Screen {
     @Override
     public boolean mouseDragged(double mx, double my, int btn, double dx, double dy) {
         if (this.closing) return true;
+        if (this.zenMode) {
+            if (this.draggingZenBgmSeek && btn == 0 && bgmEnabled) {
+                BgmEngine.seekToRatio(clamp01((mx - this.zenBgmBarX) / Math.max(1.0, (double) this.zenBgmBarW)));
+            }
+            return true;
+        }
         if (this.playerModalOpen) {
             if (btn == 0) {
                 if (this.draggingPlayerTick) { updatePlayerTickFromMouse(mx); return true; }
@@ -7465,6 +7667,10 @@ public class CarpetGuiScreen extends Screen {
     @Override
     public boolean mouseReleased(double mx, double my, int btn) {
         if (this.closing) return true;
+        if (this.zenMode) {
+            this.draggingZenBgmSeek = false;
+            return true;
+        }
         if (this.playerModalOpen) { if (this.draggingPlayerTick) { saveSettingsToDisk(); playSfx(UiSfx.TAP); } this.draggingPlayerModal = this.draggingPlayerTick = false; return true; }
         if (this.bgPickerOpen) { this.draggingBgListBar = this.draggingBgModal = false; return true; }
         if (this.settingsModalOpen) {
@@ -7505,6 +7711,7 @@ public class CarpetGuiScreen extends Screen {
     @Override
     public boolean mouseScrolled(double mx, double my, double hAmt, double vAmt) {
         if (this.closing) return true;
+        if (this.zenMode) return true;
         if (this.playerModalOpen) {
             if (this.playerHistoryOpen && isInside(mx, my, this.playerHistListX, this.playerHistListY, this.playerHistListW, this.playerHistListH)) {
                 this.playerHistScroll = Math.max(0, Math.min(getPlayerHistMaxScroll(), this.playerHistScroll - (int) (vAmt * 16)));

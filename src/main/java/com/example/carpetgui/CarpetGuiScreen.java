@@ -6392,14 +6392,8 @@ public class CarpetGuiScreen extends Screen {
         this.activeToasts.removeIf(t -> now - t.createdMs >= t.durationMs);
         if (this.activeToasts.isEmpty()) return;
 
-        boolean anyModal = this.settingsModalOpen || this.bgPickerOpen || this.bgmTrackPickerOpen;
         int th = 19;
-        int listW = (int) (this.width * 0.62);
-        int areaW = anyModal ? (this.width - 16) : Math.max(100, listW - 14);
-        int curY = anyModal
-                ? ((this.modalY >= th + 10) ? (this.modalY - th - 6) : Math.min(this.height - th - 6, this.modalY + this.modalH + 6))
-                : (getRuleListBottom() - th - 6);
-        int stepY = anyModal && this.modalY >= th + 10 ? -(th + 4) : -(th + 4);
+        int curY = 4;
         for (int i = this.activeToasts.size() - 1; i >= 0; i--) {
             ToastEntry t = this.activeToasts.get(i);
             long elapsed = now - t.createdMs;
@@ -6410,12 +6404,12 @@ public class CarpetGuiScreen extends Screen {
             float alpha = Math.min(easeIn, outT);
             if (alpha <= 0.02f) continue;
 
-            int maxW = Math.max(90, Math.min(this.width / 2, areaW));
+            int maxW = Math.max(90, Math.min(this.width / 2, this.width - 16));
             int tw = Math.min(maxW, textWidth(t.text) + 18);
-            int slideOff = Math.round((1f - easeIn) * 6f);
-            int tx = anyModal ? ((this.width - tw) / 2) : (4 + Math.max(0, (areaW - tw) / 2));
-            int ty = curY + slideOff;
-            curY += stepY;
+            int slideOff = Math.round((1f - easeIn) * -12f);
+            int tx = 6 + slideOff;
+            int ty = curY;
+            curY += (th + 4);
 
             drawGlassBox(ctx, tx, ty, tw, th, 6, scaleAlpha(0xDE141B26, alpha), scaleAlpha(t.accentCol, 0.85f * alpha));
             ctx.fill(tx + 4, ty + 4, tx + 6, ty + th - 4, scaleAlpha(t.accentCol, alpha));

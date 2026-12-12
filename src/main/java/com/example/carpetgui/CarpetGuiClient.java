@@ -13,6 +13,7 @@ public class CarpetGuiClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         SubchunkBorderRenderer.register();
+        PortalItems.register();
         CarpetGuiConfig.load();
 CarpetGuiScreen.prewarmAsync();
         openGuiKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(

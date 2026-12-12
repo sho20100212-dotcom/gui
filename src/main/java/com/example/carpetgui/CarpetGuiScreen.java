@@ -6157,10 +6157,9 @@ public class CarpetGuiScreen extends Screen {
         this.activeToasts.removeIf(t -> now - t.createdMs >= t.durationMs);
         if (this.activeToasts.isEmpty()) return;
 
-        boolean searchActive = searchField != null && (searchField.isFocused() || !searchField.getText().isEmpty());
-        int rightEdge = searchActive ? (getSearchInputX() - 6) : (getSearchIconX() - 6);
+        int rightEdge = this.width - 8;
         int th = 19;
-        int curY = 3;
+        int curY = CONTENT_TOP + 2;
         for (int i = this.activeToasts.size() - 1; i >= 0; i--) {
             ToastEntry t = this.activeToasts.get(i);
             long elapsed = now - t.createdMs;

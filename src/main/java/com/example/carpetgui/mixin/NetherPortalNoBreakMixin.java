@@ -1,5 +1,6 @@
 package com.example.carpetgui.mixin;
 
+import com.example.carpetgui.PortalItems;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.block.NetherPortalBlock;
@@ -24,7 +25,9 @@ public abstract class NetherPortalNoBreakMixin {
                                                      BlockPos pos, Direction direction, BlockPos neighborPos,
                                                      BlockState neighborState, Random random,
                                                      CallbackInfoReturnable<BlockState> cir) {
-        cir.setReturnValue(state);
+        if (PortalItems.keepFloatingPortals) {
+            cir.setReturnValue(state);
+        }
     }
 
     @Inject(method = "getPickStack", at = @At("HEAD"), cancellable = true)

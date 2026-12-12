@@ -6560,7 +6560,7 @@ public class CarpetGuiScreen extends Screen {
         LocalDateTime now = LocalDateTime.now();
         String timeStr = now.format(ZEN_TIME_FMT);
         String secStr = ":" + now.format(ZEN_SEC_FMT);
-        String dateStr = isJa() ? now.format(ZEN_DATE_JA_FMT) : now.format(ZEN_DATE_EN_FMT);
+        String dateStr = !isEn() ? now.format(ZEN_DATE_JA_FMT) : now.format(ZEN_DATE_EN_FMT);
         String exitLbl = trUi("戻す (Z)", "Exit (Z)");
 
         if (SmoothFont.ensureReady()) {
@@ -6582,15 +6582,15 @@ public class CarpetGuiScreen extends Screen {
         ctx.getMatrices().push();
         ctx.getMatrices().translate(timeStartX, clockY, 0f);
         ctx.getMatrices().scale(timeScale, timeScale, 1f);
-        drawSmoothText(ctx, timeStr, 0.8f, 0.8f, scaleAlpha(0x88080C14, a), true, false);
-        drawSmoothText(ctx, timeStr, 0f, 0f, scaleAlpha(0xFFFFFFFF, a), true, false);
+        drawSmoothText(ctx, timeStr, 0.8f, 0.8f, scaleAlpha(0x88080C14, a), true);
+        drawSmoothText(ctx, timeStr, 0f, 0f, scaleAlpha(0xFFFFFFFF, a), true);
         ctx.getMatrices().pop();
 
         ctx.getMatrices().push();
         ctx.getMatrices().translate(timeStartX + timeW + 3f, clockY + 12f, 0f);
         ctx.getMatrices().scale(secScale, secScale, 1f);
-        drawSmoothText(ctx, secStr, 0.6f, 0.6f, scaleAlpha(0x88080C14, a), true, false);
-        drawSmoothText(ctx, secStr, 0f, 0f, scaleAlpha(0xFFD8E4F2, a * 0.86f), true, false);
+        drawSmoothText(ctx, secStr, 0.6f, 0.6f, scaleAlpha(0x88080C14, a), true);
+        drawSmoothText(ctx, secStr, 0f, 0f, scaleAlpha(0xFFD8E4F2, a * 0.86f), true);
         ctx.getMatrices().pop();
 
         drawSmoothCenteredText(ctx, dateStr, cx + 0.6f, clockY + 31.6f, scaleAlpha(0x88080C14, a));

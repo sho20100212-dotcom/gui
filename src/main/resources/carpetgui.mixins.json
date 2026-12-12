@@ -3,7 +3,8 @@
   "package": "com.example.carpetgui.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
-    "NetherPortalNoBreakMixin"
+    "NetherPortalNoBreakMixin",
+    "EndPortalPickMixin"
   ],
   "client": [
     "NetherPortalCullMixin"

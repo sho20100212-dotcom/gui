@@ -53,6 +53,9 @@ public final class SubchunkBorderRenderer {
     /** 現在サブチャンク強調の色（明るいシアン） */
     public static int currentSubchunkColor = 0xFF00E5FF;
 
+    /** 近接時に片端がカメラ背後に回って線全体が消えるのを防ぐための分割長（ブロック単位） */
+    private static final float SEGMENT_STEP = 0.5f;
+
     private static KeyBinding toggleModeKey;
     private static KeyBinding toggleThroughKey;
     private static Field showChunkBorderField;
@@ -132,6 +135,7 @@ public final class SubchunkBorderRenderer {
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
         RenderSystem.disableCull();
+        RenderSystem.depthMask(false);
         if (throughBlocks) {
             RenderSystem.disableDepthTest();
         } else {
@@ -178,6 +182,7 @@ public final class SubchunkBorderRenderer {
         }
 
         RenderSystem.lineWidth(1.0f);
+        RenderSystem.depthMask(true);
         RenderSystem.enableDepthTest();
         RenderSystem.enableCull();
         RenderSystem.disableBlend();
@@ -208,8 +213,20 @@ public final class SubchunkBorderRenderer {
         int r = (argb >>> 16) & 0xFF;
         int g = (argb >>> 8) & 0xFF;
         int b = argb & 0xFF;
-        buf.vertex(entry, x1, y1, z1).color(r, g, b, a).normal(entry, nx, ny, nz);
-        buf.vertex(entry, x2, y2, z2).color(r, g, b, a).normal(entry, nx, ny, nz);
+
+        int steps = Math.max(1, (int) Math.ceil(len / SEGMENT_STEP));
+        for (int i = 0; i < steps; i++) {
+            float t0 = (float) i / steps;
+            float t1 = (float) (i + 1) / steps;
+            float sx = x1 + dx * t0;
+            float sy = y1 + dy * t0;
+            float sz = z1 + dz * t0;
+            float ex = x1 + dx * t1;
+            float ey = y1 + dy * t1;
+            float ez = z1 + dz * t1;
+            buf.vertex(entry, sx, sy, sz).color(r, g, b, a).normal(entry, nx, ny, nz);
+            buf.vertex(entry, ex, ey, ez).color(r, g, b, a).normal(entry, nx, ny, nz);
+        }
     }
 
     private static boolean isVanillaChunkBorderEnabled(MinecraftClient client) {

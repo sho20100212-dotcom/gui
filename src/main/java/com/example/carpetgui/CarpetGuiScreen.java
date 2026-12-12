@@ -6055,7 +6055,7 @@ public class CarpetGuiScreen extends Screen {
         for (CarpetRule<?> r : allRules) byName.put(r.name(), r);
         for (var e : pendingChanges.entrySet()) {
             CarpetRule<?> r = byName.get(e.getKey());
-            String pfx = (r != null && ccaRules.contains(r)) ? "cca " : ((r != null && miniTweaksRules.contains(r)) ? "minitweaks " : "carpet ");
+            String pfx = (r != null && ccaRules.contains(r)) ? "cca " : "carpet ";
             this.client.player.networkHandler.sendChatCommand(
                     permanentMode ? (pfx + "setDefault " + e.getKey() + " " + e.getValue()) : (pfx + e.getKey() + " " + e.getValue()));
         }

@@ -502,6 +502,11 @@ public class CarpetGuiScreen extends Screen {
     private long zenEnteredAtMs = 0L;
     private boolean draggingZenBgmSeek = false;
     private int zenExitBtnX, zenExitBtnY, zenExitBtnW, zenExitBtnH;
+    private int zenBgBtnX, zenBgBtnY, zenBgBtnW, zenBgBtnH;
+    private static final Identifier TEX_ZEN_CLOCK = Identifier.of("carpetgui", "ui/zen_clock_digits");
+    private static NativeImageBackedTexture zenClockTex = null;
+    private static final int ZEN_CELL_W = 56, ZEN_CELL_H = 88, ZEN_GLYPH_COUNT = 11;
+    private static final float[] ZEN_GLYPH_ADV = new float[ZEN_GLYPH_COUNT];
     private int zenBgmPrevX, zenBgmPlayX, zenBgmNextX, zenBgmBarX, zenBgmBarY, zenBgmBarW, zenBgmPillY, zenBgmPillH;
     private static final DateTimeFormatter ZEN_TIME_FMT = DateTimeFormatter.ofPattern("HH:mm");
     private static final DateTimeFormatter ZEN_SEC_FMT = DateTimeFormatter.ofPattern("ss");
@@ -6555,52 +6560,114 @@ public class CarpetGuiScreen extends Screen {
         }
     }
 
+    private static void ensureZenClockTexture() {
+        if (zenClockTex != null) return;
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (mc == null) return;
+        BufferedImage buf = new BufferedImage(ZEN_CELL_W * ZEN_GLYPH_COUNT, ZEN_CELL_H, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = buf.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+        g.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
+        g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+        Font font = new Font(Font.SANS_SERIF, Font.PLAIN, 68);
+        g.setFont(font);
+        g.setColor(Color.WHITE);
+        java.awt.FontMetrics fm = g.getFontMetrics();
+        int baseline = (ZEN_CELL_H + fm.getAscent() - fm.getDescent()) / 2;
+        String glyphs = "0123456789:";
+        for (int i = 0; i < ZEN_GLYPH_COUNT; i++) {
+            String ch = glyphs.substring(i, i + 1);
+            int w = fm.stringWidth(ch);
+            ZEN_GLYPH_ADV[i] = w;
+            int gx = i * ZEN_CELL_W + (ZEN_CELL_W - w) / 2;
+            g.drawString(ch, gx, baseline);
+        }
+        g.dispose();
+
+        NativeImage img = new NativeImage(buf.getWidth(), buf.getHeight(), true);
+        for (int y = 0; y < buf.getHeight(); y++) {
+            for (int x = 0; x < buf.getWidth(); x++) {
+                img.setColorArgb(x, y, buf.getRGB(x, y));
+            }
+        }
+        zenClockTex = registerSmoothTex(mc, TEX_ZEN_CLOCK, img);
+    }
+
+    private static int zenGlyphIndex(char c) {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c == ':') return 10;
+        return -1;
+    }
+
+    private static float measureZenClockWidth(String s, float scale) {
+        float w = 0f;
+        for (int i = 0; i < s.length(); i++) {
+            int idx = zenGlyphIndex(s.charAt(i));
+            if (idx >= 0) w += (ZEN_GLYPH_ADV[idx] + (s.charAt(i) == ':' ? 2f : 1.5f)) * scale;
+        }
+        return w;
+    }
+
+    private static void drawZenClockString(DrawContext ctx, String s, float x, float y, float scale, int color) {
+        if (zenClockTex == null) return;
+        float curX = x;
+        int texW = ZEN_CELL_W * ZEN_GLYPH_COUNT;
+        for (int i = 0; i < s.length(); i++) {
+            int idx = zenGlyphIndex(s.charAt(i));
+            if (idx < 0) continue;
+            float adv = ZEN_GLYPH_ADV[idx];
+            float padOffset = (ZEN_CELL_W - adv) * 0.5f * scale;
+            ctx.getMatrices().push();
+            ctx.getMatrices().translate(curX - padOffset, y, 0f);
+            ctx.getMatrices().scale(scale, scale, 1f);
+            ctx.drawTexture(RenderLayer::getGuiTextured, TEX_ZEN_CLOCK, 0, 0, idx * (float) ZEN_CELL_W, 0f,
+                    ZEN_CELL_W, ZEN_CELL_H, texW, ZEN_CELL_H, color);
+            ctx.getMatrices().pop();
+            curX += (adv + (s.charAt(i) == ':' ? 2f : 1.5f)) * scale;
+        }
+    }
+
     private void renderZenOverlay(DrawContext ctx, int mx, int my) {
+        ensureZenClockTexture();
         float a = Math.max(0.05f, this.zenFade);
         LocalDateTime now = LocalDateTime.now();
         String timeStr = now.format(ZEN_TIME_FMT);
         String secStr = ":" + now.format(ZEN_SEC_FMT);
         String dateStr = !isEn() ? now.format(ZEN_DATE_JA_FMT) : now.format(ZEN_DATE_EN_FMT);
         String exitLbl = trUi("戻す (Z)", "Exit (Z)");
+        String bgLbl = usePhotoBackground ? trUi("背景: 写真", "BG: Photo") : trUi("背景: ワールド", "BG: World");
 
         if (SmoothFont.ensureReady()) {
-            SmoothFont.ensureChars(timeStr + secStr + dateStr + exitLbl, true);
-            SmoothFont.ensureChars(dateStr + exitLbl, false);
+            SmoothFont.ensureChars(dateStr + exitLbl + bgLbl, false);
             SmoothFont.uploadAllDirty();
         }
 
         float cx = this.width * 0.5f;
-        int clockY = Math.max(28, (int) (this.height * 0.34f));
-        float timeScale = 3.1f;
-        float secScale = 1.25f;
-        float timeW = textWidth(timeStr) * timeScale;
-        float secW = textWidth(secStr) * secScale;
+        int clockY = Math.max(24, (int) (this.height * 0.30f));
+        float timeScale = 0.44f;
+        float secScale = 0.19f;
+        float timeW = measureZenClockWidth(timeStr, timeScale);
+        float secW = measureZenClockWidth(secStr, secScale);
         float totalTimeW = timeW + secW + 3f;
         float timeStartX = cx - totalTimeW * 0.5f;
+        float secY = clockY + ZEN_CELL_H * (timeScale - secScale) * 0.72f;
 
-        // Soft shadow + crisp clock digits
-        ctx.getMatrices().push();
-        ctx.getMatrices().translate(timeStartX, clockY, 0f);
-        ctx.getMatrices().scale(timeScale, timeScale, 1f);
-        drawSmoothText(ctx, timeStr, 0.8f, 0.8f, scaleAlpha(0x88080C14, a), true);
-        drawSmoothText(ctx, timeStr, 0f, 0f, scaleAlpha(0xFFFFFFFF, a), true);
-        ctx.getMatrices().pop();
+        drawZenClockString(ctx, timeStr, timeStartX + 1.0f, clockY + 1.0f, timeScale, scaleAlpha(0x78080C14, a));
+        drawZenClockString(ctx, timeStr, timeStartX, clockY, timeScale, scaleAlpha(0xFFFFFFFF, a));
 
-        ctx.getMatrices().push();
-        ctx.getMatrices().translate(timeStartX + timeW + 3f, clockY + 12f, 0f);
-        ctx.getMatrices().scale(secScale, secScale, 1f);
-        drawSmoothText(ctx, secStr, 0.6f, 0.6f, scaleAlpha(0x88080C14, a), true);
-        drawSmoothText(ctx, secStr, 0f, 0f, scaleAlpha(0xFFD8E4F2, a * 0.86f), true);
-        ctx.getMatrices().pop();
+        drawZenClockString(ctx, secStr, timeStartX + timeW + 3.8f, secY + 0.8f, secScale, scaleAlpha(0x78080C14, a));
+        drawZenClockString(ctx, secStr, timeStartX + timeW + 3.0f, secY, secScale, scaleAlpha(0xFFDCE6F4, a * 0.88f));
 
-        drawSmoothCenteredText(ctx, dateStr, cx + 0.6f, clockY + 31.6f, scaleAlpha(0x88080C14, a));
-        drawSmoothCenteredText(ctx, dateStr, cx, clockY + 31f, scaleAlpha(0xFFE8F0FA, a * 0.90f));
+        float dateY = clockY + ZEN_CELL_H * timeScale + 2f;
+        drawSmoothCenteredText(ctx, dateStr, cx + 0.6f, dateY + 0.6f, scaleAlpha(0x78080C14, a));
+        drawSmoothCenteredText(ctx, dateStr, cx, dateY, scaleAlpha(0xFFEAF2FC, a * 0.92f));
 
         if (bgmEnabled) {
             int pw = Math.min(236, Math.max(150, this.width - 36));
             int ph = 22;
             int px = (this.width - pw) / 2;
-            int py = clockY + 50;
+            int py = (int) dateY + 18;
             this.zenBgmPillY = py;
             this.zenBgmPillH = ph;
             this.zenBgmBarX = px + 8;
@@ -6645,8 +6712,8 @@ public class CarpetGuiScreen extends Screen {
             }
         }
 
-        // Top-right subtle exit button
-        int ew = Math.max(46, textWidth(exitLbl) + 14), eh = 16, ex = this.width - ew - 8, ey = 6;
+        // Top-right subtle background-toggle + exit buttons
+        int ew = Math.max(46, textWidth(exitLbl) + 14), eh = 16, ex = this.width - ew - 10, ey = 6;
         this.zenExitBtnX = ex; this.zenExitBtnY = ey; this.zenExitBtnW = ew; this.zenExitBtnH = eh;
         boolean eHov = isInside(mx, my, ex, ey, ew, eh);
         float exitAlpha = a * (eHov ? 0.96f : 0.45f);
@@ -6654,6 +6721,15 @@ public class CarpetGuiScreen extends Screen {
                 scaleAlpha(eHov ? uiBorderHover() : uiCol(ColorSlot.BORDER), exitAlpha));
         recordMaskRect(ex, ey, ew, eh, 6);
         drawSmoothCenteredText(ctx, exitLbl, ex + ew * 0.5f, ey + (eh - 8) * 0.5f, scaleAlpha(uiCol(ColorSlot.BOTTOM_BTN_TEXT), exitAlpha));
+
+        int bw = Math.max(54, textWidth(bgLbl) + 14), bx = ex - bw - 5;
+        this.zenBgBtnX = bx; this.zenBgBtnY = ey; this.zenBgBtnW = bw; this.zenBgBtnH = eh;
+        boolean bHov = isInside(mx, my, bx, ey, bw, eh);
+        float bgBtnAlpha = a * (bHov ? 0.96f : 0.45f);
+        drawGlassBox(ctx, bx, ey, bw, eh, 6, scaleAlpha(uiCol(ColorSlot.BOTTOM_BTN_BG), bgBtnAlpha),
+                scaleAlpha(bHov ? uiBorderHover() : uiCol(ColorSlot.BORDER), bgBtnAlpha));
+        recordMaskRect(bx, ey, bw, eh, 6);
+        drawSmoothCenteredText(ctx, bgLbl, bx + bw * 0.5f, ey + (eh - 8) * 0.5f, scaleAlpha(uiCol(ColorSlot.BOTTOM_BTN_TEXT), bgBtnAlpha));
 
         long elapsed = System.currentTimeMillis() - this.zenEnteredAtMs;
         if (elapsed < 2600L) {
@@ -7114,9 +7190,9 @@ public class CarpetGuiScreen extends Screen {
                 drawBottomBtn(ctx, presetAreaX, presetSlotsY, presetAreaW, presetSlotsH,
                         trimSmoothText(trUi("背景: ワールド", "BG: World"), Math.max(20, presetAreaW - 6), false), mx, my);
             }
-            int gap = 2, setW = Math.max(22, (int) (presetAreaW * 0.57f)), zenX = presetAreaX + setW + gap;
+            int gap = 2, zenW = getBgSelectBtnW(), setW = Math.max(22, presetAreaW - zenW - gap), zenX = presetAreaX + setW + gap;
             drawBottomBtn(ctx, presetAreaX, presetActionsY, setW, presetActionsH,
-                    trimSmoothText(trUi("設定", "Set"), Math.max(16, setW - 4), false), mx, my);
+                    trimSmoothText(trUi("設定", "Settings"), Math.max(16, setW - 4), false), mx, my);
             drawBottomBtn(ctx, zenX, presetActionsY, presetAreaX + presetAreaW - zenX, presetActionsH,
                     trimSmoothText(trUi("観賞", "Zen"), Math.max(14, presetAreaX + presetAreaW - zenX - 4), false), mx, my);
         }
@@ -7361,6 +7437,18 @@ public class CarpetGuiScreen extends Screen {
                 if (isInside(mx, my, this.zenExitBtnX, this.zenExitBtnY, this.zenExitBtnW, this.zenExitBtnH)) {
                     playSfx(UiSfx.BACK); setZenMode(false); return true;
                 }
+                if (isInside(mx, my, this.zenBgBtnX, this.zenBgBtnY, this.zenBgBtnW, this.zenBgBtnH)) {
+                    usePhotoBackground = !usePhotoBackground;
+                    saveSettingsToDisk();
+                    playSfx(UiSfx.TOGGLE);
+                    if (usePhotoBackground) {
+                        refreshBackgroundEntries();
+                        if (AVAILABLE_BACKGROUNDS.isEmpty()) openBackgroundFolder();
+                        else reloadCustomBackgroundIfNeeded();
+                        lastBgPollMs = System.currentTimeMillis();
+                    }
+                    return true;
+                }
                 if (bgmEnabled) {
                     if (isInside(mx, my, this.zenBgmBarX - 2, this.zenBgmBarY - 4, this.zenBgmBarW + 4, 8)) {
                         this.draggingZenBgmSeek = true;
@@ -7457,7 +7545,7 @@ public class CarpetGuiScreen extends Screen {
                     }
                 }
                 if (isInside(mx, my, presetAreaX, presetActionsY, presetAreaW, presetActionsH)) {
-                    int gap = 2, setW = Math.max(22, (int) (presetAreaW * 0.57f));
+                    int gap = 2, zenW = getBgSelectBtnW(), setW = Math.max(22, presetAreaW - zenW - gap);
                     playSfx(UiSfx.TAP);
                     if (mx >= presetAreaX + setW + gap) setZenMode(true);
                     else openSettingsModal(SettingsTab.COLOR);

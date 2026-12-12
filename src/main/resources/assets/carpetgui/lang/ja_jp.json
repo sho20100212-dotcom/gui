@@ -1,4 +1,7 @@
 {
   "category.carpetgui": "Carpet GUI",
-  "key.carpetgui.open": "Carpet 設定画面を開く"
+  "key.carpetgui.open": "Carpet 設定画面を開く",
+  "category.carpetgui.subchunk",
+"key.carpetgui.subchunk_mode",
+  "key.carpetgui.subchunk_through"
 }

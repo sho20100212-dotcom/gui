@@ -67,6 +67,7 @@ public class CarpetGuiScreen extends Screen {
     private static final String TAB_MODIFIED_ID = "MODIFIED";
     private static final String TAB_PLAYER_ID = "PLAYER";
     private static final String TAB_CCA = "Crystal";
+    private static final String TAB_MINITWEAKS = "MiniTweaks";
     private static final int TOP_BAR_HEIGHT = 24;
     private static final int CONTENT_TOP = 28;
     private static final int ROW_HEIGHT = 28;
@@ -314,6 +315,7 @@ public class CarpetGuiScreen extends Screen {
     private final List<CarpetRule<?>> allRules = new ArrayList<>();
     private final Map<CarpetRule<?>, String> ruleSources = new IdentityHashMap<>();
     private final Set<CarpetRule<?>> ccaRules = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final Set<CarpetRule<?>> miniTweaksRules = Collections.newSetFromMap(new IdentityHashMap<>());
     private List<CarpetRule<?>> filteredRules = new ArrayList<>();
     private CarpetRule<?> selectedRule = null;
 
@@ -5674,111 +5676,159 @@ public class CarpetGuiScreen extends Screen {
     }
 
     private void loadRulesFromCarpet() {
-        allRules.clear(); ruleSources.clear(); ccaRules.clear(); tabs.clear();
+        allRules.clear(); ruleSources.clear(); ccaRules.clear(); miniTweaksRules.clear(); tabs.clear();
         tabs.addAll(Arrays.asList(TAB_FAVORITES, TAB_ALL_ID, TAB_MODIFIED_ID, "Carpet", TAB_CCA));
         Set<String> seen = new HashSet<>();
         if (CarpetServer.settingsManager != null) {
             for (CarpetRule<?> r : CarpetServer.settingsManager.getCarpetRules()) {
                 if (seen.add(r.name())) {
                     allRules.add(r);
-                    String src = classifyByCategoryOrName(r, false);
-                    if (TAB_CCA.equals(src)) ccaRules.add(r);
-                    ruleSources.put(r, src);
+                    String srcName = classifyByCategoryOrName(r, false);
+                    if (TAB_CCA.equals(srcName)) ccaRules.add(r);
+                    else if (TAB_MINITWEAKS.equals(srcName)) miniTweaksRules.add(r);
+                    ruleSources.put(r, srcName);
                 }
             }
         }
         if (cachedCrystalManagers != null) {
-            mergeCrystalManagers(cachedCrystalManagers);
+            mergeExtensionManagers(cachedCrystalManagers, cachedMiniTweaksManagers);
         } else {
             startCrystalScanIfNeeded();
         }
         for (CarpetRule<?> r : allRules) {
-            String src = ruleSources.getOrDefault(r, "Carpet");
-            if (!tabs.contains(src)) tabs.add(src);
+            String srcName = ruleSources.getOrDefault(r, "Carpet");
+            if (!tabs.contains(srcName)) tabs.add(srcName);
         }
         if (!tabs.contains(TAB_PLAYER_ID)) tabs.add(TAB_PLAYER_ID);
     }
 
-    private void mergeCrystalManagers(List<SettingsManager> managers) {
-        if (this.crystalMerged || managers == null) return;
+    private void mergeExtensionManagers(List<SettingsManager> crystalMgrs, List<SettingsManager> miniMgrs) {
+        if (this.crystalMerged || crystalMgrs == null) return;
         this.crystalMerged = true;
-        if (managers.isEmpty()) return;
-        Set<String> seen = new HashSet<>(allRules.size() * 2);
-        for (CarpetRule<?> r : allRules) seen.add(r.name());
         boolean added = false;
-        for (SettingsManager mgr : managers) {
-            for (CarpetRule<?> r : mgr.getCarpetRules()) {
-                if (seen.add(r.name())) {
-                    allRules.add(r); ccaRules.add(r); ruleSources.put(r, TAB_CCA);
-                    added = true;
+        if (!crystalMgrs.isEmpty()) {
+            Set<String> seen = new HashSet<>(allRules.size() * 2);
+            for (CarpetRule<?> r : allRules) seen.add(r.name());
+            for (SettingsManager mgr : crystalMgrs) {
+                for (CarpetRule<?> r : mgr.getCarpetRules()) {
+                    if (seen.add(r.name())) {
+                        allRules.add(r); ccaRules.add(r); ruleSources.put(r, TAB_CCA);
+                        added = true;
+                    }
                 }
             }
+            if (added && !tabs.contains(TAB_CCA)) tabs.add(TAB_CCA);
         }
-        if (added) {
-            if (!tabs.contains(TAB_CCA)) tabs.add(TAB_CCA);
-            updateFilteredRules();
+        if (miniMgrs != null && !miniMgrs.isEmpty()) {
+            Map<String, CarpetRule<?>> byName = new HashMap<>(allRules.size() * 2);
+            for (CarpetRule<?> r : allRules) byName.put(r.name(), r);
+            boolean miniAdded = false;
+            for (SettingsManager mgr : miniMgrs) {
+                for (CarpetRule<?> r : mgr.getCarpetRules()) {
+                    CarpetRule<?> existing = byName.get(r.name());
+                    if (existing == null) {
+                        allRules.add(r); miniTweaksRules.add(r); ruleSources.put(r, TAB_MINITWEAKS);
+                        byName.put(r.name(), r);
+                        miniAdded = true;
+                    } else if (!ccaRules.contains(existing) && !miniTweaksRules.contains(existing)) {
+                        miniTweaksRules.add(existing); ruleSources.put(existing, TAB_MINITWEAKS);
+                        miniAdded = true;
+                    }
+                }
+            }
+            if (miniAdded) {
+                if (!tabs.contains(TAB_MINITWEAKS)) {
+                    int pIdx = tabs.indexOf(TAB_PLAYER_ID);
+                    if (pIdx >= 0) tabs.add(pIdx, TAB_MINITWEAKS);
+                    else tabs.add(TAB_MINITWEAKS);
+                }
+                added = true;
+            }
         }
+        if (added) updateFilteredRules();
     }
 
     private static volatile List<SettingsManager> cachedCrystalManagers = null;
+    private static volatile List<SettingsManager> cachedMiniTweaksManagers = null;
     private static volatile boolean crystalScanStarted = false;
     private volatile boolean crystalMerged = false;
 
     private static void startCrystalScanIfNeeded() {
         if (cachedCrystalManagers != null || crystalScanStarted) return;
         crystalScanStarted = true;
-        Thread t = new Thread(CarpetGuiScreen::findCrystalSettingsManagersSync, "CarpetGui-CrystalScan");
+        Thread t = new Thread(CarpetGuiScreen::findExtensionSettingsManagersSync, "CarpetGui-ExtScan");
         t.setDaemon(true);
         t.start();
     }
 
-    private static List<SettingsManager> findCrystalSettingsManagersSync() {
-        if (cachedCrystalManagers != null) return cachedCrystalManagers;
-        List<SettingsManager> found = new ArrayList<>();
-        Set<String> classes = new LinkedHashSet<>();
-        try {
-            for (ModContainer mod : FabricLoader.getInstance().getAllMods()) {
-                String id = mod.getMetadata().getId().toLowerCase(Locale.ROOT), n = mod.getMetadata().getName().toLowerCase(Locale.ROOT);
-                if (!id.contains("cca") && !id.contains("crystal") && !n.contains("crystal")) continue;
-                for (Path root : mod.getRootPaths()) {
-                    try (var w = Files.walk(root)) {
-                        w.filter(Files::isRegularFile).filter(p -> p.toString().endsWith(".class")).forEach(p -> {
-                            String rel = root.relativize(p).toString().replace('\\', '/');
-                            if (rel.endsWith(".class") && !rel.contains("$")) classes.add(rel.substring(0, rel.length() - 6).replace('/', '.'));
-                        });
-                    } catch (Throwable ignored) {}
-                }
-                Path modsDir = FabricLoader.getInstance().getGameDir().resolve("mods");
-                if (Files.isDirectory(modsDir)) {
-                    try (var st = Files.list(modsDir)) {
-                        st.filter(p -> p.toString().endsWith(".jar") && (p.getFileName().toString().toLowerCase(Locale.ROOT).contains("cca")
-                                || p.getFileName().toString().toLowerCase(Locale.ROOT).contains("crystal"))).forEach(jar -> {
-                            try (JarInputStream jis = new JarInputStream(Files.newInputStream(jar))) {
-                                JarEntry e;
-                                while ((e = jis.getNextJarEntry()) != null)
-                                    if (!e.isDirectory() && e.getName().endsWith(".class") && !e.getName().contains("$"))
-                                        classes.add(e.getName().substring(0, e.getName().length() - 6).replace('/', '.'));
-                            } catch (Throwable ignored) {}
-                        });
-                    } catch (Throwable ignored) {}
-                }
-            }
-        } catch (Throwable ignored) {}
+    private static void collectSettingsManagersFromClasses(Collection<String> classes, List<SettingsManager> out) {
         for (String cn : classes) {
             try {
                 Class<?> cl = Class.forName(cn, false, CarpetGuiScreen.class.getClassLoader());
                 for (Field f : cl.getDeclaredFields())
                     if (Modifier.isStatic(f.getModifiers()) && SettingsManager.class.isAssignableFrom(f.getType())) {
-                        try { f.setAccessible(true); if (f.get(null) instanceof SettingsManager sm && !found.contains(sm)) found.add(sm); } catch (Throwable ignored) {}
+                        try { f.setAccessible(true); if (f.get(null) instanceof SettingsManager sm && !out.contains(sm)) out.add(sm); } catch (Throwable ignored) {}
                     }
                 for (Method m : cl.getDeclaredMethods())
                     if (Modifier.isStatic(m.getModifiers()) && m.getParameterCount() == 0 && SettingsManager.class.isAssignableFrom(m.getReturnType())) {
-                        try { m.setAccessible(true); if (m.invoke(null) instanceof SettingsManager sm && !found.contains(sm)) found.add(sm); } catch (Throwable ignored) {}
+                        try { m.setAccessible(true); if (m.invoke(null) instanceof SettingsManager sm && !out.contains(sm)) out.add(sm); } catch (Throwable ignored) {}
                     }
             } catch (Throwable ignored) {}
         }
-        cachedCrystalManagers = Collections.unmodifiableList(found);
-        return cachedCrystalManagers;
+    }
+
+    private static void scanModClasses(ModContainer mod, String[] jarKeywords, Set<String> classes) {
+        for (Path root : mod.getRootPaths()) {
+            try (var w = Files.walk(root)) {
+                w.filter(Files::isRegularFile).filter(p -> p.toString().endsWith(".class")).forEach(p -> {
+                    String rel = root.relativize(p).toString().replace('\\', '/');
+                    if (rel.endsWith(".class") && !rel.contains("$")) classes.add(rel.substring(0, rel.length() - 6).replace('/', '.'));
+                });
+            } catch (Throwable ignored) {}
+        }
+        Path modsDir = FabricLoader.getInstance().getGameDir().resolve("mods");
+        if (Files.isDirectory(modsDir)) {
+            try (var st = Files.list(modsDir)) {
+                st.filter(p -> {
+                    String fn = p.getFileName().toString().toLowerCase(Locale.ROOT);
+                    if (!fn.endsWith(".jar")) return false;
+                    for (String kw : jarKeywords) if (fn.contains(kw)) return true;
+                    return false;
+                }).forEach(jar -> {
+                    try (JarInputStream jis = new JarInputStream(Files.newInputStream(jar))) {
+                        JarEntry e;
+                        while ((e = jis.getNextJarEntry()) != null)
+                            if (!e.isDirectory() && e.getName().endsWith(".class") && !e.getName().contains("$"))
+                                classes.add(e.getName().substring(0, e.getName().length() - 6).replace('/', '.'));
+                    } catch (Throwable ignored) {}
+                });
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    private static void findExtensionSettingsManagersSync() {
+        if (cachedCrystalManagers != null) return;
+        List<SettingsManager> foundCca = new ArrayList<>();
+        List<SettingsManager> foundMini = new ArrayList<>();
+        Set<String> ccaClasses = new LinkedHashSet<>();
+        Set<String> miniClasses = new LinkedHashSet<>();
+        if (FabricLoader.getInstance().isModLoaded("minitweaks")) {
+            miniClasses.add("minitweaks.MiniTweaksCarpetExtension");
+        }
+        try {
+            for (ModContainer mod : FabricLoader.getInstance().getAllMods()) {
+                String id = mod.getMetadata().getId().toLowerCase(Locale.ROOT), n = mod.getMetadata().getName().toLowerCase(Locale.ROOT);
+                if (id.contains("cca") || id.contains("crystal") || n.contains("crystal")) {
+                    scanModClasses(mod, new String[]{"cca", "crystal"}, ccaClasses);
+                } else if (id.contains("minitweaks") || n.contains("minitweaks")) {
+                    scanModClasses(mod, new String[]{"minitweaks"}, miniClasses);
+                }
+            }
+        } catch (Throwable ignored) {}
+        collectSettingsManagersFromClasses(ccaClasses, foundCca);
+        collectSettingsManagersFromClasses(miniClasses, foundMini);
+        cachedMiniTweaksManagers = Collections.unmodifiableList(foundMini);
+        cachedCrystalManagers = Collections.unmodifiableList(foundCca);
     }
 
     private String classifyByCategoryOrName(CarpetRule<?> rule, boolean fromCca) {
@@ -5792,6 +5842,7 @@ public class CarpetGuiScreen extends Screen {
                 if (lo.contains("tis")) return "TIS";
                 if (lo.contains("igny")) return "IGNY";
                 if (lo.contains("gca") || lo.equals("gugle")) return "Gugle";
+                if (lo.contains("minitweaks")) return TAB_MINITWEAKS;
             }
         }
         String rn = rule.name().toLowerCase(Locale.ROOT);
@@ -5809,7 +5860,7 @@ public class CarpetGuiScreen extends Screen {
             if (MOD_DESC_JA.containsKey(k)) return stripFormattingCodes(joinDescAndExtra(MOD_DESC_JA.get(k), MOD_EXTRA_JA.get(k)));
             String rt = getRuntimeCarpetDesc(rule);
             if (rt != null && !rt.isBlank()) return stripFormattingCodes(joinDescAndExtra(rt, getRuntimeCarpetExtras(rule)));
-            for (String pfx : new String[]{"carpet", "carpettisaddition", "cca", "gca", "igny"}) {
+            for (String pfx : new String[]{"carpet", "carpettisaddition", "cca", "gca", "igny", "minitweaks"}) {
                 String key = pfx + ".rule." + name + ".desc";
                 if (I18n.hasTranslation(key)) return stripFormattingCodes(I18n.translate(key));
             }
@@ -5822,7 +5873,7 @@ public class CarpetGuiScreen extends Screen {
         }
         String rt = getRuntimeCarpetDesc(rule);
         if (rt != null && !rt.isBlank()) return stripFormattingCodes(joinDescAndExtra(rt, getRuntimeCarpetExtras(rule)));
-        for (String pfx : new String[]{"carpet", "carpettisaddition", "cca", "gca", "igny"}) {
+        for (String pfx : new String[]{"carpet", "carpettisaddition", "cca", "gca", "igny", "minitweaks"}) {
             String key = pfx + ".rule." + name + ".desc";
             if (I18n.hasTranslation(key)) return stripFormattingCodes(I18n.translate(key));
         }
@@ -5944,7 +5995,7 @@ public class CarpetGuiScreen extends Screen {
         for (CarpetRule<?> r : allRules) byName.put(r.name(), r);
         for (var e : pendingChanges.entrySet()) {
             CarpetRule<?> r = byName.get(e.getKey());
-            String pfx = (r != null && ccaRules.contains(r)) ? "cca " : "carpet ";
+            String pfx = (r != null && ccaRules.contains(r)) ? "cca " : ((r != null && miniTweaksRules.contains(r)) ? "minitweaks " : "carpet ");
             this.client.player.networkHandler.sendChatCommand(
                     permanentMode ? (pfx + "setDefault " + e.getKey() + " " + e.getValue()) : (pfx + e.getKey() + " " + e.getValue()));
         }
@@ -5961,7 +6012,7 @@ public class CarpetGuiScreen extends Screen {
         lastTimeNs = now;
 
         if (this.closing && !this.capturePending) { renderClosingDissolve(context); return; }
-        if (!this.crystalMerged && cachedCrystalManagers != null) mergeCrystalManagers(cachedCrystalManagers);
+        if (!this.crystalMerged && cachedCrystalManagers != null) mergeExtensionManagers(cachedCrystalManagers, cachedMiniTweaksManagers);
 
         if (bgCrossfadeAlpha < 1.0f) bgCrossfadeAlpha = Math.min(1.0f, bgCrossfadeAlpha + dt * 1.15f);
         if ((usePhotoBackground || this.bgPickerOpen) && !this.closing) {

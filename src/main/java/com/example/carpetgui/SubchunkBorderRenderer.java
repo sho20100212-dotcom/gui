@@ -44,7 +44,7 @@ public final class SubchunkBorderRenderer {
     /** true の場合、プレイヤーが現在いる 16x16x16 サブチャンクの枠をシアン系で強調します。 */
     public static boolean highlightCurrentSubchunk = true;
 
-    /** サブチャンク境界線の太さ（ピクセル相当） */
+    /** サブチャンク境界線の太さ倍率 */
     public static float lineWidth = 3.5f;
 
     /** 通常サブチャンク境界の色（1.21.11 風の濃い青） */
@@ -52,9 +52,6 @@ public final class SubchunkBorderRenderer {
 
     /** 現在サブチャンク強調の色（明るいシアン） */
     public static int currentSubchunkColor = 0xFF00E5FF;
-
-    /** 近接時に片端がカメラ背後に回って線全体が消えるのを防ぐための分割長（ブロック単位） */
-    private static final float SEGMENT_STEP = 0.5f;
 
     private static KeyBinding toggleModeKey;
     private static KeyBinding toggleThroughKey;
@@ -126,12 +123,15 @@ public final class SubchunkBorderRenderer {
         int firstSubY = Math.floorDiv(minY, 16) * 16;
         int curSubY = Math.floorDiv(player.getBlockY(), 16) * 16;
 
+        float halfThick = Math.max(0.01f, lineWidth * 0.007f);
+        float curHalfThick = Math.max(0.014f, (lineWidth + 1.0f) * 0.007f);
+
         Vec3d cam = context.camera().getPos();
         matrices.push();
         matrices.translate(-cam.x, -cam.y, -cam.z);
         MatrixStack.Entry entry = matrices.peek();
 
-        RenderSystem.setShader(ShaderProgramKeys.RENDERTYPE_LINES);
+        RenderSystem.setShader(ShaderProgramKeys.POSITION_COLOR);
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
         RenderSystem.disableCull();
@@ -142,46 +142,64 @@ public final class SubchunkBorderRenderer {
             RenderSystem.enableDepthTest();
         }
 
-        // 1. 全サブチャンク境界（Y = 16ごと）の太い青線
-        RenderSystem.lineWidth(lineWidth);
-        BufferBuilder blueBuf = Tessellator.getInstance().begin(VertexFormat.DrawMode.LINES, VertexFormats.LINES);
+        // 1. 太さのある3Dリボン（QUADS）で描画：RENDERTYPE_LINES と違い近接クリッピングで消えない
+        BufferBuilder quadBuf = Tessellator.getInstance().begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR);
         for (int y = firstSubY; y <= maxY; y += 16) {
             if (highlightCurrentSubchunk && (y == curSubY || y == curSubY + 16)) {
                 continue;
             }
-            addHorizontalRect(blueBuf, entry, startX, (float) y, startZ, endX, endZ, subchunkColor);
+            addHorizontalRectQuads(quadBuf, entry, startX, (float) y, startZ, endX, endZ, halfThick, subchunkColor);
         }
-        // 常時オンモードでバニラ F3+G がオフのときはチャンク四隅の赤線も補助描画
         if (mode == 1 && !vanillaChunkBorder) {
-            addLine(blueBuf, entry, startX, minY, startZ, startX, maxY, startZ, 0xFFFF3030);
-            addLine(blueBuf, entry, endX, minY, startZ, endX, maxY, startZ, 0xFFFF3030);
-            addLine(blueBuf, entry, endX, minY, endZ, endX, maxY, endZ, 0xFFFF3030);
-            addLine(blueBuf, entry, startX, minY, endZ, startX, maxY, endZ, 0xFFFF3030);
+            addVerticalLineQuads(quadBuf, entry, startX, minY, maxY, startZ, halfThick, 0xFFFF3030);
+            addVerticalLineQuads(quadBuf, entry, endX, minY, maxY, startZ, halfThick, 0xFFFF3030);
+            addVerticalLineQuads(quadBuf, entry, endX, minY, maxY, endZ, halfThick, 0xFFFF3030);
+            addVerticalLineQuads(quadBuf, entry, startX, minY, maxY, endZ, halfThick, 0xFFFF3030);
         }
-        BuiltBuffer builtBlue = blueBuf.endNullable();
-        if (builtBlue != null) {
-            BufferRenderer.drawWithGlobalProgram(builtBlue);
-        }
-
-        // 2. プレイヤーがいる現在のサブチャンク（16x16x16）の強調枠
         if (highlightCurrentSubchunk) {
-            RenderSystem.lineWidth(lineWidth + 1.0f);
-            BufferBuilder curBuf = Tessellator.getInstance().begin(VertexFormat.DrawMode.LINES, VertexFormats.LINES);
             float y0 = (float) curSubY;
             float y1 = (float) (curSubY + 16);
-            addHorizontalRect(curBuf, entry, startX, y0, startZ, endX, endZ, currentSubchunkColor);
-            addHorizontalRect(curBuf, entry, startX, y1, startZ, endX, endZ, currentSubchunkColor);
-            addLine(curBuf, entry, startX, y0, startZ, startX, y1, startZ, currentSubchunkColor);
-            addLine(curBuf, entry, endX, y0, startZ, endX, y1, startZ, currentSubchunkColor);
-            addLine(curBuf, entry, endX, y0, endZ, endX, y1, endZ, currentSubchunkColor);
-            addLine(curBuf, entry, startX, y0, endZ, startX, y1, endZ, currentSubchunkColor);
-            BuiltBuffer builtCur = curBuf.endNullable();
-            if (builtCur != null) {
-                BufferRenderer.drawWithGlobalProgram(builtCur);
-            }
+            addHorizontalRectQuads(quadBuf, entry, startX, y0, startZ, endX, endZ, curHalfThick, currentSubchunkColor);
+            addHorizontalRectQuads(quadBuf, entry, startX, y1, startZ, endX, endZ, curHalfThick, currentSubchunkColor);
+            addVerticalLineQuads(quadBuf, entry, startX, y0, y1, startZ, curHalfThick, currentSubchunkColor);
+            addVerticalLineQuads(quadBuf, entry, endX, y0, y1, startZ, curHalfThick, currentSubchunkColor);
+            addVerticalLineQuads(quadBuf, entry, endX, y0, y1, endZ, curHalfThick, currentSubchunkColor);
+            addVerticalLineQuads(quadBuf, entry, startX, y0, y1, endZ, curHalfThick, currentSubchunkColor);
+        }
+        BuiltBuffer builtQuads = quadBuf.endNullable();
+        if (builtQuads != null) {
+            BufferRenderer.drawWithGlobalProgram(builtQuads);
         }
 
-        RenderSystem.lineWidth(1.0f);
+        // 2. 遠距離でも線が途切れないよう 1px の DEBUG_LINES を重ねて描画
+        BufferBuilder lineBuf = Tessellator.getInstance().begin(VertexFormat.DrawMode.DEBUG_LINES, VertexFormats.POSITION_COLOR);
+        for (int y = firstSubY; y <= maxY; y += 16) {
+            if (highlightCurrentSubchunk && (y == curSubY || y == curSubY + 16)) {
+                continue;
+            }
+            addHorizontalRectLines(lineBuf, entry, startX, (float) y, startZ, endX, endZ, subchunkColor);
+        }
+        if (mode == 1 && !vanillaChunkBorder) {
+            addDebugLine(lineBuf, entry, startX, minY, startZ, startX, maxY, startZ, 0xFFFF3030);
+            addDebugLine(lineBuf, entry, endX, minY, startZ, endX, maxY, startZ, 0xFFFF3030);
+            addDebugLine(lineBuf, entry, endX, minY, endZ, endX, maxY, endZ, 0xFFFF3030);
+            addDebugLine(lineBuf, entry, startX, minY, endZ, startX, maxY, endZ, 0xFFFF3030);
+        }
+        if (highlightCurrentSubchunk) {
+            float y0 = (float) curSubY;
+            float y1 = (float) (curSubY + 16);
+            addHorizontalRectLines(lineBuf, entry, startX, y0, startZ, endX, endZ, currentSubchunkColor);
+            addHorizontalRectLines(lineBuf, entry, startX, y1, startZ, endX, endZ, currentSubchunkColor);
+            addDebugLine(lineBuf, entry, startX, y0, startZ, startX, y1, startZ, currentSubchunkColor);
+            addDebugLine(lineBuf, entry, endX, y0, startZ, endX, y1, startZ, currentSubchunkColor);
+            addDebugLine(lineBuf, entry, endX, y0, endZ, endX, y1, endZ, currentSubchunkColor);
+            addDebugLine(lineBuf, entry, startX, y0, endZ, startX, y1, endZ, currentSubchunkColor);
+        }
+        BuiltBuffer builtLines = lineBuf.endNullable();
+        if (builtLines != null) {
+            BufferRenderer.drawWithGlobalProgram(builtLines);
+        }
+
         RenderSystem.depthMask(true);
         RenderSystem.enableDepthTest();
         RenderSystem.enableCull();
@@ -189,44 +207,72 @@ public final class SubchunkBorderRenderer {
         matrices.pop();
     }
 
-    private static void addHorizontalRect(BufferBuilder buf, MatrixStack.Entry entry,
-                                          float x0, float y, float z0, float x1, float z1, int argb) {
-        addLine(buf, entry, x0, y, z0, x1, y, z0, argb);
-        addLine(buf, entry, x1, y, z0, x1, y, z1, argb);
-        addLine(buf, entry, x1, y, z1, x0, y, z1, argb);
-        addLine(buf, entry, x0, y, z1, x0, y, z0, argb);
+    private static void addHorizontalRectQuads(BufferBuilder buf, MatrixStack.Entry entry,
+                                               float x0, float y, float z0, float x1, float z1,
+                                               float t, int argb) {
+        addXLineQuads(buf, entry, x0, x1, y, z0, t, argb);
+        addXLineQuads(buf, entry, x0, x1, y, z1, t, argb);
+        addZLineQuads(buf, entry, x0, y, z0, z1, t, argb);
+        addZLineQuads(buf, entry, x1, y, z0, z1, t, argb);
     }
 
-    private static void addLine(BufferBuilder buf, MatrixStack.Entry entry,
-                                float x1, float y1, float z1,
-                                float x2, float y2, float z2,
-                                int argb) {
-        float dx = x2 - x1;
-        float dy = y2 - y1;
-        float dz = z2 - z1;
-        float len = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
-        if (len < 1e-6f) return;
-        float nx = dx / len;
-        float ny = dy / len;
-        float nz = dz / len;
-        int a = (argb >>> 24) & 0xFF;
-        int r = (argb >>> 16) & 0xFF;
-        int g = (argb >>> 8) & 0xFF;
-        int b = argb & 0xFF;
+    private static void addXLineQuads(BufferBuilder buf, MatrixStack.Entry entry,
+                                      float x0, float x1, float y, float z, float t, int argb) {
+        int a = (argb >>> 24) & 0xFF, r = (argb >>> 16) & 0xFF, g = (argb >>> 8) & 0xFF, b = argb & 0xFF;
+        buf.vertex(entry, x0, y - t, z).color(r, g, b, a);
+        buf.vertex(entry, x1, y - t, z).color(r, g, b, a);
+        buf.vertex(entry, x1, y + t, z).color(r, g, b, a);
+        buf.vertex(entry, x0, y + t, z).color(r, g, b, a);
 
-        int steps = Math.max(1, (int) Math.ceil(len / SEGMENT_STEP));
-        for (int i = 0; i < steps; i++) {
-            float t0 = (float) i / steps;
-            float t1 = (float) (i + 1) / steps;
-            float sx = x1 + dx * t0;
-            float sy = y1 + dy * t0;
-            float sz = z1 + dz * t0;
-            float ex = x1 + dx * t1;
-            float ey = y1 + dy * t1;
-            float ez = z1 + dz * t1;
-            buf.vertex(entry, sx, sy, sz).color(r, g, b, a).normal(entry, nx, ny, nz);
-            buf.vertex(entry, ex, ey, ez).color(r, g, b, a).normal(entry, nx, ny, nz);
-        }
+        buf.vertex(entry, x0, y, z - t).color(r, g, b, a);
+        buf.vertex(entry, x1, y, z - t).color(r, g, b, a);
+        buf.vertex(entry, x1, y, z + t).color(r, g, b, a);
+        buf.vertex(entry, x0, y, z + t).color(r, g, b, a);
+    }
+
+    private static void addZLineQuads(BufferBuilder buf, MatrixStack.Entry entry,
+                                      float x, float y, float z0, float z1, float t, int argb) {
+        int a = (argb >>> 24) & 0xFF, r = (argb >>> 16) & 0xFF, g = (argb >>> 8) & 0xFF, b = argb & 0xFF;
+        buf.vertex(entry, x, y - t, z0).color(r, g, b, a);
+        buf.vertex(entry, x, y - t, z1).color(r, g, b, a);
+        buf.vertex(entry, x, y + t, z1).color(r, g, b, a);
+        buf.vertex(entry, x, y + t, z0).color(r, g, b, a);
+
+        buf.vertex(entry, x - t, y, z0).color(r, g, b, a);
+        buf.vertex(entry, x - t, y, z1).color(r, g, b, a);
+        buf.vertex(entry, x + t, y, z1).color(r, g, b, a);
+        buf.vertex(entry, x + t, y, z0).color(r, g, b, a);
+    }
+
+    private static void addVerticalLineQuads(BufferBuilder buf, MatrixStack.Entry entry,
+                                             float x, float y0, float y1, float z, float t, int argb) {
+        int a = (argb >>> 24) & 0xFF, r = (argb >>> 16) & 0xFF, g = (argb >>> 8) & 0xFF, b = argb & 0xFF;
+        buf.vertex(entry, x - t, y0, z).color(r, g, b, a);
+        buf.vertex(entry, x - t, y1, z).color(r, g, b, a);
+        buf.vertex(entry, x + t, y1, z).color(r, g, b, a);
+        buf.vertex(entry, x + t, y0, z).color(r, g, b, a);
+
+        buf.vertex(entry, x, y0, z - t).color(r, g, b, a);
+        buf.vertex(entry, x, y1, z - t).color(r, g, b, a);
+        buf.vertex(entry, x, y1, z + t).color(r, g, b, a);
+        buf.vertex(entry, x, y0, z + t).color(r, g, b, a);
+    }
+
+    private static void addHorizontalRectLines(BufferBuilder buf, MatrixStack.Entry entry,
+                                               float x0, float y, float z0, float x1, float z1, int argb) {
+        addDebugLine(buf, entry, x0, y, z0, x1, y, z0, argb);
+        addDebugLine(buf, entry, x1, y, z0, x1, y, z1, argb);
+        addDebugLine(buf, entry, x1, y, z1, x0, y, z1, argb);
+        addDebugLine(buf, entry, x0, y, z1, x0, y, z0, argb);
+    }
+
+    private static void addDebugLine(BufferBuilder buf, MatrixStack.Entry entry,
+                                     float x1, float y1, float z1,
+                                     float x2, float y2, float z2,
+                                     int argb) {
+        int a = (argb >>> 24) & 0xFF, r = (argb >>> 16) & 0xFF, g = (argb >>> 8) & 0xFF, b = argb & 0xFF;
+        buf.vertex(entry, x1, y1, z1).color(r, g, b, a);
+        buf.vertex(entry, x2, y2, z2).color(r, g, b, a);
     }
 
     private static boolean isVanillaChunkBorderEnabled(MinecraftClient client) {

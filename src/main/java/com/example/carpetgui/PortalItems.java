@@ -17,9 +17,11 @@ import net.minecraft.util.Identifier;
 /**
  * ネザーポータルとエンドポータルをアイテムとして登録し、
  * クリエイティブインベントリ・/give・スポイト（中クリック）・設置に対応させるクラス。
- * ModInitializer の onInitialize() 内で PortalItems.register(); を呼び出して使用します。
  */
 public final class PortalItems {
+
+    /** true の場合、黒曜石の枠なしで設置したネザーポータルも隣接更新で壊れなくなります。 */
+    public static volatile boolean keepFloatingPortals = true;
 
     private static boolean registered = false;
 

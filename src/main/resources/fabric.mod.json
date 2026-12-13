@@ -4,8 +4,11 @@
   "version": "${version}",
   "name": "Carpet GUI",
   "description": "日本語・お気に入り対応の Carpet Mod 設定画面",
-  "environment": "client",
+  "environment": "*",
   "entrypoints": {
+    "main": [
+      "com.example.carpetgui.CarpetGuiCommon"
+    ],
     "client": [
       "com.example.carpetgui.CarpetGuiClient"
     ]
@@ -16,7 +19,7 @@
     "fabric-api": "*",
     "carpet": "*"
   },
-    "mixins": [
+  "mixins": [
     "carpetgui.mixins.json"
   ]
 }

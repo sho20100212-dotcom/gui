@@ -10,7 +10,6 @@ import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.entity.player.PlayerInventory;
 import net.minecraft.inventory.Inventory;
 import net.minecraft.inventory.SimpleInventory;
-import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.screen.GenericContainerScreenHandler;
@@ -36,14 +35,12 @@ public class CarpetGuiCommon implements ModInitializer {
             if (!player.isCreative() && !player.hasPermissionLevel(2)) {
                 return ActionResult.PASS;
             }
-            // クライアント側で PASS を返すことで攻撃パケットがサーバーへ送信され、
-            // サーバー側で SUCCESS を返してダメージを無効化しつつ画面を開く
             if (world.isClient) {
-                return ActionResult.PASS;
+                return ActionResult.SUCCESS;
             }
             player.openHandledScreen(new SimpleNamedScreenHandlerFactory(
                     (syncId, playerInv, p) -> new MobInventoryScreenHandler(syncId, playerInv, mob),
-                    Text.literal(mob.getDisplayName().getString() + " - 装備・インベントリ")
+                    mob.getDisplayName()
             ));
             return ActionResult.SUCCESS;
         });
@@ -59,82 +56,53 @@ public class CarpetGuiCommon implements ModInitializer {
                 EquipmentSlot.OFFHAND
         };
 
-        private static final Item[] EQUIP_GUIDE_ITEMS = {
-                Items.IRON_SWORD,
-                Items.IRON_HELMET,
-                Items.IRON_CHESTPLATE,
-                Items.IRON_LEGGINGS,
-                Items.IRON_BOOTS,
-                Items.SHIELD
-        };
-
-        private static final String[] EQUIP_GUIDE_LABELS = {
-                "§fメインハンド §7(下の枠)",
-                "§b頭 / ヘルメット §7(下の枠)",
-                "§b胴 / チェストプレート §7(下の枠)",
-                "§b脚 / レギンス §7(下の枠)",
-                "§b足 / ブーツ §7(下の枠)",
-                "§eオフハンド §7(下の枠)"
-        };
-
         private final MobEntity mob;
 
         public MobInventoryScreenHandler(int syncId, PlayerInventory playerInv, MobEntity mob) {
-            super(ScreenHandlerType.GENERIC_9X3, syncId, playerInv, new SimpleInventory(27), 3);
+            super(ScreenHandlerType.GENERIC_9X2, syncId, playerInv, new SimpleInventory(18), 2);
             this.mob = mob;
             Inventory backing = this.getInventory();
 
-            // 1行目 (0..8): 装備スロットのガイドアイコン行
+            // 1行目 (0..5): メインハンド・防具4部位・オフハンド
             for (int i = 0; i < EQUIP_SLOTS.length; i++) {
-                lockIconSlot(backing, i, EQUIP_GUIDE_ITEMS[i], EQUIP_GUIDE_LABELS[i]);
-            }
-            for (int i = EQUIP_SLOTS.length; i < 9; i++) {
-                lockIconSlot(backing, i, Items.BLACK_STAINED_GLASS_PANE, " ");
-            }
-
-            // 2行目 (9..17): 各ガイドの真下にメインハンド・防具4部位・オフハンドの実スロット
-            for (int i = 0; i < EQUIP_SLOTS.length; i++) {
-                int idx = 9 + i;
                 EquipmentSlot eq = EQUIP_SLOTS[i];
-                backing.setStack(idx, mob.getEquippedStack(eq).copy());
-                Slot old = this.slots.get(idx);
-                Slot rep = new EquipmentBackingSlot(backing, idx, old.x, old.y, mob, eq);
+                backing.setStack(i, mob.getEquippedStack(eq).copy());
+                Slot old = this.slots.get(i);
+                Slot rep = new EquipmentBackingSlot(backing, i, old.x, old.y, mob, eq);
                 rep.id = old.id;
-                this.slots.set(idx, rep);
-            }
-            for (int i = 9 + EQUIP_SLOTS.length; i < 18; i++) {
-                lockIconSlot(backing, i, Items.GRAY_STAINED_GLASS_PANE, " ");
+                this.slots.set(i, rep);
             }
 
-            // 3行目 (18..26): 内部インベントリの見出しアイコン + 最大8枠 (19..26)
-            boolean hasInternalInv = mob instanceof InventoryOwner;
-            lockIconSlot(backing, 18, Items.CHEST,
-                    hasInternalInv ? "§aMob 内部インベントリ → §7(右の枠)" : "§7内部インベントリなし");
+            // 1行目 (6..8): ロック枠
+            for (int i = EQUIP_SLOTS.length; i < 9; i++) {
+                lockSlot(backing, i);
+            }
 
+            // 2行目 (9..17): ピグリン / 襲撃者 / 村人などの内部インベントリ
             if (mob instanceof InventoryOwner owner) {
                 SimpleInventory mobInv = owner.getInventory();
-                int count = Math.min(8, mobInv.size());
+                int count = Math.min(9, mobInv.size());
                 for (int i = 0; i < count; i++) {
-                    int idx = 19 + i;
+                    int idx = 9 + i;
                     Slot old = this.slots.get(idx);
                     Slot rep = new Slot(mobInv, i, old.x, old.y);
                     rep.id = old.id;
                     this.slots.set(idx, rep);
                 }
-                for (int i = count; i < 8; i++) {
-                    lockIconSlot(backing, 19 + i, Items.GRAY_STAINED_GLASS_PANE, " ");
+                for (int i = count; i < 9; i++) {
+                    lockSlot(backing, 9 + i);
                 }
             } else {
-                for (int i = 19; i < 27; i++) {
-                    lockIconSlot(backing, i, Items.GRAY_STAINED_GLASS_PANE, " ");
+                for (int i = 9; i < 18; i++) {
+                    lockSlot(backing, i);
                 }
             }
         }
 
-        private void lockIconSlot(Inventory backing, int idx, Item icon, String label) {
-            ItemStack item = new ItemStack(icon);
-            item.set(DataComponentTypes.CUSTOM_NAME, Text.literal(label));
-            backing.setStack(idx, item);
+        private void lockSlot(Inventory backing, int idx) {
+            ItemStack filler = new ItemStack(Items.GRAY_STAINED_GLASS_PANE);
+            filler.set(DataComponentTypes.CUSTOM_NAME, Text.literal(" "));
+            backing.setStack(idx, filler);
             Slot old = this.slots.get(idx);
             Slot rep = new LockedSlot(backing, idx, old.x, old.y);
             rep.id = old.id;

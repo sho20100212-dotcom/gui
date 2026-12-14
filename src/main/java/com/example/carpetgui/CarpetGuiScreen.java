@@ -463,7 +463,6 @@ public class CarpetGuiScreen extends Screen {
     private int otherSubThroughBtnX, otherSubThroughBtnY, otherSubThroughBtnW, otherSubThroughBtnH;
     private int otherPortalKeepBtnX, otherPortalKeepBtnY, otherPortalKeepBtnW, otherPortalKeepBtnH;
     private int otherToastBtnX, otherToastBtnY, otherToastBtnW, otherToastBtnH;
-    private int otherMobInvBtnX, otherMobInvBtnY, otherMobInvBtnW, otherMobInvBtnH;
     private int otherResetBtnX, otherResetBtnY, otherResetBtnW, otherResetBtnH;
     private int otherDoneBtnX, otherDoneBtnY, otherDoneBtnW, otherDoneBtnH;
     private boolean draggingUiSpeed = false, draggingSubchunkWidth = false;
@@ -2431,7 +2430,6 @@ public class CarpetGuiScreen extends Screen {
                 if (obj.has("subchunkThrough")) SubchunkBorderRenderer.throughBlocks = obj.get("subchunkThrough").getAsBoolean();
                 if (obj.has("subchunkWidth")) SubchunkBorderRenderer.lineWidth = Math.max(1.0f, Math.min(6.0f, obj.get("subchunkWidth").getAsFloat()));
                 if (obj.has("keepFloatingPortals")) PortalItems.keepFloatingPortals = obj.get("keepFloatingPortals").getAsBoolean();
-                if (obj.has("mobInventoryEnabled")) CarpetGuiCommon.mobInventoryEnabled = obj.get("mobInventoryEnabled").getAsBoolean();
                 if (obj.has("uiCloseAnimSpeed")) uiCloseAnimSpeed = Math.max(0.5f, Math.min(2.0f, obj.get("uiCloseAnimSpeed").getAsFloat()));
                 if (obj.has("toastEnabled")) toastEnabled = obj.get("toastEnabled").getAsBoolean();
                 for (ColorSlot s : ColorSlot.values()) {
@@ -2512,7 +2510,6 @@ public class CarpetGuiScreen extends Screen {
             sb.append(",\n  \"subchunkThrough\": ").append(SubchunkBorderRenderer.throughBlocks);
             sb.append(",\n  \"subchunkWidth\": ").append(String.format(Locale.ROOT, "%.2f", SubchunkBorderRenderer.lineWidth));
             sb.append(",\n  \"keepFloatingPortals\": ").append(PortalItems.keepFloatingPortals);
-            sb.append(",\n  \"mobInventoryEnabled\": ").append(CarpetGuiCommon.mobInventoryEnabled);
             sb.append(",\n  \"uiCloseAnimSpeed\": ").append(String.format(Locale.ROOT, "%.3f", uiCloseAnimSpeed));
             sb.append(",\n  \"toastEnabled\": ").append(toastEnabled);
             for (ColorSlot s : ColorSlot.values()) {
@@ -4420,7 +4417,7 @@ public class CarpetGuiScreen extends Screen {
             this.modalH = Math.min(198, Math.max(178, this.height - 14));
         } else if (this.activeSettingsTab == SettingsTab.OTHER) {
             this.modalW = Math.min(264, Math.max(226, this.width - 20));
-            this.modalH = Math.min(218, Math.max(198, this.height - 12));
+            this.modalH = Math.min(200, Math.max(182, this.height - 16));
         } else if (this.activeSettingsTab == SettingsTab.SOUND) {
             this.modalW = Math.min(254, Math.max(216, this.width - 20));
             this.modalH = Math.min(178, Math.max(162, this.height - 18));
@@ -4555,7 +4552,6 @@ public class CarpetGuiScreen extends Screen {
             int halfW = (rx - lx - 4) / 2;
             this.otherSubThroughBtnX = lx; this.otherSubThroughBtnY = topY + 114; this.otherSubThroughBtnW = halfW; this.otherSubThroughBtnH = 14;
             this.otherPortalKeepBtnX = lx + halfW + 4; this.otherPortalKeepBtnY = topY + 114; this.otherPortalKeepBtnW = rx - (lx + halfW + 4); this.otherPortalKeepBtnH = 14;
-            this.otherMobInvBtnX = lx; this.otherMobInvBtnY = topY + 131; this.otherMobInvBtnW = rx - lx; this.otherMobInvBtnH = 14;
 
             this.otherToastBtnX = lx; this.otherToastBtnY = footerY; this.otherToastBtnW = 64; this.otherToastBtnH = footerH;
             this.otherResetBtnX = lx + 68; this.otherResetBtnY = footerY; this.otherResetBtnW = 68; this.otherResetBtnH = footerH;
@@ -4997,9 +4993,6 @@ public class CarpetGuiScreen extends Screen {
         drawModalBtn(ctx, this.otherPortalKeepBtnX, this.otherPortalKeepBtnY, this.otherPortalKeepBtnW, this.otherPortalKeepBtnH,
                 PortalItems.keepFloatingPortals ? trUi("浮遊ポータル: ON", "Keep Portal: ON") : trUi("浮遊ポータル: OFF", "Keep Portal: OFF"),
                 PortalItems.keepFloatingPortals ? 0xFF6EE7A0 : 0xFFFF8A8A, mx, my, false);
-        drawModalBtn(ctx, this.otherMobInvBtnX, this.otherMobInvBtnY, this.otherMobInvBtnW, this.otherMobInvBtnH,
-                CarpetGuiCommon.mobInventoryEnabled ? trUi("Mob装備編集 (左クリック): ON", "Mob Inv (LClick): ON") : trUi("Mob装備編集 (左クリック): OFF", "Mob Inv (LClick): OFF"),
-                CarpetGuiCommon.mobInventoryEnabled ? 0xFF6EE7A0 : 0xFFFF8A8A, mx, my, false);
 
         drawModalBtn(ctx, this.otherToastBtnX, this.otherToastBtnY, this.otherToastBtnW, this.otherToastBtnH,
                 toastEnabled ? trUi("通知: ON", "Toast: ON") : trUi("通知: OFF", "Toast: OFF"),
@@ -5422,10 +5415,6 @@ public class CarpetGuiScreen extends Screen {
                 PortalItems.keepFloatingPortals = !PortalItems.keepFloatingPortals;
                 saveSettingsToDisk(); playSfx(UiSfx.TOGGLE); return true;
             }
-            if (isInside(mx, my, this.otherMobInvBtnX, this.otherMobInvBtnY, this.otherMobInvBtnW, this.otherMobInvBtnH)) {
-                CarpetGuiCommon.mobInventoryEnabled = !CarpetGuiCommon.mobInventoryEnabled;
-                saveSettingsToDisk(); playSfx(UiSfx.TOGGLE); return true;
-            }
             if (isInside(mx, my, this.otherToastBtnX, this.otherToastBtnY, this.otherToastBtnW, this.otherToastBtnH)) {
                 toastEnabled = !toastEnabled;
                 saveSettingsToDisk();
@@ -5437,7 +5426,6 @@ public class CarpetGuiScreen extends Screen {
                 uiCloseAnimMode = 0; uiCloseAnimSpeed = 1.0f; toastEnabled = true;
                 SubchunkBorderRenderer.mode = 0; SubchunkBorderRenderer.throughBlocks = true; SubchunkBorderRenderer.lineWidth = 3.5f;
                 PortalItems.keepFloatingPortals = true;
-                CarpetGuiCommon.mobInventoryEnabled = true;
                 saveSettingsToDisk();
                 playSfx(UiSfx.BACK);
                 pushToast(trUi("UI設定を標準に戻しました", "UI settings reset to default"), 0xFF7CC4FF);

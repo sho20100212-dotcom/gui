@@ -1,9 +1,7 @@
 package com.example.carpetgui;
 
 import net.fabricmc.api.ModInitializer;
-import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
-import net.minecraft.component.DataComponentTypes;
 import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.entity.InventoryOwner;
 import net.minecraft.entity.mob.MobEntity;
@@ -12,7 +10,6 @@ import net.minecraft.entity.player.PlayerInventory;
 import net.minecraft.inventory.Inventory;
 import net.minecraft.inventory.SimpleInventory;
 import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
 import net.minecraft.registry.Registries;
 import net.minecraft.registry.Registry;
 import net.minecraft.resource.featuretoggle.FeatureFlags;
@@ -21,13 +18,14 @@ import net.minecraft.screen.PlayerScreenHandler;
 import net.minecraft.screen.ScreenHandlerType;
 import net.minecraft.screen.SimpleNamedScreenHandlerFactory;
 import net.minecraft.screen.slot.Slot;
-import net.minecraft.text.Text;
 import net.minecraft.util.ActionResult;
 import net.minecraft.util.Hand;
 import net.minecraft.util.Identifier;
 
 public class CarpetGuiCommon implements ModInitializer {
     public static volatile boolean mobInventoryEnabled = true;
+
+    public static final String KEEP_OFFHAND_TAG = "carpetgui_keep_offhand";
 
     public static ScreenHandlerType<MobInventoryScreenHandler> MOB_INVENTORY_SCREEN_HANDLER;
 
@@ -39,17 +37,9 @@ public class CarpetGuiCommon implements ModInitializer {
                 new ScreenHandlerType<>(MobInventoryScreenHandler::new, FeatureFlags.VANILLA_FEATURES)
         );
 
-        // 左クリック（既存挙動）でモブインベントリを開く
-        AttackEntityCallback.EVENT.register((player, world, hand, entity, hitResult) ->
+        // 右クリックでモブインベントリを開く
+        UseEntityCallback.EVENT.register((player, world, hand, entity, hitResult) ->
                 tryOpenMobInventory(player, world.isClient, hand, entity));
-
-        // スニーク＋右クリックでもモブインベントリを開く
-        UseEntityCallback.EVENT.register((player, world, hand, entity, hitResult) -> {
-            if (!player.isSneaking()) {
-                return ActionResult.PASS;
-            }
-            return tryOpenMobInventory(player, world.isClient, hand, entity);
-        });
     }
 
     private static ActionResult tryOpenMobInventory(PlayerEntity player, boolean isClient, Hand hand, Object entity) {
@@ -72,16 +62,11 @@ public class CarpetGuiCommon implements ModInitializer {
         return ActionResult.SUCCESS;
     }
 
-    private static boolean isLockFiller(ItemStack stack) {
-        return stack.isOf(Items.STRUCTURE_VOID)
-                && Text.literal(" ").equals(stack.get(DataComponentTypes.CUSTOM_NAME));
-    }
-
     public static class MobInventoryScreenHandler extends GenericContainerScreenHandler {
         private static final Identifier EMPTY_MAINHAND_SLOT_TEXTURE = Identifier.ofVanilla("container/slot/sword");
 
         // 1行目レイアウト:
-        // [0:ロック] [1:頭] [2:胴] [3:脚] [4:足] [5:ロック] [6:メインハンド] [7:オフハンド] [8:ロック]
+        // [0:空ロック] [1:頭] [2:胴] [3:脚] [4:足] [5:空ロック] [6:メインハンド] [7:オフハンド] [8:空ロック]
         private static final int[] EQUIP_SLOT_INDICES = {1, 2, 3, 4, 6, 7};
         private static final EquipmentSlot[] EQUIP_SLOTS = {
                 EquipmentSlot.HEAD,
@@ -128,7 +113,7 @@ public class CarpetGuiCommon implements ModInitializer {
                 this.slots.set(slotIdx, rep);
             }
 
-            // 1行目のロック枠 (0, 5, 8)
+            // 1行目の空き枠（アイテムは置かず操作不可のみ）
             for (int idx : ROW1_LOCKED_INDICES) {
                 lockSlot(backing, idx);
             }
@@ -163,23 +148,11 @@ public class CarpetGuiCommon implements ModInitializer {
                         lockSlot(backing, i);
                     }
                 }
-            } else {
-                // クライアント側: 2行目のロック枠をハイライト・ドラッグ不可にする
-                for (int i = 9; i < 18; i++) {
-                    Slot old = this.slots.get(i);
-                    Slot rep = new ClientRow2Slot(backing, i, old.x, old.y);
-                    rep.id = old.id;
-                    this.slots.set(i, rep);
-                }
             }
         }
 
         private void lockSlot(Inventory backing, int idx) {
-            if (this.mob != null) {
-                ItemStack filler = new ItemStack(Items.STRUCTURE_VOID);
-                filler.set(DataComponentTypes.CUSTOM_NAME, Text.literal(" "));
-                backing.setStack(idx, filler);
-            }
+            backing.setStack(idx, ItemStack.EMPTY);
             Slot old = this.slots.get(idx);
             Slot rep = new LockedSlot(backing, idx, old.x, old.y);
             rep.id = old.id;
@@ -216,7 +189,7 @@ public class CarpetGuiCommon implements ModInitializer {
                 return ItemStack.EMPTY;
             }
             Slot slot = this.slots.get(slotIndex);
-            if (slot instanceof LockedSlot || !slot.hasStack() || isLockFiller(slot.getStack())) {
+            if (slot instanceof LockedSlot || !slot.hasStack()) {
                 return ItemStack.EMPTY;
             }
             ItemStack moved = super.quickMove(player, slotIndex);
@@ -265,7 +238,15 @@ public class CarpetGuiCommon implements ModInitializer {
 
         void syncToMob() {
             if (this.mob != null) {
-                this.mob.equipStack(this.eqSlot, this.getStack().copy());
+                ItemStack current = this.getStack();
+                this.mob.equipStack(this.eqSlot, current.copy());
+                if (this.eqSlot == EquipmentSlot.OFFHAND) {
+                    if (current.isEmpty()) {
+                        this.mob.removeCommandTag(KEEP_OFFHAND_TAG);
+                    } else {
+                        this.mob.addCommandTag(KEEP_OFFHAND_TAG);
+                    }
+                }
             }
         }
 
@@ -291,27 +272,6 @@ public class CarpetGuiCommon implements ModInitializer {
         public void markDirty() {
             super.markDirty();
             syncToMob();
-        }
-    }
-
-    private static final class ClientRow2Slot extends Slot {
-        ClientRow2Slot(Inventory inventory, int index, int x, int y) {
-            super(inventory, index, x, y);
-        }
-
-        @Override
-        public boolean canInsert(ItemStack stack) {
-            return !isLockFiller(this.getStack());
-        }
-
-        @Override
-        public boolean canTakeItems(PlayerEntity playerEntity) {
-            return !isLockFiller(this.getStack());
-        }
-
-        @Override
-        public boolean canBeHighlighted() {
-            return !isLockFiller(this.getStack());
         }
     }
 

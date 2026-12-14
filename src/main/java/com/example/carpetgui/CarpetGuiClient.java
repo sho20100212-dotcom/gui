@@ -14,8 +14,7 @@ public class CarpetGuiClient implements ClientModInitializer {
     public void onInitializeClient() {
         SubchunkBorderRenderer.register();
         PortalItems.register();
-        CarpetGuiConfig.load();
-CarpetGuiScreen.prewarmAsync();
+        CarpetGuiScreen.prewarmAsync();
         openGuiKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.carpetgui.open",
                 InputUtil.Type.KEYSYM,

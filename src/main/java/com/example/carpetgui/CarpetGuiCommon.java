@@ -65,9 +65,9 @@ public class CarpetGuiCommon implements ModInitializer {
     public static class MobInventoryScreenHandler extends GenericContainerScreenHandler {
         private static final Identifier EMPTY_MAINHAND_SLOT_TEXTURE = Identifier.ofVanilla("container/slot/sword");
 
-        // 1行目レイアウト:
-        // [0:空ロック] [1:頭] [2:胴] [3:脚] [4:足] [5:空ロック] [6:メインハンド] [7:オフハンド] [8:空ロック]
-        private static final int[] EQUIP_SLOT_INDICES = {1, 2, 3, 4, 6, 7};
+        // 1行目レイアウト（左詰め・隙間なし）:
+        // [0:頭] [1:胴] [2:脚] [3:足] [4:メインハンド] [5:オフハンド] [6..8:空ロック]
+        private static final int[] EQUIP_SLOT_INDICES = {0, 1, 2, 3, 4, 5};
         private static final EquipmentSlot[] EQUIP_SLOTS = {
                 EquipmentSlot.HEAD,
                 EquipmentSlot.CHEST,
@@ -84,7 +84,7 @@ public class CarpetGuiCommon implements ModInitializer {
                 EMPTY_MAINHAND_SLOT_TEXTURE,
                 PlayerScreenHandler.EMPTY_OFF_HAND_SLOT_TEXTURE
         };
-        private static final int[] ROW1_LOCKED_INDICES = {0, 5, 8};
+        private static final int[] ROW1_LOCKED_INDICES = {6, 7, 8};
 
         private final MobEntity mob;
         private boolean hasBodyArmorSlot = false;

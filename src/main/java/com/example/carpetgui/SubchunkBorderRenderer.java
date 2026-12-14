@@ -41,17 +41,11 @@ public final class SubchunkBorderRenderer {
     /** true の場合、1.21.11 と同様にブロック越し（壁越し）にサブチャンク線を描画します。 */
     public static boolean throughBlocks = true;
 
-    /** true の場合、プレイヤーが現在いる 16x16x16 サブチャンクの四隅も青線で強調します（デフォルトは 1.21.11 と同じ横線のみ）。 */
-    public static boolean highlightCurrentSubchunk = false;
-
     /** サブチャンク境界線の太さ倍率 */
     public static float lineWidth = 3.5f;
 
     /** サブチャンク境界の色（1.21.11 風の濃い青：明るい空でもくっきり見える高コントラスト） */
     public static int subchunkColor = 0xFF1A2EFF;
-
-    /** 現在サブチャンク強調の色 */
-    public static int currentSubchunkColor = 0xFF1A2EFF;
 
     private static KeyBinding toggleModeKey;
     private static KeyBinding toggleThroughKey;
@@ -121,7 +115,6 @@ public final class SubchunkBorderRenderer {
         int minY = client.world.getBottomY();
         int maxY = minY + client.world.getHeight();
         int firstSubY = Math.floorDiv(minY, 16) * 16;
-        int curSubY = Math.floorDiv(player.getBlockY(), 16) * 16;
 
         float halfThick = Math.max(0.015f, lineWidth * 0.010f);
 
@@ -141,7 +134,7 @@ public final class SubchunkBorderRenderer {
             RenderSystem.enableDepthTest();
         }
 
-        // 1. 全サブチャンク境界（Y = 16ごと）の太い青線（現在サブチャンクもスキップせず同じ濃い青で描画）
+        // 1. 全サブチャンク境界（Y = 16ごと）の太い青線
         BufferBuilder quadBuf = Tessellator.getInstance().begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR);
         for (int y = firstSubY; y <= maxY; y += 16) {
             addHorizontalRectQuads(quadBuf, entry, startX, (float) y, startZ, endX, endZ, halfThick, subchunkColor);
@@ -151,14 +144,6 @@ public final class SubchunkBorderRenderer {
             addVerticalLineQuads(quadBuf, entry, endX, minY, maxY, startZ, halfThick, 0xFFFF3030);
             addVerticalLineQuads(quadBuf, entry, endX, minY, maxY, endZ, halfThick, 0xFFFF3030);
             addVerticalLineQuads(quadBuf, entry, startX, minY, maxY, endZ, halfThick, 0xFFFF3030);
-        }
-        if (highlightCurrentSubchunk) {
-            float y0 = (float) curSubY;
-            float y1 = (float) (curSubY + 16);
-            addVerticalLineQuads(quadBuf, entry, startX, y0, y1, startZ, halfThick, currentSubchunkColor);
-            addVerticalLineQuads(quadBuf, entry, endX, y0, y1, startZ, halfThick, currentSubchunkColor);
-            addVerticalLineQuads(quadBuf, entry, endX, y0, y1, endZ, halfThick, currentSubchunkColor);
-            addVerticalLineQuads(quadBuf, entry, startX, y0, y1, endZ, halfThick, currentSubchunkColor);
         }
         BuiltBuffer builtQuads = quadBuf.endNullable();
         if (builtQuads != null) {
@@ -175,14 +160,6 @@ public final class SubchunkBorderRenderer {
             addDebugLine(lineBuf, entry, endX, minY, startZ, endX, maxY, startZ, 0xFFFF3030);
             addDebugLine(lineBuf, entry, endX, minY, endZ, endX, maxY, endZ, 0xFFFF3030);
             addDebugLine(lineBuf, entry, startX, minY, endZ, startX, maxY, endZ, 0xFFFF3030);
-        }
-        if (highlightCurrentSubchunk) {
-            float y0 = (float) curSubY;
-            float y1 = (float) (curSubY + 16);
-            addDebugLine(lineBuf, entry, startX, y0, startZ, startX, y1, startZ, currentSubchunkColor);
-            addDebugLine(lineBuf, entry, endX, y0, startZ, endX, y1, startZ, currentSubchunkColor);
-            addDebugLine(lineBuf, entry, endX, y0, endZ, endX, y1, endZ, currentSubchunkColor);
-            addDebugLine(lineBuf, entry, startX, y0, endZ, startX, y1, endZ, currentSubchunkColor);
         }
         BuiltBuffer builtLines = lineBuf.endNullable();
         if (builtLines != null) {

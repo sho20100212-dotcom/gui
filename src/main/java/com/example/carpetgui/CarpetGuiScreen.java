@@ -85,7 +85,6 @@ public class CarpetGuiScreen extends Screen {
     private static final int ICON_TEX_SIZE = 48, ROUND_TEX_SIZE = 128, ROUND_TEX_CORNER = 48;
     private static final int WHEEL_TEX_SIZE = 256, WHEEL_RING_TEX_SIZE = 48;
     private static final int PICKER_BAR_TEX_W = 160, PICKER_BAR_TEX_H = 24;
-    private static final int THUMB_TEX_W = 32, THUMB_TEX_H = 52;
     private static final int PICKER_ITEM_H = 13;
     private static final int BG_ITEM_H = 14;
 
@@ -105,7 +104,6 @@ public class CarpetGuiScreen extends Screen {
     private static final Identifier TEX_TRI_RIGHT = Identifier.of("carpetgui", "dynamic/tri_right");
     private static final Identifier TEX_COLOR_WHEEL = Identifier.of("carpetgui", "dynamic/color_wheel");
     private static final Identifier TEX_WHEEL_RING = Identifier.of("carpetgui", "dynamic/wheel_ring");
-    private static final Identifier TEX_SLIDER_THUMB = Identifier.of("carpetgui", "dynamic/slider_thumb");
     private static final Identifier TEX_PICKER_BRIGHT = Identifier.of("carpetgui", "dynamic/picker_bright");
     private static final Identifier TEX_PICKER_ALPHA = Identifier.of("carpetgui", "dynamic/picker_alpha");
     private static final Identifier TEX_CUSTOM_BG = Identifier.of("carpetgui", "dynamic/custom_bg");
@@ -2058,7 +2056,7 @@ public class CarpetGuiScreen extends Screen {
             }
             paused = false;
             if (bgmPlayMode == 2 && AVAILABLE_BGMS.size() > 1) {
-                selectedBgmKey = AVAILABLE_BGMS.get(new Random().nextInt(AVAILABLE_BGMS.size()));
+                selectedBgmKey = AVAILABLE_BGMS.get(ThreadLocalRandom.current().nextInt(AVAILABLE_BGMS.size()));
             }
             running = true;
             Thread t = new Thread(BgmEngine::runLoop, "CarpetGui-BGM");
@@ -2078,7 +2076,13 @@ public class CarpetGuiScreen extends Screen {
             if (bgmEnabled && (!running || playThread == null || !playThread.isAlive())) startIfNeeded();
         }
 
-        static void requestNextTrack() {
+        private static void selectOtherRandomBgm() {
+            List<String> pool = new ArrayList<>();
+            for (String k : AVAILABLE_BGMS) if (!k.equals(selectedBgmKey)) pool.add(k);
+            if (!pool.isEmpty()) selectedBgmKey = pool.get(ThreadLocalRandom.current().nextInt(pool.size()));
+        }
+
+        private static void requestTrackStep(int delta) {
             refreshBgmEntries();
             if (AVAILABLE_BGMS.isEmpty()) {
                 selectedBgmKey = "";
@@ -2086,32 +2090,22 @@ public class CarpetGuiScreen extends Screen {
                 return;
             }
             if (bgmPlayMode == 2 && AVAILABLE_BGMS.size() > 1) {
-                List<String> pool = new ArrayList<>();
-                for (String k : AVAILABLE_BGMS) if (!k.equals(selectedBgmKey)) pool.add(k);
-                if (!pool.isEmpty()) selectedBgmKey = pool.get(new Random().nextInt(pool.size()));
+                selectOtherRandomBgm();
             } else {
                 int idx = AVAILABLE_BGMS.indexOf(selectedBgmKey);
-                selectedBgmKey = AVAILABLE_BGMS.get((idx + 1) % AVAILABLE_BGMS.size());
+                int base = (delta < 0) ? Math.max(0, idx) : idx;
+                int size = AVAILABLE_BGMS.size();
+                selectedBgmKey = AVAILABLE_BGMS.get((base + delta + size) % size);
             }
             triggerSwitch();
         }
 
+        static void requestNextTrack() {
+            requestTrackStep(1);
+        }
+
         static void requestPrevTrack() {
-            refreshBgmEntries();
-            if (AVAILABLE_BGMS.isEmpty()) {
-                selectedBgmKey = "";
-                stopImmediate();
-                return;
-            }
-            if (bgmPlayMode == 2 && AVAILABLE_BGMS.size() > 1) {
-                List<String> pool = new ArrayList<>();
-                for (String k : AVAILABLE_BGMS) if (!k.equals(selectedBgmKey)) pool.add(k);
-                if (!pool.isEmpty()) selectedBgmKey = pool.get(new Random().nextInt(pool.size()));
-            } else {
-                int idx = Math.max(0, AVAILABLE_BGMS.indexOf(selectedBgmKey));
-                selectedBgmKey = AVAILABLE_BGMS.get((idx + AVAILABLE_BGMS.size() - 1) % AVAILABLE_BGMS.size());
-            }
-            triggerSwitch();
+            requestTrackStep(-1);
         }
 
         static void beginFadeOut() {
@@ -2131,12 +2125,9 @@ public class CarpetGuiScreen extends Screen {
         }
 
         private static void advanceTrackAfterNaturalEnd() {
-            if (AVAILABLE_BGMS.size() <= 1) return;
-            if (bgmPlayMode == 1) return;
+            if (AVAILABLE_BGMS.size() <= 1 || bgmPlayMode == 1) return;
             if (bgmPlayMode == 2) {
-                List<String> pool = new ArrayList<>();
-                for (String k : AVAILABLE_BGMS) if (!k.equals(selectedBgmKey)) pool.add(k);
-                if (!pool.isEmpty()) selectedBgmKey = pool.get(new Random().nextInt(pool.size()));
+                selectOtherRandomBgm();
             } else {
                 int idx = AVAILABLE_BGMS.indexOf(selectedBgmKey);
                 selectedBgmKey = AVAILABLE_BGMS.get((idx + 1) % AVAILABLE_BGMS.size());
@@ -2670,7 +2661,7 @@ public class CarpetGuiScreen extends Screen {
                     if (!e.key.equals(selectedBgKey)) pool.add(e);
                 }
                 if (pool.isEmpty()) return;
-                BgEntry entry = pool.get(new Random().nextInt(pool.size()));
+                BgEntry entry = pool.get(ThreadLocalRandom.current().nextInt(pool.size()));
                 BufferedImage src = null;
                 long lm = 0L;
                 if (entry.file != null) {
@@ -3199,7 +3190,6 @@ public class CarpetGuiScreen extends Screen {
         if (mc == null || mc.getTextureManager() == null) return;
         registerSmoothTex(mc, TEX_COLOR_WHEEL, buildColorWheelImage(WHEEL_TEX_SIZE));
         registerSmoothTex(mc, TEX_WHEEL_RING, buildWheelRingImage(WHEEL_RING_TEX_SIZE));
-        registerSmoothTex(mc, TEX_SLIDER_THUMB, buildSliderThumbImage(THUMB_TEX_W, THUMB_TEX_H));
 
         pickerBrightImg = new NativeImage(PICKER_BAR_TEX_W, PICKER_BAR_TEX_H, true);
         pickerBrightTex = registerSmoothTex(mc, TEX_PICKER_BRIGHT, pickerBrightImg);
@@ -3393,22 +3383,6 @@ public class CarpetGuiScreen extends Screen {
                 double wC = clamp01(0.5 - sd / 1.5), sC = clamp01(0.5 - (sd - 1.6) / 3.0) * 0.48, outA = wC + sC * (1.0 - wC);
                 if (outA <= 0.001) { img.setColorArgb(x, y, 0); continue; }
                 int v = clampByte((int) Math.round((wC / outA) * 255.0));
-                img.setColorArgb(x, y, (clampByte((int) Math.round(outA * 255.0)) << 24) | (v << 16) | (v << 8) | v);
-            }
-        return img;
-    }
-
-    private static NativeImage buildSliderThumbImage(int w, int h) {
-        NativeImage img = new NativeImage(w, h, true);
-        double cx = (w - 1.0) / 2.0, cy = (h - 1.0) / 2.0, rx = w * 0.31, by = Math.max(0.0, h * 0.38 - rx);
-        for (int y = 0; y < h; y++)
-            for (int x = 0; x < w; x++) {
-                double dx = Math.abs(x - cx), dy = Math.max(0.0, Math.abs(y - cy) - by);
-                double bC = clamp01(0.5 - (Math.hypot(dx, dy) - rx) / 1.5);
-                double sC = clamp01(0.5 - (Math.hypot(dx, Math.max(0.0, Math.abs((y - 1.5) - cy) - by)) - (rx + 1.2)) / 4.2) * 0.35;
-                double outA = bC + sC * (1.0 - bC);
-                if (outA <= 0.001) { img.setColorArgb(x, y, 0); continue; }
-                int v = clampByte((int) Math.round((bC * 0.99 / outA) * 255.0));
                 img.setColorArgb(x, y, (clampByte((int) Math.round(outA * 255.0)) << 24) | (v << 16) | (v << 8) | v);
             }
         return img;
@@ -3686,12 +3660,7 @@ public class CarpetGuiScreen extends Screen {
         if (this.playerNameField != null) this.playerNameField.setText(lastBotName);
         saveSettingsToDisk();
         playSfx(UiSfx.TOGGLE);
-        if (playerAfterExecMode == 0) {
-            closePlayerModal();
-        } else if (playerAfterExecMode == 1) {
-            closePlayerModal();
-            this.close();
-        }
+        applyPlayerAfterExecMode();
     }
 
     private void killSelectedHistoryBots() {
@@ -3705,12 +3674,7 @@ public class CarpetGuiScreen extends Screen {
         }
         saveSettingsToDisk();
         playSfx(UiSfx.BACK);
-        if (playerAfterExecMode == 0) {
-            closePlayerModal();
-        } else if (playerAfterExecMode == 1) {
-            closePlayerModal();
-            this.close();
-        }
+        applyPlayerAfterExecMode();
     }
 
     private void executeSelectedPlayerCommand() {
@@ -3744,6 +3708,10 @@ public class CarpetGuiScreen extends Screen {
             }
             playSfx(UiSfx.TOGGLE);
         }
+        applyPlayerAfterExecMode();
+    }
+
+    private void applyPlayerAfterExecMode() {
         if (playerAfterExecMode == 0) {
             closePlayerModal();
         } else if (playerAfterExecMode == 1) {
@@ -5874,6 +5842,8 @@ public class CarpetGuiScreen extends Screen {
     }
 
     // お気に入り・プリセット
+    private static final Pattern FAVORITE_JSON_PATTERN = Pattern.compile("\"([^\"]+)\"");
+    private static final Pattern PRESET_KV_PATTERN = Pattern.compile("\"([^\"]+)\"\\s*:\\s*\"([^\"]*)\"");
     private static Path getGlobalFavoritesFile() { return FabricLoader.getInstance().getConfigDir().resolve("carpetgui-favorites.json"); }
     private static Path getGlobalPresetsFile() { return FabricLoader.getInstance().getConfigDir().resolve("carpetgui-presets.json"); }
 
@@ -5882,7 +5852,7 @@ public class CarpetGuiScreen extends Screen {
         favoritesLoaded = true;
         Path f = getGlobalFavoritesFile(); if (!Files.exists(f)) return;
         try {
-            Matcher m = Pattern.compile("\"([^\"]+)\"").matcher(Files.readString(f, StandardCharsets.UTF_8));
+            Matcher m = FAVORITE_JSON_PATTERN.matcher(Files.readString(f, StandardCharsets.UTF_8));
             while (m.find()) if (!m.group(1).isBlank()) GLOBAL_FAVORITES.add(m.group(1));
         } catch (IOException ignored) {}
     }
@@ -5914,7 +5884,7 @@ public class CarpetGuiScreen extends Screen {
                 if (l.startsWith("\"1\"")) cur = 1; else if (l.startsWith("\"2\"")) cur = 2; else if (l.startsWith("\"3\"")) cur = 3;
                 else if (l.startsWith("}")) cur = -1;
                 else if (cur >= 1 && cur <= 3) {
-                    Matcher m = Pattern.compile("\"([^\"]+)\"\\s*:\\s*\"([^\"]*)\"").matcher(l);
+                    Matcher m = PRESET_KV_PATTERN.matcher(l);
                     if (m.find()) GLOBAL_PRESETS.get(cur).put(m.group(1), m.group(2));
                 }
             }
@@ -6248,6 +6218,18 @@ public class CarpetGuiScreen extends Screen {
 
     private String detectModSource(CarpetRule<?> rule) { return ruleSources.getOrDefault(rule, "Carpet"); }
 
+    private static final String[] RULE_DESC_PREFIXES = {"carpet", "carpettisaddition", "cca", "gca", "igny", "minitweaks"};
+
+    private String getRuntimeOrI18nDesc(CarpetRule<?> rule, String name) {
+        String rt = getRuntimeCarpetDesc(rule);
+        if (rt != null && !rt.isBlank()) return stripFormattingCodes(joinDescAndExtra(rt, getRuntimeCarpetExtras(rule)));
+        for (String pfx : RULE_DESC_PREFIXES) {
+            String key = pfx + ".rule." + name + ".desc";
+            if (I18n.hasTranslation(key)) return stripFormattingCodes(I18n.translate(key));
+        }
+        return null;
+    }
+
     private String getLocalizedDescription(CarpetRule<?> rule) {
         String name = rule.name(), k = name.toLowerCase(Locale.ROOT);
         String targetLang = ruleDetailForceJa ? "ja" : appLang;
@@ -6255,25 +6237,17 @@ public class CarpetGuiScreen extends Screen {
             String tr = CarpetGuiTranslations.getDescription(name);
             if (tr != null && !tr.isBlank()) return stripFormattingCodes(tr);
             if (MOD_DESC_JA.containsKey(k)) return stripFormattingCodes(joinDescAndExtra(MOD_DESC_JA.get(k), MOD_EXTRA_JA.get(k)));
-            String rt = getRuntimeCarpetDesc(rule);
-            if (rt != null && !rt.isBlank()) return stripFormattingCodes(joinDescAndExtra(rt, getRuntimeCarpetExtras(rule)));
-            for (String pfx : new String[]{"carpet", "carpettisaddition", "cca", "gca", "igny", "minitweaks"}) {
-                String key = pfx + ".rule." + name + ".desc";
-                if (I18n.hasTranslation(key)) return stripFormattingCodes(I18n.translate(key));
-            }
+            String fallback = getRuntimeOrI18nDesc(rule, name);
+            if (fallback != null) return fallback;
             if (MOD_DESC_EN.containsKey(k)) return stripFormattingCodes(joinDescAndExtra(MOD_DESC_EN.get(k), MOD_EXTRA_EN.get(k)));
             if (MOD_DESC_ZH.containsKey(k)) return stripFormattingCodes(joinDescAndExtra(MOD_DESC_ZH.get(k), MOD_EXTRA_ZH.get(k)));
             return stripFormattingCodes(CarpetGuiTranslations.getRuleName(name));
         }
-        if ("en".equals(targetLang)) {
-            if (MOD_DESC_EN.containsKey(k)) return stripFormattingCodes(joinDescAndExtra(MOD_DESC_EN.get(k), MOD_EXTRA_EN.get(k)));
+        if ("en".equals(targetLang) && MOD_DESC_EN.containsKey(k)) {
+            return stripFormattingCodes(joinDescAndExtra(MOD_DESC_EN.get(k), MOD_EXTRA_EN.get(k)));
         }
-        String rt = getRuntimeCarpetDesc(rule);
-        if (rt != null && !rt.isBlank()) return stripFormattingCodes(joinDescAndExtra(rt, getRuntimeCarpetExtras(rule)));
-        for (String pfx : new String[]{"carpet", "carpettisaddition", "cca", "gca", "igny", "minitweaks"}) {
-            String key = pfx + ".rule." + name + ".desc";
-            if (I18n.hasTranslation(key)) return stripFormattingCodes(I18n.translate(key));
-        }
+        String fallback = getRuntimeOrI18nDesc(rule, name);
+        if (fallback != null) return fallback;
         if (MOD_DESC_EN.containsKey(k)) return stripFormattingCodes(joinDescAndExtra(MOD_DESC_EN.get(k), MOD_EXTRA_EN.get(k)));
         String tr = CarpetGuiTranslations.getDescription(name);
         if (tr != null && !tr.isBlank()) return stripFormattingCodes(tr);

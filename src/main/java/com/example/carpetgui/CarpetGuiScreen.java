@@ -94,6 +94,7 @@ public class CarpetGuiScreen extends Screen {
     private static final Identifier TEX_SLIDER_KNOB = Identifier.of("carpetgui", "dynamic/slider_knob");
     private static final Identifier TEX_GLASS_FILL = Identifier.of("carpetgui", "dynamic/glass_fill");
     private static final Identifier TEX_GLASS_BORDER = Identifier.of("carpetgui", "dynamic/glass_border");
+    private static final Identifier TEX_GLASS_LIQUID = Identifier.of("carpetgui", "dynamic/glass_liquid");
     private static final Identifier TEX_STAR_OFF = Identifier.of("carpetgui", "dynamic/star_off");
     private static final Identifier TEX_STAR_ON = Identifier.of("carpetgui", "dynamic/star_on");
     private static final Identifier TEX_RESET = Identifier.of("carpetgui", "dynamic/reset_icon");
@@ -3223,6 +3224,7 @@ public class CarpetGuiScreen extends Screen {
         registerSmoothTex(mc, TEX_SLIDER_KNOB, buildSliderKnobImage(SLIDER_KNOB_TEX_SIZE));
         registerSmoothTex(mc, TEX_GLASS_FILL, buildGlassImage(ROUND_TEX_SIZE, ROUND_TEX_CORNER, false));
         registerSmoothTex(mc, TEX_GLASS_BORDER, buildGlassImage(ROUND_TEX_SIZE, ROUND_TEX_CORNER, true));
+        registerSmoothTex(mc, TEX_GLASS_LIQUID, buildLiquidGlassImage(ROUND_TEX_SIZE, ROUND_TEX_CORNER));
         registerSmoothTex(mc, TEX_STAR_OFF, buildStarImage(ICON_TEX_SIZE, false));
         registerSmoothTex(mc, TEX_STAR_ON, buildStarImage(ICON_TEX_SIZE, true));
         registerSmoothTex(mc, TEX_RESET, buildResetIconImage(ICON_TEX_SIZE));
@@ -3255,6 +3257,63 @@ public class CarpetGuiScreen extends Screen {
         mc.getTextureManager().registerTexture(id, tex);
         tex.setFilter(true, false);
         return tex;
+    }
+
+    private static NativeImage buildLiquidGlassImage(int size, int cornerR) {
+        NativeImage img = new NativeImage(size, size, true);
+        double half = (size - 1.0) / 2.0, r = cornerR - 2.5, b = half - r - 1.5, aa = 2.6;
+        // 対角線方向のフレネル光（左上メイン＋右下サブ）で角丸に沿ったLiquid Glass感を表現
+        double lx = -0.62, ly = -0.78;
+        for (int y = 0; y < size; y++) {
+            double ny = y / (double) (size - 1);
+            for (int x = 0; x < size; x++) {
+                double dx = x - half, dy = y - half;
+                double qx = Math.abs(dx) - b, qy = Math.abs(dy) - b;
+                double ox = Math.max(0.0, qx), oy = Math.max(0.0, qy);
+                double outLen = Math.hypot(ox, oy);
+                double dist = outLen + Math.min(0.0, Math.max(qx, qy)) - r;
+
+                // 角丸SDFの内側マスク（はみ出しゼロ）
+                double mask = clamp01(0.5 - dist / aa);
+                if (mask <= 0.001) {
+                    img.setColorArgb(x, y, 0x00FFFFFF);
+                    continue;
+                }
+
+                // SDF外向き法線を近似
+                double nx, nny;
+                if (outLen > 1e-4) {
+                    nx = (ox / outLen) * (dx >= 0 ? 1.0 : -1.0);
+                    nny = (oy / outLen) * (dy >= 0 ? 1.0 : -1.0);
+                } else if (qx > qy) {
+                    nx = dx >= 0 ? 1.0 : -1.0; nny = 0.0;
+                } else {
+                    nx = 0.0; nny = dy >= 0 ? 1.0 : -1.0;
+                }
+
+                double edgeDist = Math.max(0.0, -dist);
+                // 外縁の極細スペキュラー（ガラスの厚みのハイライト）
+                double crispRim = Math.exp(-Math.pow((edgeDist - 1.6) / 2.2, 2.0));
+                // 内側へ柔らかく広がる屈折ベベル
+                double innerBevel = Math.exp(-edgeDist / 10.5);
+
+                // 光の当たり方：左上と右下の対角コーナーに強い反射、側面は控えめ
+                double dot = nx * lx + nny * ly;
+                double primaryGloss = Math.pow(clamp01(dot * 0.55 + 0.45), 2.1);
+                double backBounce = Math.pow(clamp01(-dot * 0.5 + 0.35), 2.6) * 0.45;
+                double dirFactor = clamp01(primaryGloss + backBounce);
+
+                // 上部の非常に淡い曲面的グロウ
+                double topSheen = Math.exp(-ny * 3.8) * 0.22 * clamp01(1.0 - Math.abs(dx) / (half * 1.15) * 0.25);
+
+                double a = mask * (crispRim * (0.30 + 0.70 * dirFactor) * 0.90
+                        + innerBevel * (0.08 + 0.32 * dirFactor) * 0.55
+                        + topSheen);
+                int alpha = clampByte((int) Math.round(clamp01(a) * 255.0));
+                img.setColorArgb(x, y, (alpha << 24) | 0x00FFFFFF);
+            }
+        }
+        return img;
     }
 
     private static NativeImage buildGlassImage(int size, int cornerR, boolean border) {
@@ -6732,20 +6791,12 @@ public class CarpetGuiScreen extends Screen {
         int effFill = (uiGlassOpacity == 1.0f) ? fill : scaleAlpha(fill, uiGlassOpacity);
         int effBorder = (uiBorderOpacity == 1.0f) ? border : scaleAlpha(border, uiBorderOpacity);
         drawNineSlice(ctx, TEX_GLASS_FILL, x, y, w, h, effR, effFill);
-        // ガラス感（光沢グラデーション＋上部リムライト＋下部シャドウ）
-        if (uiGlassFeel > 0.01f && w >= 12 && h >= 10 && (effFill >>> 24) > 0) {
-            int pad = Math.max(2, Math.min(w / 4, effR));
-            int gx1 = x + pad, gx2 = x + w - pad;
-            if (gx2 > gx1) {
-                int sheenH = Math.max(2, Math.min(h - 2, Math.round(h * 0.46f)));
-                int topAlpha = clampByte(Math.round(48 * uiGlassFeel));
-                int rimAlpha = clampByte(Math.round(82 * uiGlassFeel));
-                int shadeAlpha = clampByte(Math.round(38 * uiGlassFeel));
-                ctx.fillGradient(gx1, y + 1, gx2, y + 1 + sheenH, (topAlpha << 24) | 0x00FFFFFF, 0x00FFFFFF);
-                ctx.fill(gx1, y + 1, gx2, y + 2, (rimAlpha << 24) | 0x00FFFFFF);
-                if (h >= 14) {
-                    ctx.fill(gx1, y + h - 2, gx2, y + h - 1, (shadeAlpha << 24));
-                }
+        // Liquid Glass オーバーレイ（角丸SDFに沿った屈折ハイライト＋対角スペキュラー）
+        if (uiGlassFeel > 0.01f && w >= 6 && h >= 6 && (effFill >>> 24) > 0) {
+            float fillFactor = Math.min(1.0f, ((effFill >>> 24) & 0xFF) / 140.0f);
+            int liquidAlpha = clampByte(Math.round(165.0f * uiGlassFeel * (0.35f + 0.65f * fillFactor)));
+            if (liquidAlpha > 1) {
+                drawNineSlice(ctx, TEX_GLASS_LIQUID, x, y, w, h, effR, (liquidAlpha << 24) | 0x00FFFFFF);
             }
         }
         if ((effBorder >>> 24) > 0) drawNineSlice(ctx, TEX_GLASS_BORDER, x, y, w, h, effR, effBorder);

@@ -128,6 +128,7 @@ public class CarpetGuiScreen extends Screen {
     private static boolean playerSpawnAtLastPos = false;
     private record BotPos(double x, double y, double z, float yaw, float pitch, String dim) {}
     private static final Map<String, BotPos> BOT_LAST_POS = new LinkedHashMap<>();
+    private static final int MAX_BOT_HISTORY = 100;
     private static final List<String> RECENT_BOT_NAMES = new ArrayList<>();
     private static final Map<Integer, List<String>> BOT_GROUPS = new LinkedHashMap<>();
     private static boolean ruleDetailForceJa = false;
@@ -3558,7 +3559,7 @@ public class CarpetGuiScreen extends Screen {
 
     private void layoutPlayerModal() {
         this.playerModalW = Math.min(238, Math.max(212, this.width - 20));
-        this.playerModalH = Math.min(220, Math.max(206, this.height - 12));
+        this.playerModalH = Math.min(236, Math.max(222, this.height - 12));
         int baseX = (this.width - this.playerModalW) / 2;
         int baseY = (this.height - this.playerModalH) / 2;
         int maxX = Math.max(4, this.width - this.playerModalW - 4);
@@ -3669,7 +3670,7 @@ public class CarpetGuiScreen extends Screen {
         if (name == null || name.isEmpty()) return;
         RECENT_BOT_NAMES.remove(name);
         RECENT_BOT_NAMES.add(0, name);
-        while (RECENT_BOT_NAMES.size() > 30) RECENT_BOT_NAMES.remove(RECENT_BOT_NAMES.size() - 1);
+        while (RECENT_BOT_NAMES.size() > MAX_BOT_HISTORY) RECENT_BOT_NAMES.remove(RECENT_BOT_NAMES.size() - 1);
     }
 
     private boolean captureBotPosition(String targetName) {
@@ -3712,7 +3713,7 @@ public class CarpetGuiScreen extends Screen {
                 }
             }
         }
-        while (RECENT_BOT_NAMES.size() > 30) { RECENT_BOT_NAMES.remove(RECENT_BOT_NAMES.size() - 1); changed = true; }
+        while (RECENT_BOT_NAMES.size() > MAX_BOT_HISTORY) { RECENT_BOT_NAMES.remove(RECENT_BOT_NAMES.size() - 1); changed = true; }
         if (changed) saveSettingsToDisk();
     }
 
@@ -4019,14 +4020,28 @@ public class CarpetGuiScreen extends Screen {
         drawMiniResetBtn(ctx, this.playerTickRstX, this.playerTickRstY, sliderDef, mx, my);
 
         int cx = this.playerInputX;
-        int maxR = this.playerHistBtnX - 4;
+        int row = 0;
+        int maxR0 = this.playerHistBtnX - 4;
+        int maxR1 = this.playerInputX + this.playerInputW;
+        int rowStepY = this.playerChipH + 3;
         for (String rn : RECENT_BOT_NAMES) {
             int cw = Math.min(62, textWidth(rn) + 10);
-            if (cx + cw > maxR) break;
-            boolean ch = !this.draggingPlayerModal && isInside(mx, my, cx, this.playerChipY, cw, this.playerChipH);
-            drawGlassBox(ctx, cx, this.playerChipY, cw, this.playerChipH, 4,
+            int maxR = (row == 0) ? maxR0 : maxR1;
+            if (cx + cw > maxR) {
+                if (row == 0) {
+                    row = 1;
+                    cx = this.playerInputX;
+                    maxR = maxR1;
+                    if (cx + cw > maxR) break;
+                } else {
+                    break;
+                }
+            }
+            int cy = this.playerChipY + row * rowStepY;
+            boolean ch = !this.draggingPlayerModal && isInside(mx, my, cx, cy, cw, this.playerChipH);
+            drawGlassBox(ctx, cx, cy, cw, this.playerChipH, 4,
                     ch ? 0x802C3A4E : 0x4C1C2432, ch ? 0xCC7CC4FF : 0x58DCE8F8);
-            drawSmoothCenteredText(ctx, trimSmoothText(rn, cw - 6, true), cx + cw * 0.5f, this.playerChipY + 2.5f, ch ? 0xFFFFFFFF : 0xFFC6D0DE);
+            drawSmoothCenteredText(ctx, trimSmoothText(rn, cw - 6, true), cx + cw * 0.5f, cy + 2.5f, ch ? 0xFFFFFFFF : 0xFFC6D0DE);
             cx += cw + 3;
         }
         String histLbl = RECENT_BOT_NAMES.isEmpty() ? trUi("履歴", "Hist") : String.format(Locale.ROOT, "%s(%d)", trUi("履歴", "Hist"), RECENT_BOT_NAMES.size());
@@ -4226,11 +4241,26 @@ public class CarpetGuiScreen extends Screen {
             playSfx(UiSfx.TAP);
             return true;
         }
-        int cx = this.playerInputX, maxR = this.playerHistBtnX - 4;
+        int cx = this.playerInputX;
+        int row = 0;
+        int maxR0 = this.playerHistBtnX - 4;
+        int maxR1 = this.playerInputX + this.playerInputW;
+        int rowStepY = this.playerChipH + 3;
         for (String rn : RECENT_BOT_NAMES) {
             int cw = Math.min(62, textWidth(rn) + 10);
-            if (cx + cw > maxR) break;
-            if (isInside(mx, my, cx, this.playerChipY, cw, this.playerChipH)) {
+            int maxR = (row == 0) ? maxR0 : maxR1;
+            if (cx + cw > maxR) {
+                if (row == 0) {
+                    row = 1;
+                    cx = this.playerInputX;
+                    maxR = maxR1;
+                    if (cx + cw > maxR) break;
+                } else {
+                    break;
+                }
+            }
+            int cy = this.playerChipY + row * rowStepY;
+            if (isInside(mx, my, cx, cy, cw, this.playerChipH)) {
                 if (this.playerNameField != null) this.playerNameField.setText(rn);
                 lastBotName = rn;
                 playSfx(UiSfx.TAP);

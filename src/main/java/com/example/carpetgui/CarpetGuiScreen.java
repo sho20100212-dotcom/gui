@@ -3277,9 +3277,8 @@ public class CarpetGuiScreen extends Screen {
 
     private static NativeImage buildLiquidGlassImage(int size, int cornerR) {
         NativeImage img = new NativeImage(size, size, true);
-        double half = (size - 1.0) / 2.0, r = cornerR - 2.5, b = half - r - 1.5, aa = 2.4;
-        // 添付参考画像に合わせたカプセル型Liquid Glassハイライト：
-        // 外縁のシャープな白リム＋角を包み込む太めの対角グロス＋淡い上部フロスト
+        double half = (size - 1.0) / 2.0, r = cornerR - 2.5, b = half - r - 1.5, aa = 2.5;
+        // 128pxテクスチャが画面上では約1/6に縮小されるため、太めのスペキュラー幅で確実に視認できるLiquid Glassに
         double lx = -0.78, ly = -0.62;
         for (int y = 0; y < size; y++) {
             double ny = y / (double) (size - 1);
@@ -3307,28 +3306,22 @@ public class CarpetGuiScreen extends Screen {
                 }
 
                 double edgeDist = Math.max(0.0, -dist);
-                // 1) 外周をぐるっと囲むクリスプなガラス輪郭（上下・左の縁も綺麗に光る）
-                double hairline = Math.exp(-Math.pow((edgeDist - 1.0) / 1.4, 2.0));
-                // 2) 角丸のカーブに沿って少し厚みを持たせた屈折ハイライト
-                double thickRim = Math.exp(-Math.pow((edgeDist - 4.0) / 4.2, 2.0));
-                // 3) 内側へ溶ける柔らかなフロスト光沢
-                double softGlow = Math.exp(-edgeDist / 13.0);
+                // 外縁のしっかり光るガラスリム（縮小後もしっかり1px以上残る幅）
+                double outerRim = clamp01(1.0 - Math.max(0.0, edgeDist - 2.0) / 8.5);
+                // 角丸のカーブに沿って厚く光る屈折バンド
+                double glassBand = Math.exp(-Math.pow((edgeDist - 7.5) / 8.5, 2.0));
+                // 表面全体にわずかに乗るフロスト光沢
+                double topFrost = Math.exp(-ny * 2.8) * 0.24;
 
-                // 光の向き：左〜左上カーブ強め＋右下カーブへ回り込む反射光＋上部控えめ
                 double dot = nx * lx + nny * ly;
-                double primary = Math.pow(clamp01(dot * 0.58 + 0.52), 1.7);
-                double opposite = Math.pow(clamp01(-dot * 0.50 + 0.30), 2.4) * 0.52;
-                double verticalEdge = Math.pow(Math.abs(nny), 2.0) * 0.34;
-                double dir = clamp01(primary + opposite + verticalEdge);
-
-                // ガラス面全体のわずかなフロスト感
-                double frost = 0.07 + Math.exp(-ny * 3.0) * 0.14;
+                double primary = Math.pow(clamp01(dot * 0.62 + 0.50), 1.45);
+                double opposite = Math.pow(clamp01(-dot * 0.55 + 0.35), 2.1) * 0.65;
+                double edgeWrap = 0.32 + 0.68 * clamp01(primary + opposite);
 
                 double a = mask * (
-                        hairline * (0.48 + 0.52 * dir) * 0.96
-                        + thickRim * (0.14 + 0.86 * dir) * 0.42
-                        + softGlow * (0.06 + 0.35 * dir) * 0.28
-                        + frost
+                        outerRim * (0.55 + 0.45 * edgeWrap)
+                        + glassBand * edgeWrap * 0.52
+                        + topFrost
                 );
                 int alpha = clampByte((int) Math.round(clamp01(a) * 255.0));
                 img.setColorArgb(x, y, (alpha << 24) | 0x00FFFFFF);
@@ -3337,10 +3330,10 @@ public class CarpetGuiScreen extends Screen {
         return img;
     }
 
-    // ガラス縁のすぐ内側に厚みを出すための薄い暗部ベベル（レンズ的な立体感）
+    // ガラス縁の内側に厚みを出す暗部ベベル（縮小後もしっかり立体感が出る幅）
     private static NativeImage buildLiquidGlassShadeImage(int size, int cornerR) {
         NativeImage img = new NativeImage(size, size, true);
-        double half = (size - 1.0) / 2.0, r = cornerR - 2.5, b = half - r - 1.5, aa = 2.4;
+        double half = (size - 1.0) / 2.0, r = cornerR - 2.5, b = half - r - 1.5, aa = 2.5;
         for (int y = 0; y < size; y++) {
             for (int x = 0; x < size; x++) {
                 double dx = x - half, dy = y - half;
@@ -3355,10 +3348,9 @@ public class CarpetGuiScreen extends Screen {
                     continue;
                 }
                 double edgeDist = Math.max(0.0, -dist);
-                // 縁から少し内側（2〜14px）だけにうっすら暗部を入れてガラスの厚みを強調
-                double band = Math.exp(-Math.pow((edgeDist - 7.5) / 6.2, 2.0));
-                double bottomBias = 0.65 + 0.35 * clamp01((dy / half) * 0.5 + 0.5);
-                int alpha = clampByte((int) Math.round(mask * band * bottomBias * 0.62 * 255.0));
+                double band = Math.exp(-Math.pow((edgeDist - 15.0) / 11.5, 2.0));
+                double bottomBias = 0.55 + 0.45 * clamp01((dy / half) * 0.5 + 0.5);
+                int alpha = clampByte((int) Math.round(mask * band * bottomBias * 0.78 * 255.0));
                 img.setColorArgb(x, y, (alpha << 24));
             }
         }
@@ -6842,11 +6834,11 @@ public class CarpetGuiScreen extends Screen {
         int effFill = (uiGlassOpacity == 1.0f) ? fill : scaleAlpha(fill, uiGlassOpacity);
         int effBorder = (uiBorderOpacity == 1.0f) ? border : scaleAlpha(border, uiBorderOpacity);
         drawNineSlice(ctx, TEX_GLASS_FILL, x, y, w, h, effR, effFill);
-        // Liquid Glass オーバーレイ（内側暗部ベベルで厚み＋外周SDFに沿った高光沢リム）
+        if ((effBorder >>> 24) > 0) drawNineSlice(ctx, TEX_GLASS_BORDER, x, y, w, h, effR, effBorder);
+        // Liquid Glass オーバーレイを枠線の上に重ねて、縮小後もはっきり光るカプセル型リムと厚みを出す
         if (uiGlassFeel > 0.01f && w >= 6 && h >= 6 && (effFill >>> 24) > 0) {
-            float fillFactor = Math.min(1.0f, ((effFill >>> 24) & 0xFF) / 130.0f);
-            int shadeAlpha = clampByte(Math.round(115.0f * uiGlassFeel * (0.40f + 0.60f * fillFactor)));
-            int liquidAlpha = clampByte(Math.round(205.0f * uiGlassFeel * (0.35f + 0.65f * fillFactor)));
+            int shadeAlpha = clampByte(Math.round(150.0f * uiGlassFeel));
+            int liquidAlpha = clampByte(Math.round(235.0f * uiGlassFeel));
             if (shadeAlpha > 1) {
                 drawNineSlice(ctx, TEX_GLASS_LIQUID_SHADE, x, y, w, h, effR, (shadeAlpha << 24));
             }
@@ -6854,7 +6846,6 @@ public class CarpetGuiScreen extends Screen {
                 drawNineSlice(ctx, TEX_GLASS_LIQUID, x, y, w, h, effR, (liquidAlpha << 24) | 0x00FFFFFF);
             }
         }
-        if ((effBorder >>> 24) > 0) drawNineSlice(ctx, TEX_GLASS_BORDER, x, y, w, h, effR, effBorder);
     }
 
     private void drawIcon(DrawContext ctx, Identifier tex, int x, int y, int sz, int col) {

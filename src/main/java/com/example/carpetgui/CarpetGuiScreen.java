@@ -85,6 +85,7 @@ public class CarpetGuiScreen extends Screen {
     private static final int ICON_TEX_SIZE = 48, ROUND_TEX_SIZE = 128, ROUND_TEX_CORNER = 48;
     private static final int WHEEL_TEX_SIZE = 256, WHEEL_RING_TEX_SIZE = 48;
     private static final int PICKER_BAR_TEX_W = 160, PICKER_BAR_TEX_H = 24;
+    private static final int THUMB_TEX_W = 32, THUMB_TEX_H = 52;
     private static final int PICKER_ITEM_H = 13;
     private static final int BG_ITEM_H = 14;
 
@@ -104,6 +105,7 @@ public class CarpetGuiScreen extends Screen {
     private static final Identifier TEX_TRI_RIGHT = Identifier.of("carpetgui", "dynamic/tri_right");
     private static final Identifier TEX_COLOR_WHEEL = Identifier.of("carpetgui", "dynamic/color_wheel");
     private static final Identifier TEX_WHEEL_RING = Identifier.of("carpetgui", "dynamic/wheel_ring");
+    private static final Identifier TEX_SLIDER_THUMB = Identifier.of("carpetgui", "dynamic/slider_thumb");
     private static final Identifier TEX_PICKER_BRIGHT = Identifier.of("carpetgui", "dynamic/picker_bright");
     private static final Identifier TEX_PICKER_ALPHA = Identifier.of("carpetgui", "dynamic/picker_alpha");
     private static final Identifier TEX_CUSTOM_BG = Identifier.of("carpetgui", "dynamic/custom_bg");
@@ -111,7 +113,6 @@ public class CarpetGuiScreen extends Screen {
     private static final Identifier TEX_DISSOLVE = Identifier.of("carpetgui", "dynamic/dissolve_frame");
 
     private static boolean uiTexturesReady = false, pickerTexturesReady = false;
-    private static final Map<Identifier, NativeImage> PREWARMED_UI_IMAGES = new ConcurrentHashMap<>();
     private static NativeImage pickerBrightImg, pickerAlphaImg;
     private static NativeImageBackedTexture pickerBrightTex, pickerAlphaTex;
 
@@ -178,12 +179,18 @@ public class CarpetGuiScreen extends Screen {
     private static int uiCloseAnimMode = 0; // 0: ディゾルブ, 1: フェード, 2: オフ
     private static float uiCloseAnimSpeed = 1.0f;
     private static boolean toastEnabled = true;
+    // ガラスUIテーマ調整
+    private static float uiGlassOpacity = 1.0f;      // 0.25f .. 1.60f
+    private static float uiBorderOpacity = 1.0f;     // 0.00f .. 1.60f
+    private static float uiCornerRadiusScale = 1.0f; // 0.00f .. 1.80f
+    private static float uiFontScale = 1.0f;         // 0.80f .. 1.25f
     private static String selectedBgmKey = "";
     private static final List<String> AVAILABLE_BGMS = new ArrayList<>();
 
     // 「設定」モーダル内のタブ定義
     private enum SettingsTab {
         COLOR("カラー", "Color"),
+        THEME("テーマ", "Theme"),
         LANG("言語", "Lang"),
         SOUND("サウンド", "Sound"),
         BG("背景", "BG"),
@@ -465,6 +472,16 @@ public class CarpetGuiScreen extends Screen {
     private int otherResetBtnX, otherResetBtnY, otherResetBtnW, otherResetBtnH;
     private int otherDoneBtnX, otherDoneBtnY, otherDoneBtnW, otherDoneBtnH;
     private boolean draggingUiSpeed = false, draggingSubchunkWidth = false;
+    private boolean draggingThemeGlass = false, draggingThemeBorder = false, draggingThemeRadius = false, draggingThemeFont = false, draggingThemeBlur = false;
+    private int themeGlassBarX, themeGlassBarY, themeGlassBarW, themeGlassBarH, themeGlassRstX, themeGlassRstY;
+    private int themeBorderBarX, themeBorderBarY, themeBorderBarW, themeBorderBarH, themeBorderRstX, themeBorderRstY;
+    private int themeRadiusBarX, themeRadiusBarY, themeRadiusBarW, themeRadiusBarH, themeRadiusRstX, themeRadiusRstY;
+    private int themeFontBarX, themeFontBarY, themeFontBarW, themeFontBarH, themeFontRstX, themeFontRstY;
+    private int themeBlurBarX, themeBlurBarY, themeBlurBarW, themeBlurBarH, themeBlurRstX, themeBlurRstY;
+    private final int[] themePresetX = new int[6], themePresetW = new int[6];
+    private int themePresetY, themePresetH;
+    private int themeResetBtnX, themeResetBtnY, themeResetBtnW, themeResetBtnH;
+    private int themeCloseBtnX, themeCloseBtnY, themeCloseBtnW, themeCloseBtnH;
     private record ToastEntry(String text, int accentCol, long createdMs, long durationMs) {}
     private final List<ToastEntry> activeToasts = new ArrayList<>();
     private int langCloseBtnX, langCloseBtnY, langCloseBtnW, langCloseBtnH;
@@ -670,7 +687,7 @@ public class CarpetGuiScreen extends Screen {
 
     // 1:1解像度＋2xスーパーサンプリングによる細身フォント描画
     private static final class SmoothFont {
-        private static final int ATLAS_SIZE = 1024, SS = 2, PAD_1X = 1;
+        private static final int ATLAS_SIZE = 2048, SS = 2, PAD_1X = 1;
         private static final float BASE_GUI_FONT_SIZE = 6.4f;
 
         private static final class AtlasPage {
@@ -698,9 +715,7 @@ public class CarpetGuiScreen extends Screen {
         private static boolean available = false, customFontChecked = false;
         private static double builtGuiScale = -1.0;
         private static int scratchSize = 128, originX = 32, originY = 92;
-        private static volatile Font customFontBase = null;
-        private static volatile List<Font> prewarmedLatinBase = null;
-        private static volatile List<Font> prewarmedCjkBase = null;
+        private static Font customFontBase = null;
         private static final List<Font> LATIN_CHAIN = new ArrayList<>(), CJK_CHAIN = new ArrayList<>();
         private static final List<AtlasPage> PAGES = new ArrayList<>();
         private static final Map<Integer, Glyph> GLYPHS = new HashMap<>();
@@ -759,38 +774,10 @@ public class CarpetGuiScreen extends Screen {
             } catch (Throwable ignored) { available = false; return false; }
         }
 
-        private static List<Font> resolveLatinBaseFonts() {
-            List<Font> out = new ArrayList<>();
-            for (String n : new String[]{"Inter", "MiSans", "HarmonyOS Sans", "SF Pro Text", "SF Pro Display",
-                    "Noto Sans", "Roboto", "Aptos", "BIZ UDPGothic", "Yu Gothic UI Semilight", "Yu Gothic",
-                    "Hiragino Sans", "Yu Gothic UI", "Segoe UI Semilight", "Segoe UI", "Arial"}) {
-                Font f = new Font(n, Font.PLAIN, 1);
-                if (f.getFamily().equalsIgnoreCase(n)) {
-                    out.add(f);
-                    if (out.size() >= 2) break;
-                }
-            }
-            return out;
-        }
-
-        private static List<Font> resolveCjkBaseFonts() {
-            List<Font> out = new ArrayList<>();
-            for (String n : new String[]{"BIZ UDPGothic", "Noto Sans JP", "Noto Sans CJK JP", "Hiragino Sans",
-                    "Yu Gothic UI Semilight", "Yu Gothic", "Yu Gothic UI", "Meiryo UI", "Meiryo", "MS UI Gothic"}) {
-                Font f = new Font(n, Font.PLAIN, 1);
-                if (f.getFamily().equalsIgnoreCase(n)) {
-                    out.add(f);
-                    if (out.size() >= 2) break;
-                }
-            }
-            return out;
-        }
-
-        static void prewarmAwtSubsystem() {
+        static synchronized void prewarmAwtSubsystem() {
             try {
                 loadCustomFontIfPresent();
-                prewarmedLatinBase = resolveLatinBaseFonts();
-                prewarmedCjkBase = resolveCjkBaseFonts();
+                new Font(Font.SANS_SERIF, Font.PLAIN, 12).getFamily();
             } catch (Throwable ignored) {}
         }
 
@@ -800,12 +787,23 @@ public class CarpetGuiScreen extends Screen {
                 Font f = customFontBase.deriveFont(Font.PLAIN, bakePx);
                 LATIN_CHAIN.add(f); CJK_CHAIN.add(f);
             }
-            List<Font> latBase = prewarmedLatinBase;
-            if (latBase == null) latBase = resolveLatinBaseFonts();
-            for (Font f : latBase) LATIN_CHAIN.add(f.deriveFont(Font.PLAIN, bakePx));
-            List<Font> cjkBase = prewarmedCjkBase;
-            if (cjkBase == null) cjkBase = resolveCjkBaseFonts();
-            for (Font f : cjkBase) CJK_CHAIN.add(f.deriveFont(Font.PLAIN, bakePx));
+            for (String n : new String[]{"Inter", "MiSans", "HarmonyOS Sans", "SF Pro Text", "SF Pro Display",
+                    "Noto Sans", "Roboto", "Aptos", "BIZ UDPGothic", "Yu Gothic UI Semilight", "Yu Gothic",
+                    "Hiragino Sans", "Yu Gothic UI", "Segoe UI Semilight", "Segoe UI", "Arial"}) {
+                Font f = new Font(n, Font.PLAIN, 1);
+                if (f.getFamily().equalsIgnoreCase(n)) {
+                    LATIN_CHAIN.add(f.deriveFont(Font.PLAIN, bakePx));
+                    if (LATIN_CHAIN.size() >= 2) break;
+                }
+            }
+            for (String n : new String[]{"BIZ UDPGothic", "Noto Sans JP", "Noto Sans CJK JP", "Hiragino Sans",
+                    "Yu Gothic UI Semilight", "Yu Gothic", "Yu Gothic UI", "Meiryo UI", "Meiryo", "MS UI Gothic"}) {
+                Font f = new Font(n, Font.PLAIN, 1);
+                if (f.getFamily().equalsIgnoreCase(n)) {
+                    CJK_CHAIN.add(f.deriveFont(Font.PLAIN, bakePx));
+                    if (CJK_CHAIN.size() >= 2) break;
+                }
+            }
             Font d1 = new Font(Font.SANS_SERIF, Font.PLAIN, 1).deriveFont(Font.PLAIN, bakePx);
             Font d2 = new Font(Font.DIALOG, Font.PLAIN, 1).deriveFont(Font.PLAIN, bakePx);
             LATIN_CHAIN.add(d1); LATIN_CHAIN.add(d2); CJK_CHAIN.add(d1); CJK_CHAIN.add(d2);
@@ -882,23 +880,25 @@ public class CarpetGuiScreen extends Screen {
 
         static float getCharWidth(char c, boolean title) {
             if (c == '\r' || c == '\n' || !ensureReady()) return 0f;
-            return (float) (getOrBake(c, title).advanceReal / builtGuiScale);
+            return (float) (getOrBake(c, title).advanceReal / builtGuiScale) * uiFontScale;
         }
 
         static float getWidth(String s, boolean title) {
             if (s == null || s.isEmpty() || !ensureReady()) return 0f;
             float w = 0f;
             for (int i = 0; i < s.length(); i++) { char c = s.charAt(i); if (c != '\r' && c != '\n') w += getOrBake(c, title).advanceReal; }
-            return (float) (w / builtGuiScale);
+            return (float) (w / builtGuiScale) * uiFontScale;
         }
 
         static void draw(DrawContext ctx, String s, float x, float y, int col, boolean title, boolean snap) {
             if (s == null || s.isEmpty() || !ensureReady() || ((col >>> 24) & 0xFF) == 0) return;
             ensureChars(s, title); uploadAllDirty();
             float sc = (float) builtGuiScale, inv = 1f / sc;
+            float fs = uiFontScale;
             ctx.getMatrices().push();
-            ctx.getMatrices().translate(snap ? Math.round(x * sc) * inv : x, snap ? Math.round((y + baselineOffsetGui) * sc) * inv : (y + baselineOffsetGui), 0f);
-            ctx.getMatrices().scale(inv, inv, 1f);
+            float ty = y + baselineOffsetGui - (fs - 1.0f) * 3.5f;
+            ctx.getMatrices().translate(snap ? Math.round(x * sc) * inv : x, snap ? Math.round(ty * sc) * inv : ty, 0f);
+            ctx.getMatrices().scale(inv * fs, inv * fs, 1f);
             float penX = 0f;
             for (int i = 0; i < s.length(); i++) {
                 char c = s.charAt(i); if (c == '\r' || c == '\n') continue;
@@ -2076,7 +2076,7 @@ public class CarpetGuiScreen extends Screen {
             }
             paused = false;
             if (bgmPlayMode == 2 && AVAILABLE_BGMS.size() > 1) {
-                selectedBgmKey = AVAILABLE_BGMS.get(ThreadLocalRandom.current().nextInt(AVAILABLE_BGMS.size()));
+                selectedBgmKey = AVAILABLE_BGMS.get(new Random().nextInt(AVAILABLE_BGMS.size()));
             }
             running = true;
             Thread t = new Thread(BgmEngine::runLoop, "CarpetGui-BGM");
@@ -2096,13 +2096,7 @@ public class CarpetGuiScreen extends Screen {
             if (bgmEnabled && (!running || playThread == null || !playThread.isAlive())) startIfNeeded();
         }
 
-        private static void selectOtherRandomBgm() {
-            List<String> pool = new ArrayList<>();
-            for (String k : AVAILABLE_BGMS) if (!k.equals(selectedBgmKey)) pool.add(k);
-            if (!pool.isEmpty()) selectedBgmKey = pool.get(ThreadLocalRandom.current().nextInt(pool.size()));
-        }
-
-        private static void requestTrackStep(int delta) {
+        static void requestNextTrack() {
             refreshBgmEntries();
             if (AVAILABLE_BGMS.isEmpty()) {
                 selectedBgmKey = "";
@@ -2110,22 +2104,32 @@ public class CarpetGuiScreen extends Screen {
                 return;
             }
             if (bgmPlayMode == 2 && AVAILABLE_BGMS.size() > 1) {
-                selectOtherRandomBgm();
+                List<String> pool = new ArrayList<>();
+                for (String k : AVAILABLE_BGMS) if (!k.equals(selectedBgmKey)) pool.add(k);
+                if (!pool.isEmpty()) selectedBgmKey = pool.get(new Random().nextInt(pool.size()));
             } else {
                 int idx = AVAILABLE_BGMS.indexOf(selectedBgmKey);
-                int base = (delta < 0) ? Math.max(0, idx) : idx;
-                int size = AVAILABLE_BGMS.size();
-                selectedBgmKey = AVAILABLE_BGMS.get((base + delta + size) % size);
+                selectedBgmKey = AVAILABLE_BGMS.get((idx + 1) % AVAILABLE_BGMS.size());
             }
             triggerSwitch();
         }
 
-        static void requestNextTrack() {
-            requestTrackStep(1);
-        }
-
         static void requestPrevTrack() {
-            requestTrackStep(-1);
+            refreshBgmEntries();
+            if (AVAILABLE_BGMS.isEmpty()) {
+                selectedBgmKey = "";
+                stopImmediate();
+                return;
+            }
+            if (bgmPlayMode == 2 && AVAILABLE_BGMS.size() > 1) {
+                List<String> pool = new ArrayList<>();
+                for (String k : AVAILABLE_BGMS) if (!k.equals(selectedBgmKey)) pool.add(k);
+                if (!pool.isEmpty()) selectedBgmKey = pool.get(new Random().nextInt(pool.size()));
+            } else {
+                int idx = Math.max(0, AVAILABLE_BGMS.indexOf(selectedBgmKey));
+                selectedBgmKey = AVAILABLE_BGMS.get((idx + AVAILABLE_BGMS.size() - 1) % AVAILABLE_BGMS.size());
+            }
+            triggerSwitch();
         }
 
         static void beginFadeOut() {
@@ -2145,9 +2149,12 @@ public class CarpetGuiScreen extends Screen {
         }
 
         private static void advanceTrackAfterNaturalEnd() {
-            if (AVAILABLE_BGMS.size() <= 1 || bgmPlayMode == 1) return;
+            if (AVAILABLE_BGMS.size() <= 1) return;
+            if (bgmPlayMode == 1) return;
             if (bgmPlayMode == 2) {
-                selectOtherRandomBgm();
+                List<String> pool = new ArrayList<>();
+                for (String k : AVAILABLE_BGMS) if (!k.equals(selectedBgmKey)) pool.add(k);
+                if (!pool.isEmpty()) selectedBgmKey = pool.get(new Random().nextInt(pool.size()));
             } else {
                 int idx = AVAILABLE_BGMS.indexOf(selectedBgmKey);
                 selectedBgmKey = AVAILABLE_BGMS.get((idx + 1) % AVAILABLE_BGMS.size());
@@ -2443,6 +2450,10 @@ public class CarpetGuiScreen extends Screen {
                 if (obj.has("keepFloatingPortals")) PortalItems.keepFloatingPortals = obj.get("keepFloatingPortals").getAsBoolean();
                 if (obj.has("uiCloseAnimSpeed")) uiCloseAnimSpeed = Math.max(0.5f, Math.min(2.0f, obj.get("uiCloseAnimSpeed").getAsFloat()));
                 if (obj.has("toastEnabled")) toastEnabled = obj.get("toastEnabled").getAsBoolean();
+                if (obj.has("uiGlassOpacity")) uiGlassOpacity = Math.max(0.25f, Math.min(1.60f, obj.get("uiGlassOpacity").getAsFloat()));
+                if (obj.has("uiBorderOpacity")) uiBorderOpacity = Math.max(0.00f, Math.min(1.60f, obj.get("uiBorderOpacity").getAsFloat()));
+                if (obj.has("uiCornerRadiusScale")) uiCornerRadiusScale = Math.max(0.00f, Math.min(1.80f, obj.get("uiCornerRadiusScale").getAsFloat()));
+                if (obj.has("uiFontScale")) uiFontScale = Math.max(0.80f, Math.min(1.25f, obj.get("uiFontScale").getAsFloat()));
                 for (ColorSlot s : ColorSlot.values()) {
                     Integer v = parseHexColor(obj, s.jsonKey);
                     if (v == null) v = parseHexColor(obj, s.legacyKey);
@@ -2523,6 +2534,10 @@ public class CarpetGuiScreen extends Screen {
             sb.append(",\n  \"keepFloatingPortals\": ").append(PortalItems.keepFloatingPortals);
             sb.append(",\n  \"uiCloseAnimSpeed\": ").append(String.format(Locale.ROOT, "%.3f", uiCloseAnimSpeed));
             sb.append(",\n  \"toastEnabled\": ").append(toastEnabled);
+            sb.append(",\n  \"uiGlassOpacity\": ").append(String.format(Locale.ROOT, "%.3f", uiGlassOpacity));
+            sb.append(",\n  \"uiBorderOpacity\": ").append(String.format(Locale.ROOT, "%.3f", uiBorderOpacity));
+            sb.append(",\n  \"uiCornerRadiusScale\": ").append(String.format(Locale.ROOT, "%.3f", uiCornerRadiusScale));
+            sb.append(",\n  \"uiFontScale\": ").append(String.format(Locale.ROOT, "%.3f", uiFontScale));
             for (ColorSlot s : ColorSlot.values()) {
                 sb.append(",\n  \"").append(s.jsonKey).append("\": \"").append(String.format(Locale.ROOT, "%08X", rawCol(s))).append("\"");
             }
@@ -2681,7 +2696,7 @@ public class CarpetGuiScreen extends Screen {
                     if (!e.key.equals(selectedBgKey)) pool.add(e);
                 }
                 if (pool.isEmpty()) return;
-                BgEntry entry = pool.get(ThreadLocalRandom.current().nextInt(pool.size()));
+                BgEntry entry = pool.get(new Random().nextInt(pool.size()));
                 BufferedImage src = null;
                 long lm = 0L;
                 if (entry.file != null) {
@@ -3034,7 +3049,6 @@ public class CarpetGuiScreen extends Screen {
             try {
                 CarpetGuiTranslations.getRuleName("");
                 SmoothFont.prewarmAwtSubsystem();
-                prewarmUiImagesAsync();
                 GlassSoundEngine.rebuildBankIfNeeded(false);
                 findExtensionSettingsManagersSync();
             } catch (Throwable ignored) {}
@@ -3181,51 +3195,27 @@ public class CarpetGuiScreen extends Screen {
         return ex;
     }
 
-    // 動的UIテクスチャ生成（CPU画像生成は起動時の裏スレッドで先行完了させる）
-    private static void prewarmUiImagesAsync() {
-        if (uiTexturesReady) return;
-        PREWARMED_UI_IMAGES.computeIfAbsent(TEX_TRACK_PILL, k -> buildPillImage(TOGGLE_TEX_W, TOGGLE_TEX_H, 0xFFFFFFFF));
-        PREWARMED_UI_IMAGES.computeIfAbsent(TEX_KNOB, k -> buildKnobImage(KNOB_TEX_SIZE));
-        PREWARMED_UI_IMAGES.computeIfAbsent(TEX_SLIDER_KNOB, k -> buildSliderKnobImage(SLIDER_KNOB_TEX_SIZE));
-        PREWARMED_UI_IMAGES.computeIfAbsent(TEX_GLASS_FILL, k -> buildGlassImage(ROUND_TEX_SIZE, ROUND_TEX_CORNER, false));
-        PREWARMED_UI_IMAGES.computeIfAbsent(TEX_GLASS_BORDER, k -> buildGlassImage(ROUND_TEX_SIZE, ROUND_TEX_CORNER, true));
-        PREWARMED_UI_IMAGES.computeIfAbsent(TEX_STAR_OFF, k -> buildStarImage(ICON_TEX_SIZE, false));
-        PREWARMED_UI_IMAGES.computeIfAbsent(TEX_STAR_ON, k -> buildStarImage(ICON_TEX_SIZE, true));
-        PREWARMED_UI_IMAGES.computeIfAbsent(TEX_RESET, k -> buildResetIconImage(ICON_TEX_SIZE));
-        PREWARMED_UI_IMAGES.computeIfAbsent(TEX_SEARCH, k -> buildSearchIconImage(ICON_TEX_SIZE));
-        PREWARMED_UI_IMAGES.computeIfAbsent(TEX_CLEAR, k -> buildClearIconImage(ICON_TEX_SIZE));
-        PREWARMED_UI_IMAGES.computeIfAbsent(TEX_ARROW_DOWN, k -> buildChevronIconImage(ICON_TEX_SIZE, false));
-        PREWARMED_UI_IMAGES.computeIfAbsent(TEX_ARROW_UP, k -> buildChevronIconImage(ICON_TEX_SIZE, true));
-        PREWARMED_UI_IMAGES.computeIfAbsent(TEX_TRI_LEFT, k -> buildTriangleIconImage(ICON_TEX_SIZE, true));
-        PREWARMED_UI_IMAGES.computeIfAbsent(TEX_TRI_RIGHT, k -> buildTriangleIconImage(ICON_TEX_SIZE, false));
-    }
-
-    private static NativeImage takePrewarmedOrBuild(Identifier id, java.util.function.Supplier<NativeImage> builder) {
-        NativeImage pre = PREWARMED_UI_IMAGES.remove(id);
-        return pre != null ? pre : builder.get();
-    }
-
+    // 動的UIテクスチャ生成
     private static void ensureUiTextures() {
         if (uiTexturesReady) return;
         uiTexturesReady = true;
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc == null || mc.getTextureManager() == null) return;
 
-        registerSmoothTex(mc, TEX_TRACK_PILL, takePrewarmedOrBuild(TEX_TRACK_PILL, () -> buildPillImage(TOGGLE_TEX_W, TOGGLE_TEX_H, 0xFFFFFFFF)));
-        registerSmoothTex(mc, TEX_KNOB, takePrewarmedOrBuild(TEX_KNOB, () -> buildKnobImage(KNOB_TEX_SIZE)));
-        registerSmoothTex(mc, TEX_SLIDER_KNOB, takePrewarmedOrBuild(TEX_SLIDER_KNOB, () -> buildSliderKnobImage(SLIDER_KNOB_TEX_SIZE)));
-        registerSmoothTex(mc, TEX_GLASS_FILL, takePrewarmedOrBuild(TEX_GLASS_FILL, () -> buildGlassImage(ROUND_TEX_SIZE, ROUND_TEX_CORNER, false)));
-        registerSmoothTex(mc, TEX_GLASS_BORDER, takePrewarmedOrBuild(TEX_GLASS_BORDER, () -> buildGlassImage(ROUND_TEX_SIZE, ROUND_TEX_CORNER, true)));
-        registerSmoothTex(mc, TEX_STAR_OFF, takePrewarmedOrBuild(TEX_STAR_OFF, () -> buildStarImage(ICON_TEX_SIZE, false)));
-        registerSmoothTex(mc, TEX_STAR_ON, takePrewarmedOrBuild(TEX_STAR_ON, () -> buildStarImage(ICON_TEX_SIZE, true)));
-        registerSmoothTex(mc, TEX_RESET, takePrewarmedOrBuild(TEX_RESET, () -> buildResetIconImage(ICON_TEX_SIZE)));
-        registerSmoothTex(mc, TEX_SEARCH, takePrewarmedOrBuild(TEX_SEARCH, () -> buildSearchIconImage(ICON_TEX_SIZE)));
-        registerSmoothTex(mc, TEX_CLEAR, takePrewarmedOrBuild(TEX_CLEAR, () -> buildClearIconImage(ICON_TEX_SIZE)));
-        registerSmoothTex(mc, TEX_ARROW_DOWN, takePrewarmedOrBuild(TEX_ARROW_DOWN, () -> buildChevronIconImage(ICON_TEX_SIZE, false)));
-        registerSmoothTex(mc, TEX_ARROW_UP, takePrewarmedOrBuild(TEX_ARROW_UP, () -> buildChevronIconImage(ICON_TEX_SIZE, true)));
-        registerSmoothTex(mc, TEX_TRI_LEFT, takePrewarmedOrBuild(TEX_TRI_LEFT, () -> buildTriangleIconImage(ICON_TEX_SIZE, true)));
-        registerSmoothTex(mc, TEX_TRI_RIGHT, takePrewarmedOrBuild(TEX_TRI_RIGHT, () -> buildTriangleIconImage(ICON_TEX_SIZE, false)));
-        PREWARMED_UI_IMAGES.clear();
+        registerSmoothTex(mc, TEX_TRACK_PILL, buildPillImage(TOGGLE_TEX_W, TOGGLE_TEX_H, 0xFFFFFFFF));
+        registerSmoothTex(mc, TEX_KNOB, buildKnobImage(KNOB_TEX_SIZE));
+        registerSmoothTex(mc, TEX_SLIDER_KNOB, buildSliderKnobImage(SLIDER_KNOB_TEX_SIZE));
+        registerSmoothTex(mc, TEX_GLASS_FILL, buildGlassImage(ROUND_TEX_SIZE, ROUND_TEX_CORNER, false));
+        registerSmoothTex(mc, TEX_GLASS_BORDER, buildGlassImage(ROUND_TEX_SIZE, ROUND_TEX_CORNER, true));
+        registerSmoothTex(mc, TEX_STAR_OFF, buildStarImage(ICON_TEX_SIZE, false));
+        registerSmoothTex(mc, TEX_STAR_ON, buildStarImage(ICON_TEX_SIZE, true));
+        registerSmoothTex(mc, TEX_RESET, buildResetIconImage(ICON_TEX_SIZE));
+        registerSmoothTex(mc, TEX_SEARCH, buildSearchIconImage(ICON_TEX_SIZE));
+        registerSmoothTex(mc, TEX_CLEAR, buildClearIconImage(ICON_TEX_SIZE));
+        registerSmoothTex(mc, TEX_ARROW_DOWN, buildChevronIconImage(ICON_TEX_SIZE, false));
+        registerSmoothTex(mc, TEX_ARROW_UP, buildChevronIconImage(ICON_TEX_SIZE, true));
+        registerSmoothTex(mc, TEX_TRI_LEFT, buildTriangleIconImage(ICON_TEX_SIZE, true));
+        registerSmoothTex(mc, TEX_TRI_RIGHT, buildTriangleIconImage(ICON_TEX_SIZE, false));
     }
 
     private static void ensurePickerTextures() {
@@ -3235,6 +3225,7 @@ public class CarpetGuiScreen extends Screen {
         if (mc == null || mc.getTextureManager() == null) return;
         registerSmoothTex(mc, TEX_COLOR_WHEEL, buildColorWheelImage(WHEEL_TEX_SIZE));
         registerSmoothTex(mc, TEX_WHEEL_RING, buildWheelRingImage(WHEEL_RING_TEX_SIZE));
+        registerSmoothTex(mc, TEX_SLIDER_THUMB, buildSliderThumbImage(THUMB_TEX_W, THUMB_TEX_H));
 
         pickerBrightImg = new NativeImage(PICKER_BAR_TEX_W, PICKER_BAR_TEX_H, true);
         pickerBrightTex = registerSmoothTex(mc, TEX_PICKER_BRIGHT, pickerBrightImg);
@@ -3428,6 +3419,22 @@ public class CarpetGuiScreen extends Screen {
                 double wC = clamp01(0.5 - sd / 1.5), sC = clamp01(0.5 - (sd - 1.6) / 3.0) * 0.48, outA = wC + sC * (1.0 - wC);
                 if (outA <= 0.001) { img.setColorArgb(x, y, 0); continue; }
                 int v = clampByte((int) Math.round((wC / outA) * 255.0));
+                img.setColorArgb(x, y, (clampByte((int) Math.round(outA * 255.0)) << 24) | (v << 16) | (v << 8) | v);
+            }
+        return img;
+    }
+
+    private static NativeImage buildSliderThumbImage(int w, int h) {
+        NativeImage img = new NativeImage(w, h, true);
+        double cx = (w - 1.0) / 2.0, cy = (h - 1.0) / 2.0, rx = w * 0.31, by = Math.max(0.0, h * 0.38 - rx);
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++) {
+                double dx = Math.abs(x - cx), dy = Math.max(0.0, Math.abs(y - cy) - by);
+                double bC = clamp01(0.5 - (Math.hypot(dx, dy) - rx) / 1.5);
+                double sC = clamp01(0.5 - (Math.hypot(dx, Math.max(0.0, Math.abs((y - 1.5) - cy) - by)) - (rx + 1.2)) / 4.2) * 0.35;
+                double outA = bC + sC * (1.0 - bC);
+                if (outA <= 0.001) { img.setColorArgb(x, y, 0); continue; }
+                int v = clampByte((int) Math.round((bC * 0.99 / outA) * 255.0));
                 img.setColorArgb(x, y, (clampByte((int) Math.round(outA * 255.0)) << 24) | (v << 16) | (v << 8) | v);
             }
         return img;
@@ -3705,7 +3712,12 @@ public class CarpetGuiScreen extends Screen {
         if (this.playerNameField != null) this.playerNameField.setText(lastBotName);
         saveSettingsToDisk();
         playSfx(UiSfx.TOGGLE);
-        applyPlayerAfterExecMode();
+        if (playerAfterExecMode == 0) {
+            closePlayerModal();
+        } else if (playerAfterExecMode == 1) {
+            closePlayerModal();
+            this.close();
+        }
     }
 
     private void killSelectedHistoryBots() {
@@ -3719,7 +3731,12 @@ public class CarpetGuiScreen extends Screen {
         }
         saveSettingsToDisk();
         playSfx(UiSfx.BACK);
-        applyPlayerAfterExecMode();
+        if (playerAfterExecMode == 0) {
+            closePlayerModal();
+        } else if (playerAfterExecMode == 1) {
+            closePlayerModal();
+            this.close();
+        }
     }
 
     private void executeSelectedPlayerCommand() {
@@ -3753,10 +3770,6 @@ public class CarpetGuiScreen extends Screen {
             }
             playSfx(UiSfx.TOGGLE);
         }
-        applyPlayerAfterExecMode();
-    }
-
-    private void applyPlayerAfterExecMode() {
         if (playerAfterExecMode == 0) {
             closePlayerModal();
         } else if (playerAfterExecMode == 1) {
@@ -4298,6 +4311,7 @@ public class CarpetGuiScreen extends Screen {
         this.draggingSndVol = this.draggingSndPitch = this.draggingSndLen = this.draggingBgmVol = this.draggingBgmSeek = false;
         this.draggingBgBlur = this.draggingBgDim = this.draggingBgBright = this.draggingBgSlide = false;
         this.draggingUiSpeed = false; this.draggingSubchunkWidth = false;
+        this.draggingThemeGlass = this.draggingThemeBorder = this.draggingThemeRadius = this.draggingThemeFont = this.draggingThemeBlur = false;
         if (includeModal) this.draggingModal = false;
     }
 
@@ -4428,6 +4442,9 @@ public class CarpetGuiScreen extends Screen {
         } else if (this.activeSettingsTab == SettingsTab.BGM) {
             this.modalW = Math.min(268, Math.max(228, this.width - 20));
             this.modalH = Math.min(198, Math.max(178, this.height - 14));
+        } else if (this.activeSettingsTab == SettingsTab.THEME) {
+            this.modalW = Math.min(286, Math.max(256, this.width - 20));
+            this.modalH = Math.min(182, Math.max(168, this.height - 16));
         } else if (this.activeSettingsTab == SettingsTab.OTHER) {
             this.modalW = Math.min(264, Math.max(226, this.width - 20));
             this.modalH = Math.min(200, Math.max(182, this.height - 16));
@@ -4456,11 +4473,22 @@ public class CarpetGuiScreen extends Screen {
         this.modalCloseX = this.modalX + this.modalW - 14;
         this.modalCloseY = this.modalY + 4;
 
-        // 上部タブバー
+        // 上部タブバー（7タブでも閉じるボタンに重ならないよう幅を自動調整）
         this.settingsTabRects.clear();
-        int tabX = this.modalX + 7, tabY = this.modalY + 3, tabH = 12, tabGap = 2;
-        for (SettingsTab st : SettingsTab.values()) {
-            int tw = Math.max(28, textWidth(st.label()) + 8);
+        int tabCount = SettingsTab.values().length;
+        int tabGap = 2;
+        int maxTabBarW = Math.max(120, this.modalCloseX - (this.modalX + 7) - 4);
+        int rawTotalW = tabGap * (tabCount - 1);
+        int[] rawTabW = new int[tabCount];
+        for (int i = 0; i < tabCount; i++) {
+            rawTabW[i] = Math.max(22, textWidth(SettingsTab.values()[i].label()) + 6);
+            rawTotalW += rawTabW[i];
+        }
+        float tabShrink = rawTotalW > maxTabBarW ? (float) (maxTabBarW - tabGap * (tabCount - 1)) / Math.max(1, rawTotalW - tabGap * (tabCount - 1)) : 1.0f;
+        int tabX = this.modalX + 7, tabY = this.modalY + 3, tabH = 12;
+        for (int i = 0; i < tabCount; i++) {
+            SettingsTab st = SettingsTab.values()[i];
+            int tw = Math.max(18, Math.round(rawTabW[i] * tabShrink));
             this.settingsTabRects.add(new SettingsTabRect(st, tabX, tabY, tw, tabH));
             tabX += tw + tabGap;
         }
@@ -4468,7 +4496,37 @@ public class CarpetGuiScreen extends Screen {
         int footerH = 13, footerY = this.modalY + this.modalH - footerH - 5;
         int topY = this.modalY + 18, availH = Math.max(82, (footerY - 4) - topY);
 
-        if (this.activeSettingsTab == SettingsTab.LANG) {
+        if (this.activeSettingsTab == SettingsTab.THEME) {
+            int lx = this.modalX + 8, rx = this.modalX + this.modalW - 8;
+            int rstX = rx - BG_RST_BTN_SIZE;
+            int barX = lx + 92, barW = Math.max(60, rstX - 6 - barX);
+            int rowStep = 17, sy = topY + 7;
+            this.themeGlassBarX = barX; this.themeGlassBarY = sy; this.themeGlassBarW = barW; this.themeGlassBarH = 6;
+            this.themeGlassRstX = rstX; this.themeGlassRstY = sy - 3; sy += rowStep;
+            this.themeBorderBarX = barX; this.themeBorderBarY = sy; this.themeBorderBarW = barW; this.themeBorderBarH = 6;
+            this.themeBorderRstX = rstX; this.themeBorderRstY = sy - 3; sy += rowStep;
+            this.themeRadiusBarX = barX; this.themeRadiusBarY = sy; this.themeRadiusBarW = barW; this.themeRadiusBarH = 6;
+            this.themeRadiusRstX = rstX; this.themeRadiusRstY = sy - 3; sy += rowStep;
+            this.themeFontBarX = barX; this.themeFontBarY = sy; this.themeFontBarW = barW; this.themeFontBarH = 6;
+            this.themeFontRstX = rstX; this.themeFontRstY = sy - 3; sy += rowStep;
+            this.themeBlurBarX = barX; this.themeBlurBarY = sy; this.themeBlurBarW = barW; this.themeBlurBarH = 6;
+            this.themeBlurRstX = rstX; this.themeBlurRstY = sy - 3; sy += rowStep + 6;
+
+            int gap = 3, availPresetW = rx - lx - gap * 5;
+            int px = lx;
+            for (int i = 0; i < 6; i++) {
+                int pw = (i == 5) ? (rx - px) : Math.max(24, availPresetW / 6);
+                this.themePresetX[i] = px;
+                this.themePresetW[i] = pw;
+                px += pw + gap;
+            }
+            this.themePresetY = sy + 9;
+            this.themePresetH = 16;
+
+            this.themeResetBtnX = lx; this.themeResetBtnY = footerY; this.themeResetBtnW = 78; this.themeResetBtnH = footerH;
+            this.themeCloseBtnW = 46; this.themeCloseBtnH = footerH;
+            this.themeCloseBtnX = rx - this.themeCloseBtnW; this.themeCloseBtnY = footerY;
+        } else if (this.activeSettingsTab == SettingsTab.LANG) {
             this.langRowX = this.modalX + 8;
             this.langRowY = topY + 6;
             this.langRowW = this.modalW - 16;
@@ -4904,7 +4962,9 @@ public class CarpetGuiScreen extends Screen {
                 cHov ? 0x99FFFFFF : 0x48DCE8F8, cHov ? 0xEEFFFFFF : 0x80FFFFFF);
         drawClearIcon(ctx, this.modalCloseX + 2, this.modalCloseY + 2, 6, 0xFFF5F8FC);
 
-        if (this.activeSettingsTab == SettingsTab.LANG) {
+        if (this.activeSettingsTab == SettingsTab.THEME) {
+            renderThemeTabContent(ctx, mx, my);
+        } else if (this.activeSettingsTab == SettingsTab.LANG) {
             renderLangTabContent(ctx, mx, my);
         } else if (this.activeSettingsTab == SettingsTab.BGM) {
             renderBgmTabContent(ctx, mx, my);
@@ -4941,6 +5001,130 @@ public class CarpetGuiScreen extends Screen {
     private void updateSubchunkWidthFromMouse(double mx) {
         double t = clamp01((mx - this.otherSubWidthBarX) / Math.max(1.0, (double) this.otherSubWidthBarW));
         SubchunkBorderRenderer.lineWidth = Math.round((1.0f + (float) t * 5.0f) * 2f) / 2f;
+    }
+
+    private static final int[][] THEME_PRESET_COLORS = {
+        // {TAB_ACTIVE_BG, TAB_ACTIVE_BORDER, CARD_ACTIVE_BG, CARD_ACTIVE_BORDER, DETAIL_TAG, MINI_BGM_BAR, MINI_BGM_ICON}
+        {0xA62B4568, 0xFF7CC4FF, 0xA62B4568, 0xFF7CC4FF, 0xFF9FD0FF, 0xCC6EE7A0, 0xFF9FD0FF}, // 氷青 (Default)
+        {0xA61F4D3F, 0xFF5EE8B0, 0xA61F4D3F, 0xFF5EE8B0, 0xFF7CF0BE, 0xCC5EE8B0, 0xFF7CF0BE}, // 緑翠
+        {0xA65C2E4A, 0xFFFF9EC7, 0xA65C2E4A, 0xFFFF9EC7, 0xFFFFB5D6, 0xCCFF9EC7, 0xFFFFB5D6}, // 桜桃
+        {0xA65C411E, 0xFFFFC266, 0xA65C411E, 0xFFFFC266, 0xFFFFD08A, 0xCCFFC266, 0xFFFFD08A}, // 琥珀
+        {0xA6442A68, 0xFFB88CFF, 0xA6442A68, 0xFFB88CFF, 0xFFCBA6FF, 0xCC7DF0FF, 0xFF7DF0FF}, // 紫電
+        {0x9E3E444D, 0xFFDCE4F0, 0x9E3E444D, 0xFFDCE4F0, 0xFFE2E8F0, 0xCCD8E2EE, 0xFFE2E8F0}  // 単色
+    };
+
+    private static String getThemePresetLabel(int idx) {
+        return switch (idx) {
+            case 0 -> trUi("氷青", "Ice");
+            case 1 -> trUi("緑翠", "Jade");
+            case 2 -> trUi("桜桃", "Sakura");
+            case 3 -> trUi("琥珀", "Amber");
+            case 4 -> trUi("紫電", "Cyber");
+            default -> trUi("単色", "Mono");
+        };
+    }
+
+    private void applyThemeAccentPreset(int idx) {
+        if (idx < 0 || idx >= THEME_PRESET_COLORS.length) return;
+        int[] p = THEME_PRESET_COLORS[idx];
+        THEME_COLORS.put(ColorSlot.TAB_ACTIVE_BG, p[0]);
+        THEME_COLORS.put(ColorSlot.TAB_ACTIVE_BORDER, p[1]);
+        THEME_COLORS.put(ColorSlot.CARD_ACTIVE_BG, p[2]);
+        THEME_COLORS.put(ColorSlot.CARD_ACTIVE_BORDER, p[3]);
+        THEME_COLORS.put(ColorSlot.DETAIL_TAG, p[4]);
+        THEME_COLORS.put(ColorSlot.MINI_BGM_BAR, p[5]);
+        THEME_COLORS.put(ColorSlot.MINI_BGM_ICON, p[6]);
+        saveSettingsToDisk();
+    }
+
+    private void resetThemeDefaults() {
+        uiGlassOpacity = 1.0f;
+        uiBorderOpacity = 1.0f;
+        uiCornerRadiusScale = 1.0f;
+        uiFontScale = 1.0f;
+        bgBlur = 0.0f;
+        applyThemeAccentPreset(0);
+        rebuildCustomBgTextureIfNeeded(false);
+        layoutSettingsModal();
+    }
+
+    private void updateThemeGlassFromMouse(int mx) {
+        double t = clamp01((mx - this.themeGlassBarX) / Math.max(1.0, (double) this.themeGlassBarW));
+        uiGlassOpacity = Math.round((0.25f + (float) t * 1.35f) * 20f) / 20f;
+    }
+
+    private void updateThemeBorderFromMouse(int mx) {
+        double t = clamp01((mx - this.themeBorderBarX) / Math.max(1.0, (double) this.themeBorderBarW));
+        uiBorderOpacity = Math.round(((float) t * 1.60f) * 20f) / 20f;
+    }
+
+    private void updateThemeRadiusFromMouse(int mx) {
+        double t = clamp01((mx - this.themeRadiusBarX) / Math.max(1.0, (double) this.themeRadiusBarW));
+        uiCornerRadiusScale = Math.round(((float) t * 1.80f) * 20f) / 20f;
+    }
+
+    private void updateThemeFontFromMouse(int mx) {
+        double t = clamp01((mx - this.themeFontBarX) / Math.max(1.0, (double) this.themeFontBarW));
+        uiFontScale = Math.round((0.80f + (float) t * 0.45f) * 20f) / 20f;
+    }
+
+    private void updateThemeBlurFromMouse(int mx, boolean rebuild) {
+        bgBlur = (float) clamp01((mx - this.themeBlurBarX) / Math.max(1.0, (double) this.themeBlurBarW));
+        if (rebuild) rebuildCustomBgTextureIfNeeded(true);
+    }
+
+    private void renderThemeTabContent(DrawContext ctx, int mx, int my) {
+        int lx = this.modalX + 8;
+        int accent = rawCol(ColorSlot.CARD_ACTIVE_BORDER);
+
+        drawSmoothText(ctx, String.format(Locale.ROOT, "%s %d%%", trUi("透過濃度", "Opacity"), Math.round(uiGlassOpacity * 100)),
+                lx, this.themeGlassBarY - 1, 0xFFDCE6F4);
+        drawModalSlider(ctx, this.themeGlassBarX, this.themeGlassBarY, this.themeGlassBarW, this.themeGlassBarH,
+                (float) clamp01((uiGlassOpacity - 0.25f) / 1.35f), scaleAlpha(accent, 0.85f), mx, my);
+        drawMiniResetBtn(ctx, this.themeGlassRstX, this.themeGlassRstY, Math.abs(uiGlassOpacity - 1.0f) < 0.02f, mx, my);
+
+        drawSmoothText(ctx, String.format(Locale.ROOT, "%s %d%%", trUi("枠線の濃さ", "Border"), Math.round(uiBorderOpacity * 100)),
+                lx, this.themeBorderBarY - 1, 0xFFDCE6F4);
+        drawModalSlider(ctx, this.themeBorderBarX, this.themeBorderBarY, this.themeBorderBarW, this.themeBorderBarH,
+                (float) clamp01(uiBorderOpacity / 1.60f), scaleAlpha(accent, 0.85f), mx, my);
+        drawMiniResetBtn(ctx, this.themeBorderRstX, this.themeBorderRstY, Math.abs(uiBorderOpacity - 1.0f) < 0.02f, mx, my);
+
+        drawSmoothText(ctx, String.format(Locale.ROOT, "%s %.2fx", trUi("角丸サイズ", "Radius"), uiCornerRadiusScale),
+                lx, this.themeRadiusBarY - 1, 0xFFDCE6F4);
+        drawModalSlider(ctx, this.themeRadiusBarX, this.themeRadiusBarY, this.themeRadiusBarW, this.themeRadiusBarH,
+                (float) clamp01(uiCornerRadiusScale / 1.80f), scaleAlpha(accent, 0.85f), mx, my);
+        drawMiniResetBtn(ctx, this.themeRadiusRstX, this.themeRadiusRstY, Math.abs(uiCornerRadiusScale - 1.0f) < 0.02f, mx, my);
+
+        drawSmoothText(ctx, String.format(Locale.ROOT, "%s %d%%", trUi("文字サイズ", "Font Sz"), Math.round(uiFontScale * 100)),
+                lx, this.themeFontBarY - 1, 0xFFDCE6F4);
+        drawModalSlider(ctx, this.themeFontBarX, this.themeFontBarY, this.themeFontBarW, this.themeFontBarH,
+                (float) clamp01((uiFontScale - 0.80f) / 0.45f), scaleAlpha(accent, 0.85f), mx, my);
+        drawMiniResetBtn(ctx, this.themeFontRstX, this.themeFontRstY, Math.abs(uiFontScale - 1.0f) < 0.02f, mx, my);
+
+        drawSmoothText(ctx, String.format(Locale.ROOT, "%s %d%%", trUi("背景ぼかし", "BG Blur"), Math.round(bgBlur * 100)),
+                lx, this.themeBlurBarY - 1, 0xFFDCE6F4);
+        drawModalSlider(ctx, this.themeBlurBarX, this.themeBlurBarY, this.themeBlurBarW, this.themeBlurBarH,
+                bgBlur, scaleAlpha(accent, 0.85f), mx, my);
+        drawMiniResetBtn(ctx, this.themeBlurRstX, this.themeBlurRstY, bgBlur < 0.005f, mx, my);
+
+        drawSmoothText(ctx, trUi("アクセントプリセット", "Accent Presets"), lx, this.themePresetY - 10, 0xFFAEC0D6);
+        int curActiveBorder = rawCol(ColorSlot.CARD_ACTIVE_BORDER);
+        for (int i = 0; i < THEME_PRESET_COLORS.length; i++) {
+            int px = this.themePresetX[i], pw = this.themePresetW[i];
+            int pAccent = THEME_PRESET_COLORS[i][3];
+            boolean sel = (curActiveBorder == pAccent);
+            boolean hov = !this.draggingModal && isInside(mx, my, px, this.themePresetY, pw, this.themePresetH);
+            drawGlassBox(ctx, px, this.themePresetY, pw, this.themePresetH, 5,
+                    sel ? scaleAlpha(THEME_PRESET_COLORS[i][2], 0.95f) : (hov ? 0x80354256 : 0x5A1C2430),
+                    sel ? pAccent : (hov ? 0xCCFFFFFF : scaleAlpha(pAccent, 0.65f)));
+            drawSmoothCenteredText(ctx, getThemePresetLabel(i), px + pw * 0.5f, this.themePresetY + (this.themePresetH - 8) * 0.5f,
+                    sel ? 0xFFFFFFFF : 0xFFDCE6F4);
+        }
+
+        drawModalBtn(ctx, this.themeResetBtnX, this.themeResetBtnY, this.themeResetBtnW, this.themeResetBtnH,
+                trUi("テーマ初期化", "Reset Theme"), 0xFFFFC8A2, mx, my, false);
+        drawModalBtn(ctx, this.themeCloseBtnX, this.themeCloseBtnY, this.themeCloseBtnW, this.themeCloseBtnH,
+                trUi("閉じる", "Close"), 0xFFFFFFFF, mx, my, true);
     }
 
     private void renderOtherTabContent(DrawContext ctx, int mx, int my) {
@@ -5382,6 +5566,51 @@ public class CarpetGuiScreen extends Screen {
             }
             if (isInside(mx, my, this.bgmDoneBtnX, this.bgmDoneBtnY, this.bgmDoneBtnW, this.bgmDoneBtnH)) {
                 playSfx(UiSfx.BACK); closeSettingsModal(true); return true;
+            }
+            return true;
+        }
+
+        if (this.activeSettingsTab == SettingsTab.THEME) {
+            if (isInside(mx, my, this.themeGlassBarX - 2, this.themeGlassBarY - 3, this.themeGlassBarW + 4, this.themeGlassBarH + 6)) {
+                this.draggingThemeGlass = true; updateThemeGlassFromMouse(mx); playSfx(UiSfx.TAP); return true;
+            }
+            if (isInside(mx, my, this.themeGlassRstX, this.themeGlassRstY, BG_RST_BTN_SIZE, BG_RST_BTN_SIZE)) {
+                uiGlassOpacity = 1.0f; saveSettingsToDisk(); playSfx(UiSfx.BACK); return true;
+            }
+            if (isInside(mx, my, this.themeBorderBarX - 2, this.themeBorderBarY - 3, this.themeBorderBarW + 4, this.themeBorderBarH + 6)) {
+                this.draggingThemeBorder = true; updateThemeBorderFromMouse(mx); playSfx(UiSfx.TAP); return true;
+            }
+            if (isInside(mx, my, this.themeBorderRstX, this.themeBorderRstY, BG_RST_BTN_SIZE, BG_RST_BTN_SIZE)) {
+                uiBorderOpacity = 1.0f; saveSettingsToDisk(); playSfx(UiSfx.BACK); return true;
+            }
+            if (isInside(mx, my, this.themeRadiusBarX - 2, this.themeRadiusBarY - 3, this.themeRadiusBarW + 4, this.themeRadiusBarH + 6)) {
+                this.draggingThemeRadius = true; updateThemeRadiusFromMouse(mx); playSfx(UiSfx.TAP); return true;
+            }
+            if (isInside(mx, my, this.themeRadiusRstX, this.themeRadiusRstY, BG_RST_BTN_SIZE, BG_RST_BTN_SIZE)) {
+                uiCornerRadiusScale = 1.0f; saveSettingsToDisk(); playSfx(UiSfx.BACK); return true;
+            }
+            if (isInside(mx, my, this.themeFontBarX - 2, this.themeFontBarY - 3, this.themeFontBarW + 4, this.themeFontBarH + 6)) {
+                this.draggingThemeFont = true; updateThemeFontFromMouse(mx); playSfx(UiSfx.TAP); return true;
+            }
+            if (isInside(mx, my, this.themeFontRstX, this.themeFontRstY, BG_RST_BTN_SIZE, BG_RST_BTN_SIZE)) {
+                uiFontScale = 1.0f; layoutSettingsModal(); saveSettingsToDisk(); playSfx(UiSfx.BACK); return true;
+            }
+            if (isInside(mx, my, this.themeBlurBarX - 2, this.themeBlurBarY - 3, this.themeBlurBarW + 4, this.themeBlurBarH + 6)) {
+                this.draggingThemeBlur = true; updateThemeBlurFromMouse(mx, true); playSfx(UiSfx.TAP); return true;
+            }
+            if (isInside(mx, my, this.themeBlurRstX, this.themeBlurRstY, BG_RST_BTN_SIZE, BG_RST_BTN_SIZE)) {
+                bgBlur = 0.0f; rebuildCustomBgTextureIfNeeded(false); saveSettingsToDisk(); playSfx(UiSfx.BACK); return true;
+            }
+            for (int i = 0; i < THEME_PRESET_COLORS.length; i++) {
+                if (isInside(mx, my, this.themePresetX[i], this.themePresetY, this.themePresetW[i], this.themePresetH)) {
+                    applyThemeAccentPreset(i); playSfx(UiSfx.TOGGLE); return true;
+                }
+            }
+            if (isInside(mx, my, this.themeResetBtnX, this.themeResetBtnY, this.themeResetBtnW, this.themeResetBtnH)) {
+                resetThemeDefaults(); pushToast(trUi("テーマを初期化しました", "Theme reset"), 0xFF7CC4FF); playSfx(UiSfx.BACK); return true;
+            }
+            if (isInside(mx, my, this.themeCloseBtnX, this.themeCloseBtnY, this.themeCloseBtnW, this.themeCloseBtnH)) {
+                closeSettingsModal(true); playSfx(UiSfx.BACK); return true;
             }
             return true;
         }
@@ -5887,8 +6116,6 @@ public class CarpetGuiScreen extends Screen {
     }
 
     // お気に入り・プリセット
-    private static final Pattern FAVORITE_JSON_PATTERN = Pattern.compile("\"([^\"]+)\"");
-    private static final Pattern PRESET_KV_PATTERN = Pattern.compile("\"([^\"]+)\"\\s*:\\s*\"([^\"]*)\"");
     private static Path getGlobalFavoritesFile() { return FabricLoader.getInstance().getConfigDir().resolve("carpetgui-favorites.json"); }
     private static Path getGlobalPresetsFile() { return FabricLoader.getInstance().getConfigDir().resolve("carpetgui-presets.json"); }
 
@@ -5897,7 +6124,7 @@ public class CarpetGuiScreen extends Screen {
         favoritesLoaded = true;
         Path f = getGlobalFavoritesFile(); if (!Files.exists(f)) return;
         try {
-            Matcher m = FAVORITE_JSON_PATTERN.matcher(Files.readString(f, StandardCharsets.UTF_8));
+            Matcher m = Pattern.compile("\"([^\"]+)\"").matcher(Files.readString(f, StandardCharsets.UTF_8));
             while (m.find()) if (!m.group(1).isBlank()) GLOBAL_FAVORITES.add(m.group(1));
         } catch (IOException ignored) {}
     }
@@ -5929,7 +6156,7 @@ public class CarpetGuiScreen extends Screen {
                 if (l.startsWith("\"1\"")) cur = 1; else if (l.startsWith("\"2\"")) cur = 2; else if (l.startsWith("\"3\"")) cur = 3;
                 else if (l.startsWith("}")) cur = -1;
                 else if (cur >= 1 && cur <= 3) {
-                    Matcher m = PRESET_KV_PATTERN.matcher(l);
+                    Matcher m = Pattern.compile("\"([^\"]+)\"\\s*:\\s*\"([^\"]*)\"").matcher(l);
                     if (m.find()) GLOBAL_PRESETS.get(cur).put(m.group(1), m.group(2));
                 }
             }
@@ -6083,26 +6310,8 @@ public class CarpetGuiScreen extends Screen {
 
         this.sliderX = this.rightPanelX; this.sliderWidth = this.rightPanelWidth; this.sliderY = this.editFieldY - 11;
         updateFilteredRules();
-        prebakeInitialScreenGlyphs();
-    }
 
-    private void prebakeInitialScreenGlyphs() {
-        if (!SmoothFont.ensureReady()) return;
-        for (String t : this.tabs) {
-            SmoothFont.ensureChars(getTabDisplayLabel(t), false);
-        }
-        SmoothFont.ensureChars("お気に入り すべて 変更済み 設定 保存 キャンセル プリセット 検索 リセット 読込 削除 一括 選択 閉じる", false);
-        int limit = Math.min(24, this.filteredRules.size());
-        for (int i = 0; i < limit; i++) {
-            CarpetRule<?> r = this.filteredRules.get(i);
-            SmoothFont.ensureChars(getRuleTitleText(r.name()), true);
-            SmoothFont.ensureChars(r.name(), false);
-        }
-        if (this.selectedRule != null) {
-            SmoothFont.ensureChars(getRuleTitleText(this.selectedRule.name()), true);
-            SmoothFont.ensureChars(getLocalizedDescription(this.selectedRule), false);
-        }
-        SmoothFont.uploadAllDirty();
+
     }
 
     private void loadRulesFromCarpet() {
@@ -6281,18 +6490,6 @@ public class CarpetGuiScreen extends Screen {
 
     private String detectModSource(CarpetRule<?> rule) { return ruleSources.getOrDefault(rule, "Carpet"); }
 
-    private static final String[] RULE_DESC_PREFIXES = {"carpet", "carpettisaddition", "cca", "gca", "igny", "minitweaks"};
-
-    private String getRuntimeOrI18nDesc(CarpetRule<?> rule, String name) {
-        String rt = getRuntimeCarpetDesc(rule);
-        if (rt != null && !rt.isBlank()) return stripFormattingCodes(joinDescAndExtra(rt, getRuntimeCarpetExtras(rule)));
-        for (String pfx : RULE_DESC_PREFIXES) {
-            String key = pfx + ".rule." + name + ".desc";
-            if (I18n.hasTranslation(key)) return stripFormattingCodes(I18n.translate(key));
-        }
-        return null;
-    }
-
     private String getLocalizedDescription(CarpetRule<?> rule) {
         String name = rule.name(), k = name.toLowerCase(Locale.ROOT);
         String targetLang = ruleDetailForceJa ? "ja" : appLang;
@@ -6300,17 +6497,25 @@ public class CarpetGuiScreen extends Screen {
             String tr = CarpetGuiTranslations.getDescription(name);
             if (tr != null && !tr.isBlank()) return stripFormattingCodes(tr);
             if (MOD_DESC_JA.containsKey(k)) return stripFormattingCodes(joinDescAndExtra(MOD_DESC_JA.get(k), MOD_EXTRA_JA.get(k)));
-            String fallback = getRuntimeOrI18nDesc(rule, name);
-            if (fallback != null) return fallback;
+            String rt = getRuntimeCarpetDesc(rule);
+            if (rt != null && !rt.isBlank()) return stripFormattingCodes(joinDescAndExtra(rt, getRuntimeCarpetExtras(rule)));
+            for (String pfx : new String[]{"carpet", "carpettisaddition", "cca", "gca", "igny", "minitweaks"}) {
+                String key = pfx + ".rule." + name + ".desc";
+                if (I18n.hasTranslation(key)) return stripFormattingCodes(I18n.translate(key));
+            }
             if (MOD_DESC_EN.containsKey(k)) return stripFormattingCodes(joinDescAndExtra(MOD_DESC_EN.get(k), MOD_EXTRA_EN.get(k)));
             if (MOD_DESC_ZH.containsKey(k)) return stripFormattingCodes(joinDescAndExtra(MOD_DESC_ZH.get(k), MOD_EXTRA_ZH.get(k)));
             return stripFormattingCodes(CarpetGuiTranslations.getRuleName(name));
         }
-        if ("en".equals(targetLang) && MOD_DESC_EN.containsKey(k)) {
-            return stripFormattingCodes(joinDescAndExtra(MOD_DESC_EN.get(k), MOD_EXTRA_EN.get(k)));
+        if ("en".equals(targetLang)) {
+            if (MOD_DESC_EN.containsKey(k)) return stripFormattingCodes(joinDescAndExtra(MOD_DESC_EN.get(k), MOD_EXTRA_EN.get(k)));
         }
-        String fallback = getRuntimeOrI18nDesc(rule, name);
-        if (fallback != null) return fallback;
+        String rt = getRuntimeCarpetDesc(rule);
+        if (rt != null && !rt.isBlank()) return stripFormattingCodes(joinDescAndExtra(rt, getRuntimeCarpetExtras(rule)));
+        for (String pfx : new String[]{"carpet", "carpettisaddition", "cca", "gca", "igny", "minitweaks"}) {
+            String key = pfx + ".rule." + name + ".desc";
+            if (I18n.hasTranslation(key)) return stripFormattingCodes(I18n.translate(key));
+        }
         if (MOD_DESC_EN.containsKey(k)) return stripFormattingCodes(joinDescAndExtra(MOD_DESC_EN.get(k), MOD_EXTRA_EN.get(k)));
         String tr = CarpetGuiTranslations.getDescription(name);
         if (tr != null && !tr.isBlank()) return stripFormattingCodes(tr);
@@ -6567,8 +6772,11 @@ public class CarpetGuiScreen extends Screen {
 
     private void drawGlassBox(DrawContext ctx, int x, int y, int w, int h, int r, int fill, int border) {
         ensureUiTextures();
-        drawNineSlice(ctx, TEX_GLASS_FILL, x, y, w, h, r, fill);
-        drawNineSlice(ctx, TEX_GLASS_BORDER, x, y, w, h, r, border);
+        int effR = Math.max(0, Math.min(Math.min(w, h) / 2, Math.round(r * uiCornerRadiusScale)));
+        int effFill = (uiGlassOpacity == 1.0f) ? fill : scaleAlpha(fill, uiGlassOpacity);
+        int effBorder = (uiBorderOpacity == 1.0f) ? border : scaleAlpha(border, uiBorderOpacity);
+        drawNineSlice(ctx, TEX_GLASS_FILL, x, y, w, h, effR, effFill);
+        if ((effBorder >>> 24) > 0) drawNineSlice(ctx, TEX_GLASS_BORDER, x, y, w, h, effR, effBorder);
     }
 
     private void drawIcon(DrawContext ctx, Identifier tex, int x, int y, int sz, int col) {
@@ -7759,6 +7967,12 @@ public class CarpetGuiScreen extends Screen {
                     if (this.draggingBgDim) { updateBgDimFromMouse(mx); return true; }
                     if (this.draggingBgBright) { updateBgBrightFromMouse(mx); return true; }
                     if (this.draggingBgSlide) { updateBgSlideFromMouse(mx); return true; }
+                } else if (this.activeSettingsTab == SettingsTab.THEME) {
+                    if (this.draggingThemeGlass) { updateThemeGlassFromMouse(mx); return true; }
+                    if (this.draggingThemeBorder) { updateThemeBorderFromMouse(mx); return true; }
+                    if (this.draggingThemeRadius) { updateThemeRadiusFromMouse(mx); return true; }
+                    if (this.draggingThemeFont) { updateThemeFontFromMouse(mx); return true; }
+                    if (this.draggingThemeBlur) { updateThemeBlurFromMouse(mx, true); return true; }
                 } else if (this.activeSettingsTab == SettingsTab.OTHER) {
                     if (this.draggingUiSpeed) { updateUiSpeedFromMouse(mx); return true; }
                     if (this.draggingSubchunkWidth) { updateSubchunkWidthFromMouse(mx); return true; }
@@ -7807,6 +8021,12 @@ public class CarpetGuiScreen extends Screen {
             if (this.draggingBgmVol) { saveSettingsToDisk(); playSfx(UiSfx.TAP); }
             if (this.draggingBgBlur || this.draggingBgDim || this.draggingBgBright || this.draggingBgSlide) {
                 if (this.draggingBgBlur) rebuildCustomBgTextureIfNeeded(false);
+                saveSettingsToDisk();
+                playSfx(UiSfx.TAP);
+            }
+            if (this.draggingThemeGlass || this.draggingThemeBorder || this.draggingThemeRadius || this.draggingThemeFont || this.draggingThemeBlur) {
+                if (this.draggingThemeBlur) rebuildCustomBgTextureIfNeeded(false);
+                if (this.draggingThemeFont) layoutSettingsModal();
                 saveSettingsToDisk();
                 playSfx(UiSfx.TAP);
             }

@@ -472,12 +472,11 @@ public class CarpetGuiScreen extends Screen {
     private int otherResetBtnX, otherResetBtnY, otherResetBtnW, otherResetBtnH;
     private int otherDoneBtnX, otherDoneBtnY, otherDoneBtnW, otherDoneBtnH;
     private boolean draggingUiSpeed = false, draggingSubchunkWidth = false;
-    private boolean draggingThemeGlass = false, draggingThemeBorder = false, draggingThemeRadius = false, draggingThemeFont = false, draggingThemeBlur = false;
+    private boolean draggingThemeGlass = false, draggingThemeBorder = false, draggingThemeRadius = false, draggingThemeFont = false;
     private int themeGlassBarX, themeGlassBarY, themeGlassBarW, themeGlassBarH, themeGlassRstX, themeGlassRstY;
     private int themeBorderBarX, themeBorderBarY, themeBorderBarW, themeBorderBarH, themeBorderRstX, themeBorderRstY;
     private int themeRadiusBarX, themeRadiusBarY, themeRadiusBarW, themeRadiusBarH, themeRadiusRstX, themeRadiusRstY;
     private int themeFontBarX, themeFontBarY, themeFontBarW, themeFontBarH, themeFontRstX, themeFontRstY;
-    private int themeBlurBarX, themeBlurBarY, themeBlurBarW, themeBlurBarH, themeBlurRstX, themeBlurRstY;
     private final int[] themePresetX = new int[6], themePresetW = new int[6];
     private int themePresetY, themePresetH;
     private int themeResetBtnX, themeResetBtnY, themeResetBtnW, themeResetBtnH;
@@ -687,7 +686,8 @@ public class CarpetGuiScreen extends Screen {
 
     // 1:1解像度＋2xスーパーサンプリングによる細身フォント描画
     private static final class SmoothFont {
-        private static final int ATLAS_SIZE = 2048, SS = 2, PAD_1X = 1;
+        private static final int ATLAS_SIZE = 1024, SS = 2, PAD_1X = 1;
+        private static final Object AWT_LOCK = new Object();
         private static final float BASE_GUI_FONT_SIZE = 6.4f;
 
         private static final class AtlasPage {
@@ -700,9 +700,6 @@ public class CarpetGuiScreen extends Screen {
             AtlasPage(int idx, MinecraftClient mc) {
                 this.id = Identifier.of("carpetgui", "dynamic/smooth_font_atlas_" + idx);
                 this.image = new NativeImage(ATLAS_SIZE, ATLAS_SIZE, true);
-                for (int y = 0; y < ATLAS_SIZE; y++)
-                    for (int x = 0; x < ATLAS_SIZE; x++)
-                        this.image.setColorArgb(x, y, 0x00FFFFFF);
                 this.texture = new NativeImageBackedTexture(this.image);
                 this.texture.setFilter(true, false);
                 mc.getTextureManager().registerTexture(this.id, this.texture);
@@ -738,7 +735,7 @@ public class CarpetGuiScreen extends Screen {
             }
         }
 
-        static synchronized boolean ensureReady() {
+        static boolean ensureReady() {
             MinecraftClient mc = MinecraftClient.getInstance();
             if (mc == null || mc.getTextureManager() == null || mc.getWindow() == null) return false;
             double curScale = Math.max(1.0, Math.min(6.0, mc.getWindow().getScaleFactor()));
@@ -746,8 +743,10 @@ public class CarpetGuiScreen extends Screen {
             try {
                 builtGuiScale = curScale;
                 float bakePx = (float) Math.max(13.0, BASE_GUI_FONT_SIZE * curScale * SS);
-                loadCustomFontIfPresent();
-                buildFontChains(bakePx);
+                synchronized (AWT_LOCK) {
+                    loadCustomFontIfPresent();
+                    buildFontChains(bakePx);
+                }
                 scratchSize = Math.max(128, ((int) Math.ceil(bakePx * 2.5f) + 1) & ~1);
                 originX = (scratchSize / 4) & ~1;
                 originY = ((int) (scratchSize * 0.72f)) & ~1;
@@ -774,10 +773,25 @@ public class CarpetGuiScreen extends Screen {
             } catch (Throwable ignored) { available = false; return false; }
         }
 
-        static synchronized void prewarmAwtSubsystem() {
+        static void prewarmAwtSubsystem() {
             try {
-                loadCustomFontIfPresent();
-                new Font(Font.SANS_SERIF, Font.PLAIN, 12).getFamily();
+                synchronized (AWT_LOCK) {
+                    loadCustomFontIfPresent();
+                    new Font(Font.SANS_SERIF, Font.PLAIN, 12).getFamily();
+                    // システムフォント探索とFontRenderContext初期化を裏スレッドで済ませる
+                    buildFontChains(16.0f);
+                    BufferedImage tmp = new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB);
+                    Graphics2D tg = tmp.createGraphics();
+                    try {
+                        FontRenderContext frc = tg.getFontRenderContext();
+                        if (!LATIN_CHAIN.isEmpty()) LATIN_CHAIN.get(0).createGlyphVector(frc, "A").getPixelBounds(frc, 0f, 0f);
+                        if (!CJK_CHAIN.isEmpty() && CJK_CHAIN.get(0).canDisplay('あ')) {
+                            CJK_CHAIN.get(0).createGlyphVector(frc, "あ").getPixelBounds(frc, 0f, 0f);
+                        }
+                    } finally {
+                        tg.dispose();
+                    }
+                }
             } catch (Throwable ignored) {}
         }
 
@@ -4311,7 +4325,7 @@ public class CarpetGuiScreen extends Screen {
         this.draggingSndVol = this.draggingSndPitch = this.draggingSndLen = this.draggingBgmVol = this.draggingBgmSeek = false;
         this.draggingBgBlur = this.draggingBgDim = this.draggingBgBright = this.draggingBgSlide = false;
         this.draggingUiSpeed = false; this.draggingSubchunkWidth = false;
-        this.draggingThemeGlass = this.draggingThemeBorder = this.draggingThemeRadius = this.draggingThemeFont = this.draggingThemeBlur = false;
+        this.draggingThemeGlass = this.draggingThemeBorder = this.draggingThemeRadius = this.draggingThemeFont = false;
         if (includeModal) this.draggingModal = false;
     }
 
@@ -4444,7 +4458,7 @@ public class CarpetGuiScreen extends Screen {
             this.modalH = Math.min(198, Math.max(178, this.height - 14));
         } else if (this.activeSettingsTab == SettingsTab.THEME) {
             this.modalW = Math.min(286, Math.max(256, this.width - 20));
-            this.modalH = Math.min(182, Math.max(168, this.height - 16));
+            this.modalH = Math.min(164, Math.max(150, this.height - 16));
         } else if (this.activeSettingsTab == SettingsTab.OTHER) {
             this.modalW = Math.min(264, Math.max(226, this.width - 20));
             this.modalH = Math.min(200, Math.max(182, this.height - 16));
@@ -4508,9 +4522,7 @@ public class CarpetGuiScreen extends Screen {
             this.themeRadiusBarX = barX; this.themeRadiusBarY = sy; this.themeRadiusBarW = barW; this.themeRadiusBarH = 6;
             this.themeRadiusRstX = rstX; this.themeRadiusRstY = sy - 3; sy += rowStep;
             this.themeFontBarX = barX; this.themeFontBarY = sy; this.themeFontBarW = barW; this.themeFontBarH = 6;
-            this.themeFontRstX = rstX; this.themeFontRstY = sy - 3; sy += rowStep;
-            this.themeBlurBarX = barX; this.themeBlurBarY = sy; this.themeBlurBarW = barW; this.themeBlurBarH = 6;
-            this.themeBlurRstX = rstX; this.themeBlurRstY = sy - 3; sy += rowStep + 6;
+            this.themeFontRstX = rstX; this.themeFontRstY = sy - 3; sy += rowStep + 6;
 
             int gap = 3, availPresetW = rx - lx - gap * 5;
             int px = lx;
@@ -5042,9 +5054,7 @@ public class CarpetGuiScreen extends Screen {
         uiBorderOpacity = 1.0f;
         uiCornerRadiusScale = 1.0f;
         uiFontScale = 1.0f;
-        bgBlur = 0.0f;
         applyThemeAccentPreset(0);
-        rebuildCustomBgTextureIfNeeded(false);
         layoutSettingsModal();
     }
 
@@ -5066,11 +5076,6 @@ public class CarpetGuiScreen extends Screen {
     private void updateThemeFontFromMouse(double mx) {
         double t = clamp01((mx - this.themeFontBarX) / Math.max(1.0, (double) this.themeFontBarW));
         uiFontScale = Math.round((0.80f + (float) t * 0.45f) * 20f) / 20f;
-    }
-
-    private void updateThemeBlurFromMouse(double mx, boolean rebuild) {
-        bgBlur = (float) clamp01((mx - this.themeBlurBarX) / Math.max(1.0, (double) this.themeBlurBarW));
-        if (rebuild) rebuildCustomBgTextureIfNeeded(true);
     }
 
     private void renderThemeTabContent(DrawContext ctx, int mx, int my) {
@@ -5100,12 +5105,6 @@ public class CarpetGuiScreen extends Screen {
         drawModalSlider(ctx, this.themeFontBarX, this.themeFontBarY, this.themeFontBarW, this.themeFontBarH,
                 (float) clamp01((uiFontScale - 0.80f) / 0.45f), scaleAlpha(accent, 0.85f), mx, my);
         drawMiniResetBtn(ctx, this.themeFontRstX, this.themeFontRstY, Math.abs(uiFontScale - 1.0f) < 0.02f, mx, my);
-
-        drawSmoothText(ctx, String.format(Locale.ROOT, "%s %d%%", trUi("背景ぼかし", "BG Blur"), Math.round(bgBlur * 100)),
-                lx, this.themeBlurBarY - 1, 0xFFDCE6F4);
-        drawModalSlider(ctx, this.themeBlurBarX, this.themeBlurBarY, this.themeBlurBarW, this.themeBlurBarH,
-                bgBlur, scaleAlpha(accent, 0.85f), mx, my);
-        drawMiniResetBtn(ctx, this.themeBlurRstX, this.themeBlurRstY, bgBlur < 0.005f, mx, my);
 
         drawSmoothText(ctx, trUi("アクセントプリセット", "Accent Presets"), lx, this.themePresetY - 10, 0xFFAEC0D6);
         int curActiveBorder = rawCol(ColorSlot.CARD_ACTIVE_BORDER);
@@ -5594,12 +5593,6 @@ public class CarpetGuiScreen extends Screen {
             }
             if (isInside(mx, my, this.themeFontRstX, this.themeFontRstY, BG_RST_BTN_SIZE, BG_RST_BTN_SIZE)) {
                 uiFontScale = 1.0f; layoutSettingsModal(); saveSettingsToDisk(); playSfx(UiSfx.BACK); return true;
-            }
-            if (isInside(mx, my, this.themeBlurBarX - 2, this.themeBlurBarY - 3, this.themeBlurBarW + 4, this.themeBlurBarH + 6)) {
-                this.draggingThemeBlur = true; updateThemeBlurFromMouse(mx, true); playSfx(UiSfx.TAP); return true;
-            }
-            if (isInside(mx, my, this.themeBlurRstX, this.themeBlurRstY, BG_RST_BTN_SIZE, BG_RST_BTN_SIZE)) {
-                bgBlur = 0.0f; rebuildCustomBgTextureIfNeeded(false); saveSettingsToDisk(); playSfx(UiSfx.BACK); return true;
             }
             for (int i = 0; i < THEME_PRESET_COLORS.length; i++) {
                 if (isInside(mx, my, this.themePresetX[i], this.themePresetY, this.themePresetW[i], this.themePresetH)) {
@@ -6233,6 +6226,11 @@ public class CarpetGuiScreen extends Screen {
     @Override
     protected void init() {
         super.init();
+        ensureUiTextures();
+        if (SmoothFont.ensureReady()) {
+            SmoothFont.ensureChars("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_-./:%()[]設定テーマ言語カラーサウンド背景BGMその他閉じる初期化 ", false);
+            SmoothFont.uploadAllDirty();
+        }
         ensureChatFilterRegistered(); ensureSettingsLoaded(); ensureUiTextures();
         bgSlideshowLastSwitchMs = System.currentTimeMillis();
         bgCrossfadeAlpha = 1.0f;
@@ -7972,7 +7970,6 @@ public class CarpetGuiScreen extends Screen {
                     if (this.draggingThemeBorder) { updateThemeBorderFromMouse(mx); return true; }
                     if (this.draggingThemeRadius) { updateThemeRadiusFromMouse(mx); return true; }
                     if (this.draggingThemeFont) { updateThemeFontFromMouse(mx); return true; }
-                    if (this.draggingThemeBlur) { updateThemeBlurFromMouse(mx, true); return true; }
                 } else if (this.activeSettingsTab == SettingsTab.OTHER) {
                     if (this.draggingUiSpeed) { updateUiSpeedFromMouse(mx); return true; }
                     if (this.draggingSubchunkWidth) { updateSubchunkWidthFromMouse(mx); return true; }
@@ -8024,8 +8021,7 @@ public class CarpetGuiScreen extends Screen {
                 saveSettingsToDisk();
                 playSfx(UiSfx.TAP);
             }
-            if (this.draggingThemeGlass || this.draggingThemeBorder || this.draggingThemeRadius || this.draggingThemeFont || this.draggingThemeBlur) {
-                if (this.draggingThemeBlur) rebuildCustomBgTextureIfNeeded(false);
+            if (this.draggingThemeGlass || this.draggingThemeBorder || this.draggingThemeRadius || this.draggingThemeFont) {
                 if (this.draggingThemeFont) layoutSettingsModal();
                 saveSettingsToDisk();
                 playSfx(UiSfx.TAP);

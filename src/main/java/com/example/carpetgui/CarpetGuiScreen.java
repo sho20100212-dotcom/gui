@@ -688,7 +688,7 @@ public class CarpetGuiScreen extends Screen {
 
     // 1:1解像度＋2xスーパーサンプリングによる細身フォント描画
     private static final class SmoothFont {
-        private static final int ATLAS_SIZE = 1024, SS = 2, PAD_1X = 1;
+        private static final int ATLAS_SIZE = 1024, SS = 4, PAD_1X = 1;
         private static final Object AWT_LOCK = new Object();
         private static final float BASE_GUI_FONT_SIZE = 6.4f;
 
@@ -718,6 +718,7 @@ public class CarpetGuiScreen extends Screen {
         private static volatile boolean fontSizeDragging = false;
 
         static void invalidateFontScale() {
+            fontSizeDragging = false;
             if (Math.abs(uiFontScale - builtFontScale) >= 0.005f) {
                 available = false;
             }
@@ -762,9 +763,9 @@ public class CarpetGuiScreen extends Screen {
                     loadCustomFontIfPresent();
                     buildFontChains(bakePx);
                 }
-                scratchSize = Math.max(128, ((int) Math.ceil(bakePx * 2.5f) + 1) & ~1);
-                originX = (scratchSize / 4) & ~1;
-                originY = ((int) (scratchSize * 0.72f)) & ~1;
+                scratchSize = Math.max(256, (((int) Math.ceil(bakePx * 2.5f) + SS - 1) / SS) * SS);
+                originX = ((scratchSize / 4) / SS) * SS;
+                originY = (((int) (scratchSize * 0.72f)) / SS) * SS;
                 scratch = new BufferedImage(scratchSize, scratchSize, BufferedImage.TYPE_INT_ARGB);
                 g2 = scratch.createGraphics();
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
@@ -869,9 +870,10 @@ public class CarpetGuiScreen extends Screen {
                 GLYPHS.put(key, empty);
                 return empty;
             }
-            int sx0 = Math.max(0, (b.x - SS * PAD_1X) & ~1), sy0 = Math.max(0, (b.y - SS * PAD_1X) & ~1);
-            int sx1 = Math.min(scratchSize, (b.x + b.width + SS * PAD_1X + 1) & ~1);
-            int sy1 = Math.min(scratchSize, (b.y + b.height + SS * PAD_1X + 1) & ~1);
+            int sx0 = Math.max(0, ((b.x - SS * PAD_1X) / SS) * SS);
+            int sy0 = Math.max(0, ((b.y - SS * PAD_1X) / SS) * SS);
+            int sx1 = Math.min(scratchSize, (((b.x + b.width + SS * PAD_1X + SS - 1) / SS) * SS));
+            int sy1 = Math.min(scratchSize, (((b.y + b.height + SS * PAD_1X + SS - 1) / SS) * SS));
             int cw = Math.max(1, (sx1 - sx0) / SS), ch = Math.max(1, (sy1 - sy0) / SS);
 
             g2.setComposite(AlphaComposite.Clear); g2.fillRect(0, 0, scratchSize, scratchSize);
@@ -886,14 +888,22 @@ public class CarpetGuiScreen extends Screen {
                 else { Glyph empty = new Glyph(0, 0, 0, 0, 0, 0, 0, advReal); GLYPHS.put(key, empty); return empty; }
             }
             int pi = PAGES.size() - 1, u = page.cursorX, v = page.cursorY;
-            double gamma = title ? 1.00 : 1.08;
+            double gamma = title ? 1.00 : 1.05;
+            int area = SS * SS;
+            int halfArea = area >> 1;
             for (int py = 0; py < ch; py++) {
                 int by = sy0 + py * SS;
                 for (int px = 0; px < cw; px++) {
                     int bx = sx0 + px * SS;
-                    int a = (((scratch.getRGB(bx, by) >>> 24) & 0xFF) + ((scratch.getRGB(bx + 1, by) >>> 24) & 0xFF)
-                            + ((scratch.getRGB(bx, by + 1) >>> 24) & 0xFF) + ((scratch.getRGB(bx + 1, by + 1) >>> 24) & 0xFF) + 2) >> 2;
-                    page.image.setColorArgb(u + px, v + py, ((a >= 8 ? (int) Math.round(255.0 * Math.pow(a / 255.0, gamma)) : 0) << 24) | 0x00FFFFFF);
+                    int sum = 0;
+                    for (int sy = 0; sy < SS; sy++) {
+                        int ry = by + sy;
+                        for (int sx = 0; sx < SS; sx++) {
+                            sum += (scratch.getRGB(bx + sx, ry) >>> 24) & 0xFF;
+                        }
+                    }
+                    int a = (sum + halfArea) / area;
+                    page.image.setColorArgb(u + px, v + py, ((a >= 6 ? (int) Math.round(255.0 * Math.pow(a / 255.0, gamma)) : 0) << 24) | 0x00FFFFFF);
                 }
             }
             page.cursorX += cw + 2; if (ch > page.rowHeight) page.rowHeight = ch; page.dirty = true;

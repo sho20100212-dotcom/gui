@@ -5048,27 +5048,27 @@ public class CarpetGuiScreen extends Screen {
         layoutSettingsModal();
     }
 
-    private void updateThemeGlassFromMouse(int mx) {
+    private void updateThemeGlassFromMouse(double mx) {
         double t = clamp01((mx - this.themeGlassBarX) / Math.max(1.0, (double) this.themeGlassBarW));
         uiGlassOpacity = Math.round((0.25f + (float) t * 1.35f) * 20f) / 20f;
     }
 
-    private void updateThemeBorderFromMouse(int mx) {
+    private void updateThemeBorderFromMouse(double mx) {
         double t = clamp01((mx - this.themeBorderBarX) / Math.max(1.0, (double) this.themeBorderBarW));
         uiBorderOpacity = Math.round(((float) t * 1.60f) * 20f) / 20f;
     }
 
-    private void updateThemeRadiusFromMouse(int mx) {
+    private void updateThemeRadiusFromMouse(double mx) {
         double t = clamp01((mx - this.themeRadiusBarX) / Math.max(1.0, (double) this.themeRadiusBarW));
         uiCornerRadiusScale = Math.round(((float) t * 1.80f) * 20f) / 20f;
     }
 
-    private void updateThemeFontFromMouse(int mx) {
+    private void updateThemeFontFromMouse(double mx) {
         double t = clamp01((mx - this.themeFontBarX) / Math.max(1.0, (double) this.themeFontBarW));
         uiFontScale = Math.round((0.80f + (float) t * 0.45f) * 20f) / 20f;
     }
 
-    private void updateThemeBlurFromMouse(int mx, boolean rebuild) {
+    private void updateThemeBlurFromMouse(double mx, boolean rebuild) {
         bgBlur = (float) clamp01((mx - this.themeBlurBarX) / Math.max(1.0, (double) this.themeBlurBarW));
         if (rebuild) rebuildCustomBgTextureIfNeeded(true);
     }

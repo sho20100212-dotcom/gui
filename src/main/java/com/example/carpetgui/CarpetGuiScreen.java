@@ -82,7 +82,7 @@ public class CarpetGuiScreen extends Screen {
     private static final int SLIDER_KNOB_TEX_SIZE = 32;
     private static final int STAR_LIST_SIZE = 10, STAR_TAB_SIZE = 11, RESET_DRAW_SIZE = 10;
     private static final int SEARCH_ICON_SIZE = 10, CLEAR_ICON_SIZE = 8, ARROW_ICON_SIZE = 6;
-    private static final int ICON_TEX_SIZE = 48, ROUND_TEX_SIZE = 128, ROUND_TEX_CORNER = 48;
+    private static final int ICON_TEX_SIZE = 48, ROUND_TEX_SIZE = 256, ROUND_TEX_CORNER = 96;
     private static final int WHEEL_TEX_SIZE = 256, WHEEL_RING_TEX_SIZE = 48;
     private static final int PICKER_BAR_TEX_W = 160, PICKER_BAR_TEX_H = 24;
     private static final int THUMB_TEX_W = 32, THUMB_TEX_H = 52;
@@ -3283,7 +3283,8 @@ public class CarpetGuiScreen extends Screen {
 
     private static NativeImage buildLiquidGlassImage(int size, int cornerR) {
         NativeImage img = new NativeImage(size, size, true);
-        double half = (size - 1.0) / 2.0, r = cornerR - 2.5, b = half - r - 1.5, aa = 2.4;
+        double sc = size / 128.0;
+        double half = (size - 1.0) / 2.0, r = cornerR - 2.5 * sc, b = half - r - 1.5 * sc, aa = 3.8 * sc;
         // SDFマスク内に収まるLiquid Glass光沢：
         // 外縁の鮮明な対角スペキュラー＋角丸の内側に柔らかく溶け込むガラス光沢
         double lx = -0.76, ly = -0.65;
@@ -3313,8 +3314,8 @@ public class CarpetGuiScreen extends Screen {
                 }
 
                 double edgeDist = Math.max(0.0, -dist);
-                double rim = clamp01(1.0 - edgeDist / 7.0);
-                double innerSheen = Math.exp(-edgeDist / 12.0) * 0.42;
+                double rim = clamp01(1.0 - edgeDist / (7.0 * sc));
+                double innerSheen = Math.exp(-edgeDist / (12.0 * sc)) * 0.42;
 
                 double dot = nx * lx + nny * ly;
                 double primary = Math.pow(clamp01(dot * 0.65 + 0.38), 1.6);
@@ -3335,14 +3336,16 @@ public class CarpetGuiScreen extends Screen {
 
     private static NativeImage buildGlassImage(int size, int cornerR, boolean border) {
         NativeImage img = new NativeImage(size, size, true);
-        double half = (size - 1.0) / 2.0, r = cornerR - 2.5, b = half - r - 1.5, aa = 2.6;
+        double sc = size / 128.0;
+        double half = (size - 1.0) / 2.0, r = cornerR - 2.5 * sc, b = half - r - 1.5 * sc, aa = 4.0 * sc;
+        double borderW = 5.4 * sc;
         for (int y = 0; y < size; y++) {
             double ny = y / (double) (size - 1);
             int lum = border ? 255 : (int) Math.round(clamp01(0.92 - ny * 0.30 + Math.exp(-ny * 5.0) * 0.28) * 255.0);
             double rim = border ? clamp01(1.0 - ny * 0.45 + Math.exp(-ny * 7.0) * 0.15) : 1.0;
             for (int x = 0; x < size; x++) {
                 double dist = Math.hypot(Math.max(0.0, Math.abs(x - half) - b), Math.max(0.0, Math.abs(y - half) - b)) - r;
-                double cov = border ? clamp01(clamp01(0.5 - dist / aa) - clamp01(0.5 - (dist + 5.4) / aa)) * rim : clamp01(0.5 - dist / aa);
+                double cov = border ? clamp01(clamp01(0.5 - dist / aa) - clamp01(0.5 - (dist + borderW) / aa)) * rim : clamp01(0.5 - dist / aa);
                 img.setColorArgb(x, y, ((int) Math.round(255.0 * cov) << 24) | (lum << 16) | (lum << 8) | lum);
             }
         }
@@ -6750,6 +6753,11 @@ public class CarpetGuiScreen extends Screen {
         if (w <= 0 || h <= 0) return;
         int c = Math.min(radius, Math.min(w / 2, h / 2)), tc = ROUND_TEX_CORNER, ts = ROUND_TEX_SIZE, tm = ts - tc * 2;
         int mw = w - c * 2, mh = h - c * 2;
+        if (c <= 0) {
+            if (tex == TEX_GLASS_FILL) ctx.fill(x, y, x + w, y + h, col);
+            else if (tex == TEX_GLASS_BORDER) ctx.drawBorder(x, y, w, h, col);
+            return;
+        }
         ctx.drawTexture(RenderLayer::getGuiTextured, tex, x, y, 0, 0, c, c, tc, tc, ts, ts, col);
         ctx.drawTexture(RenderLayer::getGuiTextured, tex, x + w - c, y, ts - tc, 0, c, c, tc, tc, ts, ts, col);
         ctx.drawTexture(RenderLayer::getGuiTextured, tex, x, y + h - c, 0, ts - tc, c, c, tc, tc, ts, ts, col);

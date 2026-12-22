@@ -307,7 +307,8 @@ public class CarpetGuiScreen extends Screen {
         MINI_BGM_TEXT("ミニBGM 曲名", "Mini BGM Title", "colMiniBgmText", null, 0xFFDCE6F4),
         MINI_BGM_BAR("ミニBGM 進捗バー", "Mini BGM Progress", "colMiniBgmBar", null, 0xCC6EE7A0),
         MINI_BGM_ICON("ミニBGM 操作アイコン", "Mini BGM Icons", "colMiniBgmIcon", null, 0xFF9FD0FF),
-        BG_OVERLAY("背景暗幕", "Backdrop Tint", "colBgOverlay", null, 0x6A060A10);
+        BG_OVERLAY("背景暗幕", "Backdrop Tint", "colBgOverlay", null, 0x6A060A10),
+        CURSOR_TRAIL("追尾線", "Cursor Trail", "colCursorTrail", null, 0xFF7CC4FF);
 
         final String jaLabel, enLabel, jsonKey, legacyKey;
         final int defaultColor;
@@ -6945,7 +6946,7 @@ public class CarpetGuiScreen extends Screen {
             return;
         }
         long now = System.currentTimeMillis();
-        final long lifeMs = 280L;
+        final long lifeMs = 300L;
         this.cursorTrail.removeIf(p -> now - p.createdMs >= lifeMs);
         if (mx >= -50 && my >= -50) {
             int sz = this.cursorTrail.size();
@@ -6953,18 +6954,26 @@ public class CarpetGuiScreen extends Screen {
                 this.cursorTrail.add(new TrailPoint(mx, my, now));
             } else {
                 TrailPoint last = this.cursorTrail.get(sz - 1);
-                if (Math.hypot(mx - last.x, my - last.y) >= 1.5) {
+                if (Math.hypot(mx - last.x, my - last.y) >= 0.9) {
                     this.cursorTrail.add(new TrailPoint(mx, my, now));
-                    while (this.cursorTrail.size() > 40) this.cursorTrail.remove(0);
+                    while (this.cursorTrail.size() > 64) this.cursorTrail.remove(0);
                 }
             }
         }
-        int count = this.cursorTrail.size();
+        int rawCount = this.cursorTrail.size();
+        if (rawCount < 2) return;
+
+        // Catmull-Rom スプライン補間でカーブを極限まで滑らかにする
+        List<TrailPoint> smooth = buildSmoothTrail(this.cursorTrail);
+        int count = smooth.size();
         if (count < 2) return;
 
-        int accent = rawCol(ColorSlot.CARD_ACTIVE_BORDER) & 0x00FFFFFF;
-        int glowRgb = mixRgbColor(0xFFFFFF, accent, 0.45f);
-        int coreRgb = mixRgbColor(0xFFFFFF, accent, 0.12f);
+        int rawTrail = rawCol(ColorSlot.CURSOR_TRAIL);
+        float userAlpha = ((rawTrail >>> 24) & 0xFF) / 255.0f;
+        if (userAlpha <= 0.005f) return;
+        int trailRgb = rawTrail & 0x00FFFFFF;
+        int glowRgb = mixRgbColor(trailRgb, 0xFFFFFF, 0.22f);
+        int coreRgb = mixRgbColor(trailRgb, 0xFFFFFF, 0.58f);
         float gr = ((glowRgb >>> 16) & 0xFF) / 255.0f;
         float gg = ((glowRgb >>> 8) & 0xFF) / 255.0f;
         float gb = (glowRgb & 0xFF) / 255.0f;
@@ -6978,51 +6987,116 @@ public class CarpetGuiScreen extends Screen {
         RenderSystem.disableCull();
         RenderSystem.setShader(ShaderProgramKeys.POSITION_COLOR);
 
-        // 外側グローリボン → 内側コアリボンの2層で滑らかな追尾線を描画
-        drawTrailRibbon(mat, now, lifeMs, 2.2f + 2.4f * uiSpotlightStrength, 0.28f * uiSpotlightStrength, gr, gg, gb);
-        drawTrailRibbon(mat, now, lifeMs, 0.9f + 1.0f * uiSpotlightStrength, 0.78f * uiSpotlightStrength, cr, cg, cb);
+        float glowW = 2.4f + 2.8f * uiSpotlightStrength;
+        float coreW = 0.9f + 1.1f * uiSpotlightStrength;
+        float glowA = 0.30f * uiSpotlightStrength * userAlpha;
+        float coreA = 0.85f * uiSpotlightStrength * userAlpha;
+
+        drawTrailRibbon(mat, smooth, now, lifeMs, glowW, glowA, gr, gg, gb);
+        drawTrailRibbon(mat, smooth, now, lifeMs, coreW, coreA, cr, cg, cb);
+
+        // 先端の丸い光キャップで平らな切れ目をなくす
+        TrailPoint head = smooth.get(count - 1);
+        float headAge = 1.0f - Math.min(1.0f, (now - head.createdMs) / (float) lifeMs);
+        if (headAge > 0.02f) {
+            drawTrailCap(mat, head.x, head.y, glowW * headAge, glowA * headAge * headAge, gr, gg, gb);
+            drawTrailCap(mat, head.x, head.y, coreW * headAge, coreA * headAge * headAge, cr, cg, cb);
+        }
 
         RenderSystem.enableCull();
         RenderSystem.disableBlend();
     }
 
-    private void drawTrailRibbon(Matrix4f mat, long now, long lifeMs, float maxHalfWidth, float maxAlpha, float r, float g, float b) {
-        int count = this.cursorTrail.size();
+    private static List<TrailPoint> buildSmoothTrail(List<TrailPoint> raw) {
+        int n = raw.size();
+        if (n < 3) return raw;
+        List<TrailPoint> out = new ArrayList<>(n * 5);
+        for (int i = 0; i < n - 1; i++) {
+            TrailPoint p0 = raw.get(Math.max(0, i - 1));
+            TrailPoint p1 = raw.get(i);
+            TrailPoint p2 = raw.get(i + 1);
+            TrailPoint p3 = raw.get(Math.min(n - 1, i + 2));
+            float segLen = (float) Math.hypot(p2.x - p1.x, p2.y - p1.y);
+            int steps = Math.max(3, Math.min(8, Math.round(segLen / 3.5f)));
+            for (int s = 0; s < steps; s++) {
+                float t = s / (float) steps;
+                float t2 = t * t;
+                float t3 = t2 * t;
+                float x = 0.5f * ((2.0f * p1.x)
+                        + (-p0.x + p2.x) * t
+                        + (2.0f * p0.x - 5.0f * p1.x + 4.0f * p2.x - p3.x) * t2
+                        + (-p0.x + 3.0f * p1.x - 3.0f * p2.x + p3.x) * t3);
+                float y = 0.5f * ((2.0f * p1.y)
+                        + (-p0.y + p2.y) * t
+                        + (2.0f * p0.y - 5.0f * p1.y + 4.0f * p2.y - p3.y) * t2
+                        + (-p0.y + 3.0f * p1.y - 3.0f * p2.y + p3.y) * t3);
+                long ms = p1.createdMs + Math.round((p2.createdMs - p1.createdMs) * t);
+                out.add(new TrailPoint(x, y, ms));
+            }
+        }
+        out.add(raw.get(n - 1));
+        return out;
+    }
+
+    private void drawTrailRibbon(Matrix4f mat, List<TrailPoint> pts, long now, long lifeMs,
+                                 float maxHalfWidth, float maxAlpha, float r, float g, float b) {
+        int count = pts.size();
         if (count < 2) return;
+        float[] lx = new float[count], ly = new float[count];
+        float[] rx = new float[count], ry = new float[count];
+        float[] al = new float[count];
+
+        // 各ポイントで前後セグメントの平均法線を使い、カーブの継ぎ目割れをなくす
+        for (int i = 0; i < count; i++) {
+            TrailPoint prev = pts.get(Math.max(0, i - 1));
+            TrailPoint next = pts.get(Math.min(count - 1, i + 1));
+            float dx = next.x - prev.x;
+            float dy = next.y - prev.y;
+            float len = (float) Math.hypot(dx, dy);
+            float nx = (len > 0.0001f) ? (-dy / len) : 0.0f;
+            float ny = (len > 0.0001f) ? (dx / len) : 0.0f;
+
+            TrailPoint p = pts.get(i);
+            float age = 1.0f - Math.min(1.0f, (now - p.createdMs) / (float) lifeMs);
+            float pos = (float) i / (count - 1);
+            float smoothPos = pos * pos * (3.0f - 2.0f * pos);
+            float k = Math.max(0.0f, age * (0.08f + 0.92f * smoothPos));
+            float w = maxHalfWidth * k;
+            al[i] = maxAlpha * k * k;
+            lx[i] = p.x - nx * w;
+            ly[i] = p.y - ny * w;
+            rx[i] = p.x + nx * w;
+            ry[i] = p.y + ny * w;
+        }
+
         BufferBuilder buf = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLES, VertexFormats.POSITION_COLOR);
         for (int i = 0; i < count - 1; i++) {
-            TrailPoint p0 = this.cursorTrail.get(i);
-            TrailPoint p1 = this.cursorTrail.get(i + 1);
-            float dx = p1.x - p0.x;
-            float dy = p1.y - p0.y;
-            float len = (float) Math.hypot(dx, dy);
-            if (len < 0.001f) continue;
-            float nx = -dy / len;
-            float ny = dx / len;
+            float a0 = al[i], a1 = al[i + 1];
+            if (a0 <= 0.002f && a1 <= 0.002f) continue;
+            buf.vertex(mat, lx[i], ly[i], 0).color(r, g, b, a0);
+            buf.vertex(mat, rx[i], ry[i], 0).color(r, g, b, a0);
+            buf.vertex(mat, rx[i + 1], ry[i + 1], 0).color(r, g, b, a1);
 
-            float age0 = 1.0f - Math.min(1.0f, (now - p0.createdMs) / (float) lifeMs);
-            float age1 = 1.0f - Math.min(1.0f, (now - p1.createdMs) / (float) lifeMs);
-            float pos0 = (float) i / (count - 1);
-            float pos1 = (float) (i + 1) / (count - 1);
-            float k0 = Math.max(0.0f, age0 * (0.20f + 0.80f * pos0));
-            float k1 = Math.max(0.0f, age1 * (0.20f + 0.80f * pos1));
-            float w0 = maxHalfWidth * k0;
-            float w1 = maxHalfWidth * k1;
-            float a0 = maxAlpha * k0 * k0;
-            float a1 = maxAlpha * k1 * k1;
+            buf.vertex(mat, lx[i], ly[i], 0).color(r, g, b, a0);
+            buf.vertex(mat, rx[i + 1], ry[i + 1], 0).color(r, g, b, a1);
+            buf.vertex(mat, lx[i + 1], ly[i + 1], 0).color(r, g, b, a1);
+        }
+        BuiltBuffer built = buf.endNullable();
+        if (built != null) {
+            BufferRenderer.drawWithGlobalProgram(built);
+        }
+    }
 
-            float l0x = p0.x - nx * w0, l0y = p0.y - ny * w0;
-            float r0x = p0.x + nx * w0, r0y = p0.y + ny * w0;
-            float l1x = p1.x - nx * w1, l1y = p1.y - ny * w1;
-            float r1x = p1.x + nx * w1, r1y = p1.y + ny * w1;
-
-            buf.vertex(mat, l0x, l0y, 0).color(r, g, b, a0);
-            buf.vertex(mat, r0x, r0y, 0).color(r, g, b, a0);
-            buf.vertex(mat, r1x, r1y, 0).color(r, g, b, a1);
-
-            buf.vertex(mat, l0x, l0y, 0).color(r, g, b, a0);
-            buf.vertex(mat, r1x, r1y, 0).color(r, g, b, a1);
-            buf.vertex(mat, l1x, l1y, 0).color(r, g, b, a1);
+    private static void drawTrailCap(Matrix4f mat, float cx, float cy, float radius, float alpha, float r, float g, float b) {
+        if (radius <= 0.1f || alpha <= 0.002f) return;
+        final int segs = 12;
+        BufferBuilder buf = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLES, VertexFormats.POSITION_COLOR);
+        for (int i = 0; i < segs; i++) {
+            float a0 = (float) (Math.PI * 2.0 * i / segs);
+            float a1 = (float) (Math.PI * 2.0 * (i + 1) / segs);
+            buf.vertex(mat, cx, cy, 0).color(r, g, b, alpha);
+            buf.vertex(mat, cx + (float) Math.cos(a0) * radius, cy + (float) Math.sin(a0) * radius, 0).color(r, g, b, alpha * 0.25f);
+            buf.vertex(mat, cx + (float) Math.cos(a1) * radius, cy + (float) Math.sin(a1) * radius, 0).color(r, g, b, alpha * 0.25f);
         }
         BuiltBuffer built = buf.endNullable();
         if (built != null) {

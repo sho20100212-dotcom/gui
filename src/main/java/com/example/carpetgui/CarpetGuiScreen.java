@@ -7,6 +7,7 @@ import carpet.api.settings.SettingsManager;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.mojang.blaze3d.systems.RenderSystem;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
@@ -15,7 +16,14 @@ import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.TextFieldWidget;
 import net.minecraft.client.option.KeyBinding;
+import net.minecraft.client.gl.ShaderProgramKeys;
+import net.minecraft.client.render.BufferBuilder;
+import net.minecraft.client.render.BufferRenderer;
+import net.minecraft.client.render.BuiltBuffer;
 import net.minecraft.client.render.RenderLayer;
+import net.minecraft.client.render.Tessellator;
+import net.minecraft.client.render.VertexFormat;
+import net.minecraft.client.render.VertexFormats;
 import net.minecraft.client.resource.language.I18n;
 import net.minecraft.client.sound.OggAudioStream;
 import net.minecraft.client.texture.NativeImage;
@@ -24,6 +32,7 @@ import net.minecraft.sound.SoundCategory;
 import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.Util;
+import org.joml.Matrix4f;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.glfw.GLFW;
 import org.lwjgl.opengl.GL11;
@@ -96,7 +105,6 @@ public class CarpetGuiScreen extends Screen {
     private static final Identifier TEX_GLASS_BORDER = Identifier.of("carpetgui", "dynamic/glass_border");
     private static final Identifier TEX_GLASS_LIQUID = Identifier.of("carpetgui", "dynamic/glass_liquid");
     private static final Identifier TEX_RIPPLE = Identifier.of("carpetgui", "dynamic/ui_ripple");
-    private static final Identifier TEX_SPOTLIGHT = Identifier.of("carpetgui", "dynamic/ui_spotlight");
     private static final int FX_TEX_SIZE = 128;
     private static final Identifier TEX_STAR_OFF = Identifier.of("carpetgui", "dynamic/star_off");
     private static final Identifier TEX_STAR_ON = Identifier.of("carpetgui", "dynamic/star_on");
@@ -490,6 +498,8 @@ public class CarpetGuiScreen extends Screen {
     private int themeSpotBarX, themeSpotBarY, themeSpotBarW, themeSpotBarH, themeSpotRstX, themeSpotRstY;
     private record RippleEntry(float x, float y, long createdMs, long durationMs) {}
     private final List<RippleEntry> activeRipples = new ArrayList<>();
+    private record TrailPoint(float x, float y, long createdMs) {}
+    private final List<TrailPoint> cursorTrail = new ArrayList<>();
     private int themeResetBtnX, themeResetBtnY, themeResetBtnW, themeResetBtnH;
     private int themeCloseBtnX, themeCloseBtnY, themeCloseBtnW, themeCloseBtnH;
     private record ToastEntry(String text, int accentCol, long createdMs, long durationMs) {}
@@ -3272,7 +3282,6 @@ public class CarpetGuiScreen extends Screen {
         registerSmoothTex(mc, TEX_GLASS_BORDER, buildGlassImage(ROUND_TEX_SIZE, ROUND_TEX_CORNER, true));
         registerSmoothTex(mc, TEX_GLASS_LIQUID, buildLiquidGlassImage(ROUND_TEX_SIZE, ROUND_TEX_CORNER));
         registerSmoothTex(mc, TEX_RIPPLE, buildRippleImage(FX_TEX_SIZE));
-        registerSmoothTex(mc, TEX_SPOTLIGHT, buildSpotlightImage(FX_TEX_SIZE));
         registerSmoothTex(mc, TEX_STAR_OFF, buildStarImage(ICON_TEX_SIZE, false));
         registerSmoothTex(mc, TEX_STAR_ON, buildStarImage(ICON_TEX_SIZE, true));
         registerSmoothTex(mc, TEX_RESET, buildResetIconImage(ICON_TEX_SIZE));
@@ -5235,7 +5244,7 @@ public class CarpetGuiScreen extends Screen {
                 uiRippleStrength, scaleAlpha(accent, 0.85f), mx, my);
         drawMiniResetBtn(ctx, this.themeRippleRstX, this.themeRippleRstY, Math.abs(uiRippleStrength - 0.60f) < 0.02f, mx, my);
 
-        drawSmoothText(ctx, String.format(Locale.ROOT, "%s %d%%", trUi("光スポット", "Spotlight"), Math.round(uiSpotlightStrength * 100)),
+        drawSmoothText(ctx, String.format(Locale.ROOT, "%s %d%%", trUi("追尾線", "Trail"), Math.round(uiSpotlightStrength * 100)),
                 lx, this.themeSpotBarY - 1, 0xFFDCE6F4);
         drawModalSlider(ctx, this.themeSpotBarX, this.themeSpotBarY, this.themeSpotBarW, this.themeSpotBarH,
                 uiSpotlightStrength, scaleAlpha(accent, 0.85f), mx, my);
@@ -6841,7 +6850,7 @@ public class CarpetGuiScreen extends Screen {
         else if (this.playerModalOpen && !this.capturePending) renderPlayerModal(context, mouseX, mouseY, delta);
         else if (this.bgmTrackPickerOpen && !this.capturePending) renderBgmTrackPickerPopup(context, mouseX, mouseY);
         if (!this.capturePending) {
-            renderSpotlight(context, mouseX, mouseY);
+            renderCursorTrail(context, mouseX, mouseY);
             renderRipples(context);
             renderToasts(context);
         }
@@ -6891,24 +6900,6 @@ public class CarpetGuiScreen extends Screen {
         return img;
     }
 
-    private static NativeImage buildSpotlightImage(int sz) {
-        NativeImage img = new NativeImage(sz, sz, true);
-        float half = sz * 0.5f;
-        for (int y = 0; y < sz; y++) {
-            for (int x = 0; x < sz; x++) {
-                float dx = (x + 0.5f - half) / half;
-                float dy = (y + 0.5f - half) / half;
-                float d = (float) Math.hypot(dx, dy);
-                if (d >= 1.0f) { img.setColorArgb(x, y, 0); continue; }
-                float f = 1.0f - d;
-                float falloff = f * f * (0.55f + 0.45f * f);
-                int a = clampByte(Math.round(falloff * 255.0f));
-                img.setColorArgb(x, y, (a << 24) | 0x00FFFFFF);
-            }
-        }
-        return img;
-    }
-
     private static int mixRgbColor(int c1, int c2, float t) {
         int r = Math.round(((c1 >>> 16) & 0xFF) * (1.0f - t) + ((c2 >>> 16) & 0xFF) * t);
         int g = Math.round(((c1 >>> 8) & 0xFF) * (1.0f - t) + ((c2 >>> 8) & 0xFF) * t);
@@ -6948,17 +6939,95 @@ public class CarpetGuiScreen extends Screen {
         }
     }
 
-    private void renderSpotlight(DrawContext ctx, int mx, int my) {
-        if (uiSpotlightStrength <= 0.01f || mx < -50 || my < -50 || this.zenMode) return;
-        ensureUiTextures();
-        int radius = 92;
-        int sz = radius * 2;
-        float alpha = 0.22f * uiSpotlightStrength;
-        int a = clampByte(Math.round(alpha * 255.0f));
-        if (a <= 1) return;
+    private void renderCursorTrail(DrawContext ctx, int mx, int my) {
+        if (uiSpotlightStrength <= 0.01f || this.zenMode) {
+            if (!this.cursorTrail.isEmpty()) this.cursorTrail.clear();
+            return;
+        }
+        long now = System.currentTimeMillis();
+        final long lifeMs = 280L;
+        this.cursorTrail.removeIf(p -> now - p.createdMs >= lifeMs);
+        if (mx >= -50 && my >= -50) {
+            int sz = this.cursorTrail.size();
+            if (sz == 0) {
+                this.cursorTrail.add(new TrailPoint(mx, my, now));
+            } else {
+                TrailPoint last = this.cursorTrail.get(sz - 1);
+                if (Math.hypot(mx - last.x, my - last.y) >= 1.5) {
+                    this.cursorTrail.add(new TrailPoint(mx, my, now));
+                    while (this.cursorTrail.size() > 40) this.cursorTrail.remove(0);
+                }
+            }
+        }
+        int count = this.cursorTrail.size();
+        if (count < 2) return;
+
         int accent = rawCol(ColorSlot.CARD_ACTIVE_BORDER) & 0x00FFFFFF;
-        int tint = mixRgbColor(0xFFFFFF, accent, 0.18f);
-        ctx.drawTexture(RenderLayer::getGuiTextured, TEX_SPOTLIGHT, mx - radius, my - radius, 0f, 0f, sz, sz, FX_TEX_SIZE, FX_TEX_SIZE, FX_TEX_SIZE, FX_TEX_SIZE, (a << 24) | tint);
+        int glowRgb = mixRgbColor(0xFFFFFF, accent, 0.45f);
+        int coreRgb = mixRgbColor(0xFFFFFF, accent, 0.12f);
+        float gr = ((glowRgb >>> 16) & 0xFF) / 255.0f;
+        float gg = ((glowRgb >>> 8) & 0xFF) / 255.0f;
+        float gb = (glowRgb & 0xFF) / 255.0f;
+        float cr = ((coreRgb >>> 16) & 0xFF) / 255.0f;
+        float cg = ((coreRgb >>> 8) & 0xFF) / 255.0f;
+        float cb = (coreRgb & 0xFF) / 255.0f;
+
+        Matrix4f mat = ctx.getMatrices().peek().getPositionMatrix();
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
+        RenderSystem.disableCull();
+        RenderSystem.setShader(ShaderProgramKeys.POSITION_COLOR);
+
+        // 外側グローリボン → 内側コアリボンの2層で滑らかな追尾線を描画
+        drawTrailRibbon(mat, now, lifeMs, 2.2f + 2.4f * uiSpotlightStrength, 0.28f * uiSpotlightStrength, gr, gg, gb);
+        drawTrailRibbon(mat, now, lifeMs, 0.9f + 1.0f * uiSpotlightStrength, 0.78f * uiSpotlightStrength, cr, cg, cb);
+
+        RenderSystem.enableCull();
+        RenderSystem.disableBlend();
+    }
+
+    private void drawTrailRibbon(Matrix4f mat, long now, long lifeMs, float maxHalfWidth, float maxAlpha, float r, float g, float b) {
+        int count = this.cursorTrail.size();
+        if (count < 2) return;
+        BufferBuilder buf = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLES, VertexFormats.POSITION_COLOR);
+        for (int i = 0; i < count - 1; i++) {
+            TrailPoint p0 = this.cursorTrail.get(i);
+            TrailPoint p1 = this.cursorTrail.get(i + 1);
+            float dx = p1.x - p0.x;
+            float dy = p1.y - p0.y;
+            float len = (float) Math.hypot(dx, dy);
+            if (len < 0.001f) continue;
+            float nx = -dy / len;
+            float ny = dx / len;
+
+            float age0 = 1.0f - Math.min(1.0f, (now - p0.createdMs) / (float) lifeMs);
+            float age1 = 1.0f - Math.min(1.0f, (now - p1.createdMs) / (float) lifeMs);
+            float pos0 = (float) i / (count - 1);
+            float pos1 = (float) (i + 1) / (count - 1);
+            float k0 = Math.max(0.0f, age0 * (0.20f + 0.80f * pos0));
+            float k1 = Math.max(0.0f, age1 * (0.20f + 0.80f * pos1));
+            float w0 = maxHalfWidth * k0;
+            float w1 = maxHalfWidth * k1;
+            float a0 = maxAlpha * k0 * k0;
+            float a1 = maxAlpha * k1 * k1;
+
+            float l0x = p0.x - nx * w0, l0y = p0.y - ny * w0;
+            float r0x = p0.x + nx * w0, r0y = p0.y + ny * w0;
+            float l1x = p1.x - nx * w1, l1y = p1.y - ny * w1;
+            float r1x = p1.x + nx * w1, r1y = p1.y + ny * w1;
+
+            buf.vertex(mat, l0x, l0y, 0).color(r, g, b, a0);
+            buf.vertex(mat, r0x, r0y, 0).color(r, g, b, a0);
+            buf.vertex(mat, r1x, r1y, 0).color(r, g, b, a1);
+
+            buf.vertex(mat, l0x, l0y, 0).color(r, g, b, a0);
+            buf.vertex(mat, r1x, r1y, 0).color(r, g, b, a1);
+            buf.vertex(mat, l1x, l1y, 0).color(r, g, b, a1);
+        }
+        BuiltBuffer built = buf.endNullable();
+        if (built != null) {
+            BufferRenderer.drawWithGlobalProgram(built);
+        }
     }
 
     private void pushToast(String text, int accentCol) {

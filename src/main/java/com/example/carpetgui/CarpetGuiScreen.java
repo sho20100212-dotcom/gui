@@ -121,7 +121,7 @@ public class CarpetGuiScreen extends Screen {
 
     // 言語設定（「ja」または「en」）
     private static String appLang = "ja";
-    static String lastBotName = "Bot";
+    private static String lastBotName = "Bot";
     private static int lastBotInterval = 20;
     private static int lastBotPerTick = 1;
     private static int playerAfterExecMode = 0; // 0: GUIに戻す, 1: 画面を閉じる, 2: 閉じない
@@ -182,11 +182,11 @@ public class CarpetGuiScreen extends Screen {
     private static float uiCloseAnimSpeed = 1.0f;
     private static boolean toastEnabled = true;
     // ガラスUIテーマ調整
-    static float uiGlassOpacity = 1.0f;      // 0.25f .. 1.60f
-    static float uiBorderOpacity = 1.0f;     // 0.00f .. 1.60f
+    private static float uiGlassOpacity = 1.0f;      // 0.25f .. 1.60f
+    private static float uiBorderOpacity = 1.0f;     // 0.00f .. 1.60f
     private static float uiCornerRadiusScale = 1.0f; // 0.00f .. 1.80f
     private static float uiFontScale = 1.0f;         // 0.80f .. 1.25f
-    static float uiGlassFeel = 0.50f;        // 0.00f .. 1.00f
+    private static float uiGlassFeel = 0.50f;        // 0.00f .. 1.00f
     private static String selectedBgmKey = "";
     private static final List<String> AVAILABLE_BGMS = new ArrayList<>();
 
@@ -612,7 +612,7 @@ public class CarpetGuiScreen extends Screen {
 
     private enum UiSfx { TAP, TOGGLE, STAR, BACK, CLOSE }
 
-    static boolean isEn() { return "en".equals(appLang); }
+    private static boolean isEn() { return "en".equals(appLang); }
     private static String trUi(String ja, String en) { return isEn() ? en : ja; }
     private static String getLangDisplayName(String code) { return "en".equals(normalizeLang(code)) ? "English" : "日本語"; }
 

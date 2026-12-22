@@ -95,6 +95,9 @@ public class CarpetGuiScreen extends Screen {
     private static final Identifier TEX_GLASS_FILL = Identifier.of("carpetgui", "dynamic/glass_fill");
     private static final Identifier TEX_GLASS_BORDER = Identifier.of("carpetgui", "dynamic/glass_border");
     private static final Identifier TEX_GLASS_LIQUID = Identifier.of("carpetgui", "dynamic/glass_liquid");
+    private static final Identifier TEX_RIPPLE = Identifier.of("carpetgui", "dynamic/ui_ripple");
+    private static final Identifier TEX_SPOTLIGHT = Identifier.of("carpetgui", "dynamic/ui_spotlight");
+    private static final int FX_TEX_SIZE = 128;
     private static final Identifier TEX_STAR_OFF = Identifier.of("carpetgui", "dynamic/star_off");
     private static final Identifier TEX_STAR_ON = Identifier.of("carpetgui", "dynamic/star_on");
     private static final Identifier TEX_RESET = Identifier.of("carpetgui", "dynamic/reset_icon");
@@ -187,6 +190,8 @@ public class CarpetGuiScreen extends Screen {
     private static float uiCornerRadiusScale = 1.0f; // 0.00f .. 1.80f
     private static float uiFontScale = 1.0f;         // 0.80f .. 1.25f
     private static float uiGlassFeel = 0.50f;        // 0.00f .. 1.00f
+    private static float uiRippleStrength = 0.60f;   // 0.00f .. 1.00f
+    private static float uiSpotlightStrength = 0.55f;// 0.00f .. 1.00f
     private static String selectedBgmKey = "";
     private static final List<String> AVAILABLE_BGMS = new ArrayList<>();
 
@@ -475,12 +480,16 @@ public class CarpetGuiScreen extends Screen {
     private int otherResetBtnX, otherResetBtnY, otherResetBtnW, otherResetBtnH;
     private int otherDoneBtnX, otherDoneBtnY, otherDoneBtnW, otherDoneBtnH;
     private boolean draggingUiSpeed = false, draggingSubchunkWidth = false;
-    private boolean draggingThemeGlass = false, draggingThemeBorder = false, draggingThemeRadius = false, draggingThemeFont = false, draggingThemeFeel = false;
+    private boolean draggingThemeGlass = false, draggingThemeBorder = false, draggingThemeRadius = false, draggingThemeFont = false, draggingThemeFeel = false, draggingThemeRipple = false, draggingThemeSpot = false;
     private int themeGlassBarX, themeGlassBarY, themeGlassBarW, themeGlassBarH, themeGlassRstX, themeGlassRstY;
     private int themeBorderBarX, themeBorderBarY, themeBorderBarW, themeBorderBarH, themeBorderRstX, themeBorderRstY;
     private int themeRadiusBarX, themeRadiusBarY, themeRadiusBarW, themeRadiusBarH, themeRadiusRstX, themeRadiusRstY;
     private int themeFontBarX, themeFontBarY, themeFontBarW, themeFontBarH, themeFontRstX, themeFontRstY;
     private int themeFeelBarX, themeFeelBarY, themeFeelBarW, themeFeelBarH, themeFeelRstX, themeFeelRstY;
+    private int themeRippleBarX, themeRippleBarY, themeRippleBarW, themeRippleBarH, themeRippleRstX, themeRippleRstY;
+    private int themeSpotBarX, themeSpotBarY, themeSpotBarW, themeSpotBarH, themeSpotRstX, themeSpotRstY;
+    private record RippleEntry(float x, float y, long createdMs, long durationMs) {}
+    private final List<RippleEntry> activeRipples = new ArrayList<>();
     private int themeResetBtnX, themeResetBtnY, themeResetBtnW, themeResetBtnH;
     private int themeCloseBtnX, themeCloseBtnY, themeCloseBtnW, themeCloseBtnH;
     private record ToastEntry(String text, int accentCol, long createdMs, long durationMs) {}
@@ -2503,6 +2512,8 @@ public class CarpetGuiScreen extends Screen {
                 if (obj.has("uiCornerRadiusScale")) uiCornerRadiusScale = Math.max(0.00f, Math.min(1.80f, obj.get("uiCornerRadiusScale").getAsFloat()));
                 if (obj.has("uiFontScale")) uiFontScale = Math.max(0.80f, Math.min(1.25f, obj.get("uiFontScale").getAsFloat()));
                 if (obj.has("uiGlassFeel")) uiGlassFeel = Math.max(0.00f, Math.min(1.00f, obj.get("uiGlassFeel").getAsFloat()));
+                if (obj.has("uiRippleStrength")) uiRippleStrength = Math.max(0.00f, Math.min(1.00f, obj.get("uiRippleStrength").getAsFloat()));
+                if (obj.has("uiSpotlightStrength")) uiSpotlightStrength = Math.max(0.00f, Math.min(1.00f, obj.get("uiSpotlightStrength").getAsFloat()));
                 for (ColorSlot s : ColorSlot.values()) {
                     Integer v = parseHexColor(obj, s.jsonKey);
                     if (v == null) v = parseHexColor(obj, s.legacyKey);
@@ -2588,6 +2599,8 @@ public class CarpetGuiScreen extends Screen {
             sb.append(",\n  \"uiCornerRadiusScale\": ").append(String.format(Locale.ROOT, "%.3f", uiCornerRadiusScale));
             sb.append(",\n  \"uiFontScale\": ").append(String.format(Locale.ROOT, "%.3f", uiFontScale));
             sb.append(",\n  \"uiGlassFeel\": ").append(String.format(Locale.ROOT, "%.3f", uiGlassFeel));
+            sb.append(",\n  \"uiRippleStrength\": ").append(String.format(Locale.ROOT, "%.3f", uiRippleStrength));
+            sb.append(",\n  \"uiSpotlightStrength\": ").append(String.format(Locale.ROOT, "%.3f", uiSpotlightStrength));
             for (ColorSlot s : ColorSlot.values()) {
                 sb.append(",\n  \"").append(s.jsonKey).append("\": \"").append(String.format(Locale.ROOT, "%08X", rawCol(s))).append("\"");
             }
@@ -3258,6 +3271,8 @@ public class CarpetGuiScreen extends Screen {
         registerSmoothTex(mc, TEX_GLASS_FILL, buildGlassImage(ROUND_TEX_SIZE, ROUND_TEX_CORNER, false));
         registerSmoothTex(mc, TEX_GLASS_BORDER, buildGlassImage(ROUND_TEX_SIZE, ROUND_TEX_CORNER, true));
         registerSmoothTex(mc, TEX_GLASS_LIQUID, buildLiquidGlassImage(ROUND_TEX_SIZE, ROUND_TEX_CORNER));
+        registerSmoothTex(mc, TEX_RIPPLE, buildRippleImage(FX_TEX_SIZE));
+        registerSmoothTex(mc, TEX_SPOTLIGHT, buildSpotlightImage(FX_TEX_SIZE));
         registerSmoothTex(mc, TEX_STAR_OFF, buildStarImage(ICON_TEX_SIZE, false));
         registerSmoothTex(mc, TEX_STAR_ON, buildStarImage(ICON_TEX_SIZE, true));
         registerSmoothTex(mc, TEX_RESET, buildResetIconImage(ICON_TEX_SIZE));
@@ -4446,7 +4461,7 @@ public class CarpetGuiScreen extends Screen {
         this.draggingSndVol = this.draggingSndPitch = this.draggingSndLen = this.draggingBgmVol = this.draggingBgmSeek = false;
         this.draggingBgBlur = this.draggingBgDim = this.draggingBgBright = this.draggingBgSlide = false;
         this.draggingUiSpeed = false; this.draggingSubchunkWidth = false;
-        this.draggingThemeGlass = this.draggingThemeBorder = this.draggingThemeRadius = this.draggingThemeFont = this.draggingThemeFeel = false;
+        this.draggingThemeGlass = this.draggingThemeBorder = this.draggingThemeRadius = this.draggingThemeFont = this.draggingThemeFeel = this.draggingThemeRipple = this.draggingThemeSpot = false;
         if (includeModal) this.draggingModal = false;
     }
 
@@ -4579,7 +4594,7 @@ public class CarpetGuiScreen extends Screen {
             this.modalH = Math.min(198, Math.max(178, this.height - 14));
         } else if (this.activeSettingsTab == SettingsTab.THEME) {
             this.modalW = Math.min(286, Math.max(256, this.width - 20));
-            this.modalH = Math.min(138, Math.max(126, this.height - 16));
+            this.modalH = Math.min(172, Math.max(158, this.height - 14));
         } else if (this.activeSettingsTab == SettingsTab.OTHER) {
             this.modalW = Math.min(264, Math.max(226, this.width - 20));
             this.modalH = Math.min(200, Math.max(182, this.height - 16));
@@ -4645,7 +4660,11 @@ public class CarpetGuiScreen extends Screen {
             this.themeFontBarX = barX; this.themeFontBarY = sy; this.themeFontBarW = barW; this.themeFontBarH = 6;
             this.themeFontRstX = rstX; this.themeFontRstY = sy - 3; sy += rowStep;
             this.themeFeelBarX = barX; this.themeFeelBarY = sy; this.themeFeelBarW = barW; this.themeFeelBarH = 6;
-            this.themeFeelRstX = rstX; this.themeFeelRstY = sy - 3;
+            this.themeFeelRstX = rstX; this.themeFeelRstY = sy - 3; sy += rowStep;
+            this.themeRippleBarX = barX; this.themeRippleBarY = sy; this.themeRippleBarW = barW; this.themeRippleBarH = 6;
+            this.themeRippleRstX = rstX; this.themeRippleRstY = sy - 3; sy += rowStep;
+            this.themeSpotBarX = barX; this.themeSpotBarY = sy; this.themeSpotBarW = barW; this.themeSpotBarH = 6;
+            this.themeSpotRstX = rstX; this.themeSpotRstY = sy - 3;
 
             this.themeResetBtnX = lx; this.themeResetBtnY = footerY; this.themeResetBtnW = 78; this.themeResetBtnH = footerH;
             this.themeCloseBtnW = 46; this.themeCloseBtnH = footerH;
@@ -5133,6 +5152,8 @@ public class CarpetGuiScreen extends Screen {
         uiCornerRadiusScale = 1.0f;
         uiFontScale = 1.0f;
         uiGlassFeel = 0.50f;
+        uiRippleStrength = 0.60f;
+        uiSpotlightStrength = 0.55f;
         SmoothFont.fontSizeDragging = false;
         SmoothFont.invalidateFontScale();
         saveSettingsToDisk();
@@ -5142,6 +5163,16 @@ public class CarpetGuiScreen extends Screen {
     private void updateThemeFeelFromMouse(double mx) {
         double t = clamp01((mx - this.themeFeelBarX) / Math.max(1.0, (double) this.themeFeelBarW));
         uiGlassFeel = Math.round(((float) t) * 20f) / 20f;
+    }
+
+    private void updateThemeRippleFromMouse(double mx) {
+        double t = clamp01((mx - this.themeRippleBarX) / Math.max(1.0, (double) this.themeRippleBarW));
+        uiRippleStrength = Math.round(((float) t) * 20f) / 20f;
+    }
+
+    private void updateThemeSpotFromMouse(double mx) {
+        double t = clamp01((mx - this.themeSpotBarX) / Math.max(1.0, (double) this.themeSpotBarW));
+        uiSpotlightStrength = Math.round(((float) t) * 20f) / 20f;
     }
 
     private void updateThemeGlassFromMouse(double mx) {
@@ -5197,6 +5228,18 @@ public class CarpetGuiScreen extends Screen {
         drawModalSlider(ctx, this.themeFeelBarX, this.themeFeelBarY, this.themeFeelBarW, this.themeFeelBarH,
                 uiGlassFeel, scaleAlpha(accent, 0.85f), mx, my);
         drawMiniResetBtn(ctx, this.themeFeelRstX, this.themeFeelRstY, Math.abs(uiGlassFeel - 0.50f) < 0.02f, mx, my);
+
+        drawSmoothText(ctx, String.format(Locale.ROOT, "%s %d%%", trUi("波紋", "Ripple"), Math.round(uiRippleStrength * 100)),
+                lx, this.themeRippleBarY - 1, 0xFFDCE6F4);
+        drawModalSlider(ctx, this.themeRippleBarX, this.themeRippleBarY, this.themeRippleBarW, this.themeRippleBarH,
+                uiRippleStrength, scaleAlpha(accent, 0.85f), mx, my);
+        drawMiniResetBtn(ctx, this.themeRippleRstX, this.themeRippleRstY, Math.abs(uiRippleStrength - 0.60f) < 0.02f, mx, my);
+
+        drawSmoothText(ctx, String.format(Locale.ROOT, "%s %d%%", trUi("光スポット", "Spotlight"), Math.round(uiSpotlightStrength * 100)),
+                lx, this.themeSpotBarY - 1, 0xFFDCE6F4);
+        drawModalSlider(ctx, this.themeSpotBarX, this.themeSpotBarY, this.themeSpotBarW, this.themeSpotBarH,
+                uiSpotlightStrength, scaleAlpha(accent, 0.85f), mx, my);
+        drawMiniResetBtn(ctx, this.themeSpotRstX, this.themeSpotRstY, Math.abs(uiSpotlightStrength - 0.55f) < 0.02f, mx, my);
 
         drawModalBtn(ctx, this.themeResetBtnX, this.themeResetBtnY, this.themeResetBtnW, this.themeResetBtnH,
                 trUi("テーマ初期化", "Reset Theme"), 0xFFFFC8A2, mx, my, false);
@@ -5677,6 +5720,18 @@ public class CarpetGuiScreen extends Screen {
             }
             if (isInside(mx, my, this.themeFeelRstX, this.themeFeelRstY, BG_RST_BTN_SIZE, BG_RST_BTN_SIZE)) {
                 uiGlassFeel = 0.50f; saveSettingsToDisk(); playSfx(UiSfx.BACK); return true;
+            }
+            if (isInside(mx, my, this.themeRippleBarX - 2, this.themeRippleBarY - 3, this.themeRippleBarW + 4, this.themeRippleBarH + 6)) {
+                this.draggingThemeRipple = true; updateThemeRippleFromMouse(mx); playSfx(UiSfx.TAP); return true;
+            }
+            if (isInside(mx, my, this.themeRippleRstX, this.themeRippleRstY, BG_RST_BTN_SIZE, BG_RST_BTN_SIZE)) {
+                uiRippleStrength = 0.60f; saveSettingsToDisk(); playSfx(UiSfx.BACK); return true;
+            }
+            if (isInside(mx, my, this.themeSpotBarX - 2, this.themeSpotBarY - 3, this.themeSpotBarW + 4, this.themeSpotBarH + 6)) {
+                this.draggingThemeSpot = true; updateThemeSpotFromMouse(mx); playSfx(UiSfx.TAP); return true;
+            }
+            if (isInside(mx, my, this.themeSpotRstX, this.themeSpotRstY, BG_RST_BTN_SIZE, BG_RST_BTN_SIZE)) {
+                uiSpotlightStrength = 0.55f; saveSettingsToDisk(); playSfx(UiSfx.BACK); return true;
             }
             if (isInside(mx, my, this.themeResetBtnX, this.themeResetBtnY, this.themeResetBtnW, this.themeResetBtnH)) {
                 resetThemeDefaults(); pushToast(trUi("テーマを初期化しました", "Theme reset"), 0xFF7CC4FF); playSfx(UiSfx.BACK); return true;
@@ -6785,7 +6840,11 @@ public class CarpetGuiScreen extends Screen {
         else if (this.bgPickerOpen && !this.capturePending) renderBgPickerModal(context, mouseX, mouseY);
         else if (this.playerModalOpen && !this.capturePending) renderPlayerModal(context, mouseX, mouseY, delta);
         else if (this.bgmTrackPickerOpen && !this.capturePending) renderBgmTrackPickerPopup(context, mouseX, mouseY);
-        if (!this.capturePending) renderToasts(context);
+        if (!this.capturePending) {
+            renderSpotlight(context, mouseX, mouseY);
+            renderRipples(context);
+            renderToasts(context);
+        }
         if (this.capturePending) { context.draw(); captureDissolveFrame(); this.capturePending = false; }
     }
 
@@ -6811,6 +6870,95 @@ public class CarpetGuiScreen extends Screen {
             ctx.drawTexture(RenderLayer::getGuiTextured, tex, x + w - c, y + c, ts - tc, tc, c, mh, tc, tm, ts, ts, col);
         }
         if (mw > 0 && mh > 0) ctx.drawTexture(RenderLayer::getGuiTextured, tex, x + c, y + c, tc, tc, mw, mh, tm, tm, ts, ts, col);
+    }
+
+    private static NativeImage buildRippleImage(int sz) {
+        NativeImage img = new NativeImage(sz, sz, true);
+        float half = sz * 0.5f;
+        for (int y = 0; y < sz; y++) {
+            for (int x = 0; x < sz; x++) {
+                float dx = (x + 0.5f - half) / half;
+                float dy = (y + 0.5f - half) / half;
+                float d = (float) Math.hypot(dx, dy);
+                if (d >= 1.0f) { img.setColorArgb(x, y, 0); continue; }
+                float ring = (float) Math.exp(-Math.pow((d - 0.80f) / 0.105f, 2.0));
+                float inner = (d < 0.82f) ? (d / 0.82f) * (d / 0.82f) * 0.22f : 0.0f;
+                float edgeFade = (d > 0.90f) ? (1.0f - (d - 0.90f) / 0.10f) : 1.0f;
+                int a = clampByte(Math.round(Math.min(1.0f, ring + inner) * Math.max(0.0f, edgeFade) * 255.0f));
+                img.setColorArgb(x, y, (a << 24) | 0x00FFFFFF);
+            }
+        }
+        return img;
+    }
+
+    private static NativeImage buildSpotlightImage(int sz) {
+        NativeImage img = new NativeImage(sz, sz, true);
+        float half = sz * 0.5f;
+        for (int y = 0; y < sz; y++) {
+            for (int x = 0; x < sz; x++) {
+                float dx = (x + 0.5f - half) / half;
+                float dy = (y + 0.5f - half) / half;
+                float d = (float) Math.hypot(dx, dy);
+                if (d >= 1.0f) { img.setColorArgb(x, y, 0); continue; }
+                float f = 1.0f - d;
+                float falloff = f * f * (0.55f + 0.45f * f);
+                int a = clampByte(Math.round(falloff * 255.0f));
+                img.setColorArgb(x, y, (a << 24) | 0x00FFFFFF);
+            }
+        }
+        return img;
+    }
+
+    private static int mixRgbColor(int c1, int c2, float t) {
+        int r = Math.round(((c1 >>> 16) & 0xFF) * (1.0f - t) + ((c2 >>> 16) & 0xFF) * t);
+        int g = Math.round(((c1 >>> 8) & 0xFF) * (1.0f - t) + ((c2 >>> 8) & 0xFF) * t);
+        int b = Math.round((c1 & 0xFF) * (1.0f - t) + (c2 & 0xFF) * t);
+        return (clampByte(r) << 16) | (clampByte(g) << 8) | clampByte(b);
+    }
+
+    private void spawnRipple(float x, float y) {
+        if (uiRippleStrength <= 0.01f) return;
+        long now = System.currentTimeMillis();
+        this.activeRipples.add(new RippleEntry(x, y, now, 420L));
+        while (this.activeRipples.size() > 12) this.activeRipples.remove(0);
+    }
+
+    private void renderRipples(DrawContext ctx) {
+        if (this.activeRipples.isEmpty() || uiRippleStrength <= 0.01f) {
+            if (uiRippleStrength <= 0.01f) this.activeRipples.clear();
+            return;
+        }
+        ensureUiTextures();
+        long now = System.currentTimeMillis();
+        this.activeRipples.removeIf(r -> now - r.createdMs >= r.durationMs);
+        if (this.activeRipples.isEmpty()) return;
+        int accent = rawCol(ColorSlot.CARD_ACTIVE_BORDER) & 0x00FFFFFF;
+        int tint = mixRgbColor(0xFFFFFF, accent, 0.28f);
+        for (RippleEntry r : this.activeRipples) {
+            float t = (float) Math.max(0.0, Math.min(1.0, (now - r.createdMs) / (double) r.durationMs));
+            float ease = 1.0f - (float) Math.pow(1.0f - t, 3.0);
+            float radius = 4.0f + ease * 46.0f;
+            float alpha = (1.0f - t) * (1.0f - t * 0.35f) * 0.55f * uiRippleStrength;
+            int a = clampByte(Math.round(alpha * 255.0f));
+            if (a <= 1) continue;
+            int sz = Math.max(2, Math.round(radius * 2.0f));
+            int dx = Math.round(r.x - radius);
+            int dy = Math.round(r.y - radius);
+            ctx.drawTexture(RenderLayer::getGuiTextured, TEX_RIPPLE, dx, dy, 0f, 0f, sz, sz, FX_TEX_SIZE, FX_TEX_SIZE, FX_TEX_SIZE, FX_TEX_SIZE, (a << 24) | tint);
+        }
+    }
+
+    private void renderSpotlight(DrawContext ctx, int mx, int my) {
+        if (uiSpotlightStrength <= 0.01f || mx < -50 || my < -50 || this.zenMode) return;
+        ensureUiTextures();
+        int radius = 92;
+        int sz = radius * 2;
+        float alpha = 0.22f * uiSpotlightStrength;
+        int a = clampByte(Math.round(alpha * 255.0f));
+        if (a <= 1) return;
+        int accent = rawCol(ColorSlot.CARD_ACTIVE_BORDER) & 0x00FFFFFF;
+        int tint = mixRgbColor(0xFFFFFF, accent, 0.18f);
+        ctx.drawTexture(RenderLayer::getGuiTextured, TEX_SPOTLIGHT, mx - radius, my - radius, 0f, 0f, sz, sz, FX_TEX_SIZE, FX_TEX_SIZE, FX_TEX_SIZE, FX_TEX_SIZE, (a << 24) | tint);
     }
 
     private void pushToast(String text, int accentCol) {
@@ -7764,6 +7912,7 @@ public class CarpetGuiScreen extends Screen {
     @Override
     public boolean mouseClicked(double mx, double my, int btn) {
         if (this.closing) return true;
+        if (btn == 0 && !this.zenMode) spawnRipple((float) mx, (float) my);
         if (this.zenMode) {
             if (btn == 1) { playSfx(UiSfx.BACK); setZenMode(false); return true; }
             if (btn == 0) {
@@ -8061,6 +8210,8 @@ public class CarpetGuiScreen extends Screen {
                     if (this.draggingThemeRadius) { updateThemeRadiusFromMouse(mx); return true; }
                     if (this.draggingThemeFont) { updateThemeFontFromMouse(mx); return true; }
                     if (this.draggingThemeFeel) { updateThemeFeelFromMouse(mx); return true; }
+                    if (this.draggingThemeRipple) { updateThemeRippleFromMouse(mx); return true; }
+                    if (this.draggingThemeSpot) { updateThemeSpotFromMouse(mx); return true; }
                 } else if (this.activeSettingsTab == SettingsTab.OTHER) {
                     if (this.draggingUiSpeed) { updateUiSpeedFromMouse(mx); return true; }
                     if (this.draggingSubchunkWidth) { updateSubchunkWidthFromMouse(mx); return true; }
@@ -8112,7 +8263,7 @@ public class CarpetGuiScreen extends Screen {
                 saveSettingsToDisk();
                 playSfx(UiSfx.TAP);
             }
-            if (this.draggingThemeGlass || this.draggingThemeBorder || this.draggingThemeRadius || this.draggingThemeFont || this.draggingThemeFeel) {
+            if (this.draggingThemeGlass || this.draggingThemeBorder || this.draggingThemeRadius || this.draggingThemeFont || this.draggingThemeFeel || this.draggingThemeRipple || this.draggingThemeSpot) {
                 if (this.draggingThemeFont) {
                     SmoothFont.fontSizeDragging = false;
                     SmoothFont.invalidateFontScale();

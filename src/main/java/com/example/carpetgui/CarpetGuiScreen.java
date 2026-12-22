@@ -501,6 +501,8 @@ public class CarpetGuiScreen extends Screen {
     private final List<RippleEntry> activeRipples = new ArrayList<>();
     private record TrailPoint(float x, float y, long createdMs) {}
     private final List<TrailPoint> cursorTrail = new ArrayList<>();
+    private float trailSmoothX = Float.NaN, trailSmoothY = Float.NaN;
+    private long trailLastNano = 0L;
     private int themeResetBtnX, themeResetBtnY, themeResetBtnW, themeResetBtnH;
     private int themeCloseBtnX, themeCloseBtnY, themeCloseBtnW, themeCloseBtnH;
     private record ToastEntry(String text, int accentCol, long createdMs, long durationMs) {}
@@ -6943,27 +6945,56 @@ public class CarpetGuiScreen extends Screen {
     private void renderCursorTrail(DrawContext ctx, int mx, int my) {
         if (uiSpotlightStrength <= 0.01f || this.zenMode) {
             if (!this.cursorTrail.isEmpty()) this.cursorTrail.clear();
+            this.trailSmoothX = Float.NaN;
+            this.trailSmoothY = Float.NaN;
+            this.trailLastNano = 0L;
             return;
         }
-        long now = System.currentTimeMillis();
-        final long lifeMs = 300L;
-        this.cursorTrail.removeIf(p -> now - p.createdMs >= lifeMs);
-        if (mx >= -50 && my >= -50) {
-            int sz = this.cursorTrail.size();
-            if (sz == 0) {
-                this.cursorTrail.add(new TrailPoint(mx, my, now));
+        long nowNano = System.nanoTime();
+        long nowMs = System.currentTimeMillis();
+        float dt = (this.trailLastNano == 0L) ? 0.016f : Math.min(0.05f, Math.max(0.001f, (nowNano - this.trailLastNano) / 1_000_000_000.0f));
+        this.trailLastNano = nowNano;
+
+        final long lifeMs = 340L;
+        this.cursorTrail.removeIf(p -> nowMs - p.createdMs >= lifeMs);
+
+        // サブピクセル精度のカーソル座標を取得し、わずかな指数平滑化で手ブレ・1pxステップを除去
+        float rawX = mx, rawY = my;
+        boolean validCursor = (mx >= -50 && my >= -50);
+        if (validCursor && this.client != null && this.client.mouse != null && this.client.getWindow() != null) {
+            int winW = Math.max(1, this.client.getWindow().getWidth());
+            int winH = Math.max(1, this.client.getWindow().getHeight());
+            rawX = (float) (this.client.mouse.getX() * this.width / (double) winW);
+            rawY = (float) (this.client.mouse.getY() * this.height / (double) winH);
+        }
+
+        if (validCursor) {
+            if (Float.isNaN(this.trailSmoothX) || Float.isNaN(this.trailSmoothY)) {
+                this.trailSmoothX = rawX;
+                this.trailSmoothY = rawY;
+                this.cursorTrail.add(new TrailPoint(rawX, rawY, nowMs));
             } else {
-                TrailPoint last = this.cursorTrail.get(sz - 1);
-                if (Math.hypot(mx - last.x, my - last.y) >= 0.9) {
-                    this.cursorTrail.add(new TrailPoint(mx, my, now));
-                    while (this.cursorTrail.size() > 64) this.cursorTrail.remove(0);
+                // フレームレート非依存の高速追従スムージング（遅延感は最小、滑らかさ最大）
+                float follow = 1.0f - (float) Math.exp(-34.0 * dt);
+                this.trailSmoothX += (rawX - this.trailSmoothX) * follow;
+                this.trailSmoothY += (rawY - this.trailSmoothY) * follow;
+                int sz = this.cursorTrail.size();
+                if (sz == 0) {
+                    this.cursorTrail.add(new TrailPoint(this.trailSmoothX, this.trailSmoothY, nowMs));
+                } else {
+                    TrailPoint last = this.cursorTrail.get(sz - 1);
+                    double dist = Math.hypot(this.trailSmoothX - last.x, this.trailSmoothY - last.y);
+                    if (dist >= 0.45) {
+                        this.cursorTrail.add(new TrailPoint(this.trailSmoothX, this.trailSmoothY, nowMs));
+                        while (this.cursorTrail.size() > 96) this.cursorTrail.remove(0);
+                    }
                 }
             }
         }
+
         int rawCount = this.cursorTrail.size();
         if (rawCount < 2) return;
 
-        // Catmull-Rom スプライン補間でカーブを極限まで滑らかにする
         List<TrailPoint> smooth = buildSmoothTrail(this.cursorTrail);
         int count = smooth.size();
         if (count < 2) return;
@@ -6987,20 +7018,20 @@ public class CarpetGuiScreen extends Screen {
         RenderSystem.disableCull();
         RenderSystem.setShader(ShaderProgramKeys.POSITION_COLOR);
 
-        float glowW = 2.4f + 2.8f * uiSpotlightStrength;
-        float coreW = 0.9f + 1.1f * uiSpotlightStrength;
-        float glowA = 0.30f * uiSpotlightStrength * userAlpha;
-        float coreA = 0.85f * uiSpotlightStrength * userAlpha;
+        // フェザーエッジ（左右エッジ→透明）の2層リボンで完全アンチエイリアス描画
+        float glowW = 3.0f + 3.4f * uiSpotlightStrength;
+        float coreW = 1.25f + 1.35f * uiSpotlightStrength;
+        float glowA = 0.26f * uiSpotlightStrength * userAlpha;
+        float coreA = 0.88f * uiSpotlightStrength * userAlpha;
 
-        drawTrailRibbon(mat, smooth, now, lifeMs, glowW, glowA, gr, gg, gb);
-        drawTrailRibbon(mat, smooth, now, lifeMs, coreW, coreA, cr, cg, cb);
+        drawTrailRibbonAA(mat, smooth, nowMs, lifeMs, glowW, glowA, gr, gg, gb);
+        drawTrailRibbonAA(mat, smooth, nowMs, lifeMs, coreW, coreA, cr, cg, cb);
 
-        // 先端の丸い光キャップで平らな切れ目をなくす
         TrailPoint head = smooth.get(count - 1);
-        float headAge = 1.0f - Math.min(1.0f, (now - head.createdMs) / (float) lifeMs);
+        float headAge = 1.0f - Math.min(1.0f, (nowMs - head.createdMs) / (float) lifeMs);
         if (headAge > 0.02f) {
-            drawTrailCap(mat, head.x, head.y, glowW * headAge, glowA * headAge * headAge, gr, gg, gb);
-            drawTrailCap(mat, head.x, head.y, coreW * headAge, coreA * headAge * headAge, cr, cg, cb);
+            drawTrailCapAA(mat, head.x, head.y, glowW * headAge, glowA * headAge * headAge, gr, gg, gb);
+            drawTrailCapAA(mat, head.x, head.y, coreW * headAge, coreA * headAge * headAge, cr, cg, cb);
         }
 
         RenderSystem.enableCull();
@@ -7010,18 +7041,19 @@ public class CarpetGuiScreen extends Screen {
     private static List<TrailPoint> buildSmoothTrail(List<TrailPoint> raw) {
         int n = raw.size();
         if (n < 3) return raw;
-        List<TrailPoint> out = new ArrayList<>(n * 5);
+        List<TrailPoint> out = new ArrayList<>(n * 7);
         for (int i = 0; i < n - 1; i++) {
             TrailPoint p0 = raw.get(Math.max(0, i - 1));
             TrailPoint p1 = raw.get(i);
             TrailPoint p2 = raw.get(i + 1);
             TrailPoint p3 = raw.get(Math.min(n - 1, i + 2));
             float segLen = (float) Math.hypot(p2.x - p1.x, p2.y - p1.y);
-            int steps = Math.max(3, Math.min(8, Math.round(segLen / 3.5f)));
+            int steps = Math.max(4, Math.min(14, Math.round(segLen / 1.8f)));
             for (int s = 0; s < steps; s++) {
                 float t = s / (float) steps;
                 float t2 = t * t;
                 float t3 = t2 * t;
+                // オーバーシュートを抑えた Catmull-Rom 補間
                 float x = 0.5f * ((2.0f * p1.x)
                         + (-p0.x + p2.x) * t
                         + (2.0f * p0.x - 5.0f * p1.x + 4.0f * p2.x - p3.x) * t2
@@ -7038,15 +7070,15 @@ public class CarpetGuiScreen extends Screen {
         return out;
     }
 
-    private void drawTrailRibbon(Matrix4f mat, List<TrailPoint> pts, long now, long lifeMs,
-                                 float maxHalfWidth, float maxAlpha, float r, float g, float b) {
+    private void drawTrailRibbonAA(Matrix4f mat, List<TrailPoint> pts, long nowMs, long lifeMs,
+                                   float maxHalfWidth, float maxAlpha, float r, float g, float b) {
         int count = pts.size();
         if (count < 2) return;
+        float[] cx = new float[count], cy = new float[count];
         float[] lx = new float[count], ly = new float[count];
         float[] rx = new float[count], ry = new float[count];
         float[] al = new float[count];
 
-        // 各ポイントで前後セグメントの平均法線を使い、カーブの継ぎ目割れをなくす
         for (int i = 0; i < count; i++) {
             TrailPoint prev = pts.get(Math.max(0, i - 1));
             TrailPoint next = pts.get(Math.min(count - 1, i + 1));
@@ -7057,29 +7089,43 @@ public class CarpetGuiScreen extends Screen {
             float ny = (len > 0.0001f) ? (dx / len) : 0.0f;
 
             TrailPoint p = pts.get(i);
-            float age = 1.0f - Math.min(1.0f, (now - p.createdMs) / (float) lifeMs);
+            float age = 1.0f - Math.min(1.0f, (nowMs - p.createdMs) / (float) lifeMs);
             float pos = (float) i / (count - 1);
             float smoothPos = pos * pos * (3.0f - 2.0f * pos);
-            float k = Math.max(0.0f, age * (0.08f + 0.92f * smoothPos));
+            float k = Math.max(0.0f, age * (0.05f + 0.95f * smoothPos));
             float w = maxHalfWidth * k;
             al[i] = maxAlpha * k * k;
+            cx[i] = p.x;
+            cy[i] = p.y;
             lx[i] = p.x - nx * w;
             ly[i] = p.y - ny * w;
             rx[i] = p.x + nx * w;
             ry[i] = p.y + ny * w;
         }
 
+        // 中央線(alpha=al[i]) → 左/右エッジ(alpha=0.0f) の2帯フェザーで完全なサブピクセルAA
         BufferBuilder buf = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLES, VertexFormats.POSITION_COLOR);
         for (int i = 0; i < count - 1; i++) {
             float a0 = al[i], a1 = al[i + 1];
             if (a0 <= 0.002f && a1 <= 0.002f) continue;
-            buf.vertex(mat, lx[i], ly[i], 0).color(r, g, b, a0);
-            buf.vertex(mat, rx[i], ry[i], 0).color(r, g, b, a0);
-            buf.vertex(mat, rx[i + 1], ry[i + 1], 0).color(r, g, b, a1);
 
-            buf.vertex(mat, lx[i], ly[i], 0).color(r, g, b, a0);
-            buf.vertex(mat, rx[i + 1], ry[i + 1], 0).color(r, g, b, a1);
-            buf.vertex(mat, lx[i + 1], ly[i + 1], 0).color(r, g, b, a1);
+            // 左半分フェザー
+            buf.vertex(mat, lx[i], ly[i], 0).color(r, g, b, 0.0f);
+            buf.vertex(mat, cx[i], cy[i], 0).color(r, g, b, a0);
+            buf.vertex(mat, cx[i + 1], cy[i + 1], 0).color(r, g, b, a1);
+
+            buf.vertex(mat, lx[i], ly[i], 0).color(r, g, b, 0.0f);
+            buf.vertex(mat, cx[i + 1], cy[i + 1], 0).color(r, g, b, a1);
+            buf.vertex(mat, lx[i + 1], ly[i + 1], 0).color(r, g, b, 0.0f);
+
+            // 右半分フェザー
+            buf.vertex(mat, cx[i], cy[i], 0).color(r, g, b, a0);
+            buf.vertex(mat, rx[i], ry[i], 0).color(r, g, b, 0.0f);
+            buf.vertex(mat, rx[i + 1], ry[i + 1], 0).color(r, g, b, 0.0f);
+
+            buf.vertex(mat, cx[i], cy[i], 0).color(r, g, b, a0);
+            buf.vertex(mat, rx[i + 1], ry[i + 1], 0).color(r, g, b, 0.0f);
+            buf.vertex(mat, cx[i + 1], cy[i + 1], 0).color(r, g, b, a1);
         }
         BuiltBuffer built = buf.endNullable();
         if (built != null) {
@@ -7087,16 +7133,16 @@ public class CarpetGuiScreen extends Screen {
         }
     }
 
-    private static void drawTrailCap(Matrix4f mat, float cx, float cy, float radius, float alpha, float r, float g, float b) {
+    private static void drawTrailCapAA(Matrix4f mat, float cx, float cy, float radius, float alpha, float r, float g, float b) {
         if (radius <= 0.1f || alpha <= 0.002f) return;
-        final int segs = 12;
+        final int segs = 16;
         BufferBuilder buf = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLES, VertexFormats.POSITION_COLOR);
         for (int i = 0; i < segs; i++) {
             float a0 = (float) (Math.PI * 2.0 * i / segs);
             float a1 = (float) (Math.PI * 2.0 * (i + 1) / segs);
             buf.vertex(mat, cx, cy, 0).color(r, g, b, alpha);
-            buf.vertex(mat, cx + (float) Math.cos(a0) * radius, cy + (float) Math.sin(a0) * radius, 0).color(r, g, b, alpha * 0.25f);
-            buf.vertex(mat, cx + (float) Math.cos(a1) * radius, cy + (float) Math.sin(a1) * radius, 0).color(r, g, b, alpha * 0.25f);
+            buf.vertex(mat, cx + (float) Math.cos(a0) * radius, cy + (float) Math.sin(a0) * radius, 0).color(r, g, b, 0.0f);
+            buf.vertex(mat, cx + (float) Math.cos(a1) * radius, cy + (float) Math.sin(a1) * radius, 0).color(r, g, b, 0.0f);
         }
         BuiltBuffer built = buf.endNullable();
         if (built != null) {

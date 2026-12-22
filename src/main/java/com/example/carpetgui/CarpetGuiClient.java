@@ -11,6 +11,7 @@ import org.lwjgl.glfw.GLFW;
 
 public class CarpetGuiClient implements ClientModInitializer {
     public static KeyBinding openGuiKey;
+    public static KeyBinding radialMenuKey;
 
     @Override
     public void onInitializeClient() {
@@ -24,11 +25,22 @@ public class CarpetGuiClient implements ClientModInitializer {
                 GLFW.GLFW_KEY_K,
                 "category.carpetgui"
         ));
+        radialMenuKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                "key.carpetgui.radial",
+                InputUtil.Type.KEYSYM,
+                GLFW.GLFW_KEY_V,
+                "category.carpetgui"
+        ));
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             while (openGuiKey.wasPressed()) {
                 if (client.player != null) {
                     client.setScreen(new CarpetGuiScreen());
+                }
+            }
+            while (radialMenuKey.wasPressed()) {
+                if (client.player != null && client.currentScreen == null) {
+                    client.setScreen(new RadialMenuScreen(radialMenuKey));
                 }
             }
         });

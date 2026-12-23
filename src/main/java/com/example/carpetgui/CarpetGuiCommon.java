@@ -31,6 +31,7 @@ public class CarpetGuiCommon implements ModInitializer {
 
     @Override
     public void onInitialize() {
+        PortalItems.register();
         MOB_INVENTORY_SCREEN_HANDLER = Registry.register(
                 Registries.SCREEN_HANDLER,
                 Identifier.of("carpetgui", "mob_inventory"),

@@ -16,7 +16,7 @@ public class CarpetGuiClient implements ClientModInitializer {
     public void onInitializeClient() {
         HandledScreens.register(CarpetGuiCommon.MOB_INVENTORY_SCREEN_HANDLER, GenericContainerScreen::new);
         SubchunkBorderRenderer.register();
-        PortalItems.register();
+        CarpetGuiConfig.load();
         CarpetGuiScreen.prewarmAsync();
         openGuiKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.carpetgui.open",

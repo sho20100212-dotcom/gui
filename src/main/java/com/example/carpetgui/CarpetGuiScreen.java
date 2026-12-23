@@ -7111,10 +7111,14 @@ public class CarpetGuiScreen extends Screen {
         float cg = ((coreRgb >>> 8) & 0xFF) / 255.0f;
         float cb = (coreRgb & 0xFF) / 255.0f;
 
+        // DrawContextのバッチを先にフラッシュし、直接GL描画後にステートを完全復元する
+        ctx.draw();
         Matrix4f mat = ctx.getMatrices().peek().getPositionMatrix();
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
         RenderSystem.disableCull();
+        RenderSystem.disableDepthTest();
+        RenderSystem.depthMask(false);
         RenderSystem.setShader(ShaderProgramKeys.POSITION_COLOR);
 
         // フェザーエッジ（左右エッジ→透明）の2層リボンで完全アンチエイリアス描画
@@ -7133,6 +7137,9 @@ public class CarpetGuiScreen extends Screen {
             drawTrailCapAA(mat, head.x, head.y, coreW * headAge, coreA * headAge * headAge, cr, cg, cb);
         }
 
+        RenderSystem.setShaderColor(1.0f, 1.0f, 1.0f, 1.0f);
+        RenderSystem.depthMask(true);
+        RenderSystem.enableDepthTest();
         RenderSystem.enableCull();
         RenderSystem.disableBlend();
     }

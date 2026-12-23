@@ -7521,7 +7521,9 @@ public class CarpetGuiScreen extends Screen {
 
                 if (fav) {
                     int ss = Math.min(STAR_TAB_SIZE, Math.max(9, tr.w - 6));
-                    drawStarIcon(ctx, tr.x + (tr.w - ss) / 2, barY + (barH - ss) / 2, ss, sel, 0xFFFFFFFF);
+                    int tabStarCol = sel ? uiCol(ColorSlot.TAB_TEXT_ACTIVE)
+                            : (hov ? adjustArgb(uiCol(ColorSlot.TAB_TEXT), 32, 34, 34, 34) : uiCol(ColorSlot.TAB_TEXT));
+                    drawStarIcon(ctx, tr.x + (tr.w - ss) / 2, barY + (barH - ss) / 2, ss, sel, tabStarCol);
                 } else {
                     int rawW = textWidth(lbl), maxW = Math.max(12, tr.w - 6);
                     float sc = (rawW * baseScale > maxW) ? (float) maxW / Math.max(1, rawW) : baseScale;
@@ -7596,8 +7598,9 @@ public class CarpetGuiScreen extends Screen {
             if (cBot > cTop) recordMaskRect(4, cTop, cardR - 4, cBot - cTop, 8);
 
             boolean fav = isRuleFavorite(rule.name());
+            int starBase = uiCol(ColorSlot.DETAIL_DESC);
             int starCol = fav ? FIX_STAR_ON
-                    : ((hov && mx <= 20) ? adjustArgb(FIX_STAR_OFF, 40, 42, 42, 42) : FIX_STAR_OFF);
+                    : ((hov && mx <= 20) ? adjustArgb(starBase, 40, 42, 42, 42) : starBase);
             drawStarIcon(ctx, 8, y + (boxH - STAR_LIST_SIZE) / 2, STAR_LIST_SIZE, fav, starCol);
 
             int sepX = cardR - 19;

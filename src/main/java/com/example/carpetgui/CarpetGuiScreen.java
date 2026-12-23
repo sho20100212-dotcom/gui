@@ -91,7 +91,7 @@ public class CarpetGuiScreen extends Screen {
     private static final int SLIDER_KNOB_TEX_SIZE = 32;
     private static final int STAR_LIST_SIZE = 10, STAR_TAB_SIZE = 11, RESET_DRAW_SIZE = 10;
     private static final int SEARCH_ICON_SIZE = 10, CLEAR_ICON_SIZE = 8, ARROW_ICON_SIZE = 6;
-    private static final int ICON_TEX_SIZE = 48, ROUND_TEX_SIZE = 256, ROUND_TEX_CORNER = 96;
+    private static final int ICON_TEX_SIZE = 48, STAR_TEX_SIZE = 128, ROUND_TEX_SIZE = 256, ROUND_TEX_CORNER = 96;
     private static final int WHEEL_TEX_SIZE = 256, WHEEL_RING_TEX_SIZE = 48;
     private static final int PICKER_BAR_TEX_W = 160, PICKER_BAR_TEX_H = 24;
     private static final int THUMB_TEX_W = 32, THUMB_TEX_H = 52;
@@ -3287,8 +3287,8 @@ public class CarpetGuiScreen extends Screen {
         registerSmoothTex(mc, TEX_GLASS_LIQUID, buildLiquidGlassImage(ROUND_TEX_SIZE, ROUND_TEX_CORNER));
         registerSmoothTex(mc, TEX_GLASS_SHADOW, buildGlassShadowImage(ROUND_TEX_SIZE, ROUND_TEX_CORNER));
         registerSmoothTex(mc, TEX_RIPPLE, buildRippleImage(FX_TEX_SIZE));
-        registerSmoothTex(mc, TEX_STAR_OFF, buildStarImage(ICON_TEX_SIZE, false));
-        registerSmoothTex(mc, TEX_STAR_ON, buildStarImage(ICON_TEX_SIZE, true));
+        registerSmoothTex(mc, TEX_STAR_OFF, buildStarImage(STAR_TEX_SIZE, false));
+        registerSmoothTex(mc, TEX_STAR_ON, buildStarImage(STAR_TEX_SIZE, true));
         registerSmoothTex(mc, TEX_RESET, buildResetIconImage(ICON_TEX_SIZE));
         registerSmoothTex(mc, TEX_SEARCH, buildSearchIconImage(ICON_TEX_SIZE));
         registerSmoothTex(mc, TEX_CLEAR, buildClearIconImage(ICON_TEX_SIZE));
@@ -3473,24 +3473,34 @@ public class CarpetGuiScreen extends Screen {
 
     private static NativeImage buildStarImage(int size, boolean filled) {
         NativeImage img = new NativeImage(size, size, true);
-        double oR = size * 0.44, iR = oR * 0.39, cx = (size - 1.0) / 2.0, cy = cx + oR * 0.095;
+        double oR = size * 0.43, iR = oR * 0.41, cx = (size - 1.0) / 2.0, cy = cx + oR * 0.09;
         double[] vx = new double[10], vy = new double[10];
         for (int i = 0; i < 10; i++) {
             double ang = -Math.PI / 2.0 + i * (Math.PI / 5.0), r = (i % 2 == 0) ? oR : iR;
             vx[i] = cx + r * Math.cos(ang); vy[i] = cy + r * Math.sin(ang);
         }
-        double rr = size * 0.022, sw = size * 0.088, aa = 1.6;
+        double rr = size * 0.032, sw = size * 0.095, aa = size * 0.042;
+        double[] offs = { -0.25, 0.25 };
         for (int y = 0; y < size; y++) {
-            int lum = (int) Math.round(clamp01(filled ? 1.0 - (y / (double) (size - 1)) * 0.14 : 1.0) * 255.0);
+            int lum = (int) Math.round(clamp01(filled ? 1.0 - (y / (double) (size - 1)) * 0.10 : 1.0) * 255.0);
             for (int x = 0; x < size; x++) {
-                double minD = Double.MAX_VALUE; boolean in = false;
-                for (int i = 0, j = 9; i < 10; j = i++) {
-                    minD = Math.min(minD, distToSegment(x, y, vx[j], vy[j], vx[i], vy[i]));
-                    if (((vy[i] > y) != (vy[j] > y)) && (x < (vx[j] - vx[i]) * (y - vy[i]) / (vy[j] - vy[i]) + vx[i])) in = !in;
+                double acc = 0.0;
+                for (double oy : offs) {
+                    double sy = y + oy;
+                    for (double ox : offs) {
+                        double sx = x + ox;
+                        double minD = Double.MAX_VALUE; boolean in = false;
+                        for (int i = 0, j = 9; i < 10; j = i++) {
+                            minD = Math.min(minD, distToSegment(sx, sy, vx[j], vy[j], vx[i], vy[i]));
+                            if (((vy[i] > sy) != (vy[j] > sy)) && (sx < (vx[j] - vx[i]) * (sy - vy[i]) / (vy[j] - vy[i]) + vx[i])) in = !in;
+                        }
+                        double sd = (in ? -minD : minD) - rr;
+                        double cov = filled ? clamp01(0.5 - sd / aa) : clamp01(clamp01(0.5 - sd / aa) - clamp01(0.5 - (sd + sw) / aa));
+                        acc += cov;
+                    }
                 }
-                double sd = (in ? -minD : minD) - rr;
-                double cov = filled ? clamp01(0.5 - sd / aa) : clamp01(clamp01(0.5 - sd / aa) - clamp01(0.5 - (sd + sw) / aa));
-                img.setColorArgb(x, y, ((int) Math.round(255.0 * cov) << 24) | (lum << 16) | (lum << 8) | lum);
+                int a = clampByte((int) Math.round(255.0 * (acc * 0.25)));
+                img.setColorArgb(x, y, (a << 24) | (lum << 16) | (lum << 8) | lum);
             }
         }
         return img;
@@ -7256,7 +7266,10 @@ public class CarpetGuiScreen extends Screen {
         ctx.drawTexture(RenderLayer::getGuiTextured, tex, x, y, 0f, 0f, sz, sz, ICON_TEX_SIZE, ICON_TEX_SIZE, ICON_TEX_SIZE, ICON_TEX_SIZE, col);
     }
 
-    private void drawStarIcon(DrawContext ctx, int x, int y, int sz, boolean filled, int col) { drawIcon(ctx, filled ? TEX_STAR_ON : TEX_STAR_OFF, x, y, sz, col); }
+    private void drawStarIcon(DrawContext ctx, int x, int y, int sz, boolean filled, int col) {
+        ensureUiTextures();
+        ctx.drawTexture(RenderLayer::getGuiTextured, filled ? TEX_STAR_ON : TEX_STAR_OFF, x, y, 0f, 0f, sz, sz, STAR_TEX_SIZE, STAR_TEX_SIZE, STAR_TEX_SIZE, STAR_TEX_SIZE, col);
+    }
     private void drawResetIcon(DrawContext ctx, int x, int y, int sz, int col) { drawIcon(ctx, TEX_RESET, x, y, sz, col); }
     private void drawSearchIcon(DrawContext ctx, int x, int y, int sz, int col) { drawIcon(ctx, TEX_SEARCH, x, y, sz, col); }
     private void drawClearIcon(DrawContext ctx, int x, int y, int sz, int col) { drawIcon(ctx, TEX_CLEAR, x, y, sz, col); }
@@ -7508,8 +7521,7 @@ public class CarpetGuiScreen extends Screen {
 
                 if (fav) {
                     int ss = Math.min(STAR_TAB_SIZE, Math.max(9, tr.w - 6));
-                    drawStarIcon(ctx, tr.x + (tr.w - ss) / 2, barY + (barH - ss) / 2, ss, sel,
-                            sel ? FIX_STAR_ON : (hov ? adjustArgb(FIX_STAR_OFF, 40, 42, 42, 42) : FIX_STAR_OFF));
+                    drawStarIcon(ctx, tr.x + (tr.w - ss) / 2, barY + (barH - ss) / 2, ss, sel, 0xFFFFFFFF);
                 } else {
                     int rawW = textWidth(lbl), maxW = Math.max(12, tr.w - 6);
                     float sc = (rawW * baseScale > maxW) ? (float) maxW / Math.max(1, rawW) : baseScale;

@@ -88,7 +88,7 @@ public class CarpetGuiScreen extends Screen {
     private static final int TOGGLE_DRAW_W = 28, TOGGLE_DRAW_H = 14, TEX_SCALE = 4;
     private static final int TOGGLE_TEX_W = TOGGLE_DRAW_W * TEX_SCALE, TOGGLE_TEX_H = TOGGLE_DRAW_H * TEX_SCALE;
     private static final int KNOB_TEX_SIZE = TOGGLE_DRAW_H * TEX_SCALE;
-    private static final int SLIDER_KNOB_TEX_SIZE = 32;
+    private static final int SLIDER_KNOB_TEX_SIZE = 128;
     private static final int STAR_LIST_SIZE = 10, STAR_TAB_SIZE = 11, RESET_DRAW_SIZE = 10;
     private static final int SEARCH_ICON_SIZE = 10, CLEAR_ICON_SIZE = 8, ARROW_ICON_SIZE = 6;
     private static final int ICON_TEX_SIZE = 48, STAR_TEX_SIZE = 128, ROUND_TEX_SIZE = 256, ROUND_TEX_CORNER = 96;
@@ -310,7 +310,8 @@ public class CarpetGuiScreen extends Screen {
         MINI_BGM_BAR("ミニBGM 進捗バー", "Mini BGM Progress", "colMiniBgmBar", null, 0xCC6EE7A0),
         MINI_BGM_ICON("ミニBGM 操作アイコン", "Mini BGM Icons", "colMiniBgmIcon", null, 0xFF9FD0FF),
         BG_OVERLAY("背景暗幕", "Backdrop Tint", "colBgOverlay", null, 0x6A060A10),
-        CURSOR_TRAIL("追尾線", "Cursor Trail", "colCursorTrail", null, 0xFF7CC4FF);
+        CURSOR_TRAIL("追尾線", "Cursor Trail", "colCursorTrail", null, 0xFF7CC4FF),
+        SLIDER_FILL("スライドバー", "Slider Bar", "colSliderFill", null, 0xCC7CC4FF);
 
         final String jaLabel, enLabel, jsonKey, legacyKey;
         final int defaultColor;
@@ -3464,14 +3465,35 @@ public class CarpetGuiScreen extends Screen {
 
     private static NativeImage buildSliderKnobImage(int size) {
         NativeImage img = new NativeImage(size, size, true);
-        double c = (size - 1.0) / 2.0, r = size * 0.39, aa = 4.0;
-        for (int y = 0; y < size; y++)
+        double c = (size - 1.0) / 2.0;
+        double r = size * 0.37;
+        double sCy = c + size * 0.025;
+        double aa = size * 0.028;
+        double[] offs = { -0.25, 0.25 };
+        for (int y = 0; y < size; y++) {
             for (int x = 0; x < size; x++) {
-                double dist = Math.hypot(x - c, y - c) - r;
-                double cov = clamp01(0.5 - dist / aa);
-                if (cov <= 0.001) { img.setColorArgb(x, y, 0); continue; }
-                img.setColorArgb(x, y, (clampByte((int) Math.round(cov * 255.0)) << 24) | 0x00FFFFFF);
+                double kAcc = 0.0, sAcc = 0.0;
+                for (double oy : offs) {
+                    double sy = y + oy;
+                    for (double ox : offs) {
+                        double sx = x + ox;
+                        double kDist = Math.hypot(sx - c, sy - c) - r;
+                        kAcc += clamp01(0.5 - kDist / aa);
+                        double sDist = Math.hypot(sx - c, sy - sCy) - (r + size * 0.015);
+                        sAcc += clamp01(0.5 - sDist / (size * 0.085)) * 0.26;
+                    }
+                }
+                double kCov = kAcc * 0.25;
+                double sCov = sAcc * 0.25;
+                double outA = kCov + sCov * (1.0 - kCov);
+                if (outA <= 0.001) { img.setColorArgb(x, y, 0); continue; }
+                double ny = y / (double) (size - 1);
+                double kLum = clamp01(1.0 - ny * 0.06);
+                int cLum = clampByte((int) Math.round((kLum * kCov / outA) * 255.0));
+                int a = clampByte((int) Math.round(outA * 255.0));
+                img.setColorArgb(x, y, (a << 24) | (cLum << 16) | (cLum << 8) | cLum);
             }
+        }
         return img;
     }
 
@@ -3696,7 +3718,7 @@ public class CarpetGuiScreen extends Screen {
         this.playerAtkRowY = this.playerSpawnPosRowY + 21;
         this.playerAtkArrowY = this.playerAtkRowY + (this.playerRowH - this.playerArrowSz) / 2;
         this.playerAtkNextX = this.playerSpawnPosNextX;
-        this.playerAtkPrevX = lx + inW - 6 - this.playerArrowSz - 68 - this.playerArrowSz;
+        this.playerAtkPrevX = lx + inW - 6 - this.playerArrowSz - 72 - this.playerArrowSz;
         this.playerAtkValCenterX = (this.playerAtkPrevX + this.playerArrowSz + this.playerAtkNextX) / 2;
 
         this.playerUseRowY = this.playerAtkRowY + 21;
@@ -4070,8 +4092,8 @@ public class CarpetGuiScreen extends Screen {
         drawSmoothText(ctx, trUi("Spawn位置", "Spawn Pos"), this.playerRowX + 8, this.playerSpawnPosRowY + (this.playerRowH - 8) * 0.5f, 0xFFF5F8FC);
         boolean spPrevHov = !this.draggingPlayerModal && isInside(mx, my, this.playerSpawnPosPrevX - 4, this.playerSpawnPosRowY, this.playerArrowSz + 8, this.playerRowH);
         boolean spNextHov = !this.draggingPlayerModal && isInside(mx, my, this.playerSpawnPosNextX - 4, this.playerSpawnPosRowY, this.playerArrowSz + 8, this.playerRowH);
-        drawIcon(ctx, TEX_TRI_LEFT, this.playerSpawnPosPrevX, this.playerSpawnPosArrowY, this.playerArrowSz, spPrevHov ? 0xFFFFFFFF : 0xFF7CC4FF);
-        drawIcon(ctx, TEX_TRI_RIGHT, this.playerSpawnPosNextX, this.playerSpawnPosArrowY, this.playerArrowSz, spNextHov ? 0xFFFFFFFF : 0xFF7CC4FF);
+        drawIcon(ctx, TEX_TRI_LEFT, this.playerSpawnPosPrevX, this.playerSpawnPosArrowY, this.playerArrowSz, 0xFFFFFFFF);
+        drawIcon(ctx, TEX_TRI_RIGHT, this.playerSpawnPosNextX, this.playerSpawnPosArrowY, this.playerArrowSz, 0xFFFFFFFF);
         boolean hasSavedPos = BOT_LAST_POS.containsKey(resolveBotNameInput());
         String spVal = playerSpawnAtLastPos ? (hasSavedPos ? trUi("最後の位置", "Last Pos") : trUi("記録なし", "No Pos")) : trUi("自分のもと", "At Me");
         drawSmoothCenteredText(ctx, spVal, this.playerSpawnPosValCenterX, this.playerSpawnPosRowY + (this.playerRowH - 8) * 0.5f,
@@ -4085,8 +4107,8 @@ public class CarpetGuiScreen extends Screen {
         drawSmoothText(ctx, "Attack", this.playerRowX + 8, this.playerAtkRowY + (this.playerRowH - 8) * 0.5f, 0xFFF5F8FC);
         boolean apHov = !this.draggingPlayerModal && isInside(mx, my, this.playerAtkPrevX - 4, this.playerAtkRowY, this.playerArrowSz + 8, this.playerRowH);
         boolean anHov = !this.draggingPlayerModal && isInside(mx, my, this.playerAtkNextX - 4, this.playerAtkRowY, this.playerArrowSz + 8, this.playerRowH);
-        drawIcon(ctx, TEX_TRI_LEFT, this.playerAtkPrevX, this.playerAtkArrowY, this.playerArrowSz, apHov ? 0xFFFFFFFF : 0xFF7CC4FF);
-        drawIcon(ctx, TEX_TRI_RIGHT, this.playerAtkNextX, this.playerAtkArrowY, this.playerArrowSz, anHov ? 0xFFFFFFFF : 0xFF7CC4FF);
+        drawIcon(ctx, TEX_TRI_LEFT, this.playerAtkPrevX, this.playerAtkArrowY, this.playerArrowSz, 0xFFFFFFFF);
+        drawIcon(ctx, TEX_TRI_RIGHT, this.playerAtkNextX, this.playerAtkArrowY, this.playerArrowSz, 0xFFFFFFFF);
         drawSmoothCenteredText(ctx, this.playerAttackMode, this.playerAtkValCenterX, this.playerAtkRowY + (this.playerRowH - 8) * 0.5f, 0xFFFFFFFF);
 
         boolean useSel = this.selectedPlayerAction.startsWith("use");
@@ -4097,8 +4119,8 @@ public class CarpetGuiScreen extends Screen {
         drawSmoothText(ctx, "Use", this.playerRowX + 8, this.playerUseRowY + (this.playerRowH - 8) * 0.5f, 0xFFF5F8FC);
         boolean upHov = !this.draggingPlayerModal && isInside(mx, my, this.playerUsePrevX - 4, this.playerUseRowY, this.playerArrowSz + 8, this.playerRowH);
         boolean unHov = !this.draggingPlayerModal && isInside(mx, my, this.playerUseNextX - 4, this.playerUseRowY, this.playerArrowSz + 8, this.playerRowH);
-        drawIcon(ctx, TEX_TRI_LEFT, this.playerUsePrevX, this.playerUseArrowY, this.playerArrowSz, upHov ? 0xFFFFFFFF : 0xFF7CC4FF);
-        drawIcon(ctx, TEX_TRI_RIGHT, this.playerUseNextX, this.playerUseArrowY, this.playerArrowSz, unHov ? 0xFFFFFFFF : 0xFF7CC4FF);
+        drawIcon(ctx, TEX_TRI_LEFT, this.playerUsePrevX, this.playerUseArrowY, this.playerArrowSz, 0xFFFFFFFF);
+        drawIcon(ctx, TEX_TRI_RIGHT, this.playerUseNextX, this.playerUseArrowY, this.playerArrowSz, 0xFFFFFFFF);
         drawSmoothCenteredText(ctx, this.playerUseMode, this.playerUseValCenterX, this.playerUseRowY + (this.playerRowH - 8) * 0.5f, 0xFFFFFFFF);
 
         boolean ptMode = isPlayerSliderPerTickMode();
@@ -4783,19 +4805,19 @@ public class CarpetGuiScreen extends Screen {
             this.bgmModeRowY = this.bgmTrackRowY + 23;
             this.bgmModeArrowY = this.bgmModeRowY + (this.bgmRowH - this.bgmArrowSz) / 2;
             this.bgmModeNextX = this.bgmTrackNextX;
-            this.bgmModePrevX = this.bgmModeNextX - 90 - this.bgmArrowSz;
+            this.bgmModePrevX = this.bgmModeNextX - 110 - this.bgmArrowSz;
             this.bgmModeValCenterX = (this.bgmModePrevX + this.bgmArrowSz + this.bgmModeNextX) / 2;
 
             this.bgmFadeRowY = this.bgmModeRowY + 23;
             this.bgmFadeArrowY = this.bgmFadeRowY + (this.bgmRowH - this.bgmArrowSz) / 2;
             this.bgmFadeNextX = this.bgmTrackNextX;
-            this.bgmFadePrevX = this.bgmFadeNextX - 90 - this.bgmArrowSz;
+            this.bgmFadePrevX = this.bgmFadeNextX - 110 - this.bgmArrowSz;
             this.bgmFadeValCenterX = (this.bgmFadePrevX + this.bgmArrowSz + this.bgmFadeNextX) / 2;
 
             this.bgmPersistRowY = this.bgmFadeRowY + 23;
             this.bgmPersistArrowY = this.bgmPersistRowY + (this.bgmRowH - this.bgmArrowSz) / 2;
             this.bgmPersistNextX = this.bgmTrackNextX;
-            this.bgmPersistPrevX = this.bgmPersistNextX - 96 - this.bgmArrowSz;
+            this.bgmPersistPrevX = this.bgmPersistNextX - 110 - this.bgmArrowSz;
             this.bgmPersistValCenterX = (this.bgmPersistPrevX + this.bgmArrowSz + this.bgmPersistNextX) / 2;
 
             this.bgmFolderBtnX = lx; this.bgmFolderBtnY = footerY; this.bgmFolderBtnW = 72; this.bgmFolderBtnH = footerH;
@@ -5059,8 +5081,8 @@ public class CarpetGuiScreen extends Screen {
         drawSmoothText(ctx, label, x + (radius >= 6 ? 9 : 8), y + (h - 8) * 0.5f, 0xFFF5F8FC);
         boolean pHov = !this.draggingModal && isInside(mx, my, prevX - 4, y, arrowSz + 8, h);
         boolean nHov = !this.draggingModal && isInside(mx, my, nextX - 4, y, arrowSz + 8, h);
-        drawIcon(ctx, TEX_TRI_LEFT, prevX, arrowY, arrowSz, pHov ? 0xFFFFFFFF : 0xFF7CC4FF);
-        drawIcon(ctx, TEX_TRI_RIGHT, nextX, arrowY, arrowSz, nHov ? 0xFFFFFFFF : 0xFF7CC4FF);
+        drawIcon(ctx, TEX_TRI_LEFT, prevX, arrowY, arrowSz, 0xFFFFFFFF);
+        drawIcon(ctx, TEX_TRI_RIGHT, nextX, arrowY, arrowSz, 0xFFFFFFFF);
         drawSmoothCenteredText(ctx, valText, valCenterX, y + (h - 8) * 0.5f, valCol);
     }
 
@@ -5522,7 +5544,7 @@ public class CarpetGuiScreen extends Screen {
 
     private void drawModalSlider(DrawContext ctx, int x, int y, int w, int h, float ratio, int fillCol, int mx, int my) {
         boolean hov = !this.draggingModal && isInside(mx, my, x - 2, y - 3, w + 4, h + 6);
-        drawSleekTrackAndKnob(ctx, x, y, w, h, ratio, 0x80151C26, fillCol, hov ? 0xCCF4F9FF : 0x58DCE8F8, hov);
+        drawSleekTrackAndKnob(ctx, x, y, w, h, ratio, 0x80151C26, uiCol(ColorSlot.SLIDER_FILL), hov ? 0xCCF4F9FF : 0x58DCE8F8, hov);
     }
 
     private void renderColorTabContent(DrawContext ctx, int mx, int my, float delta) {

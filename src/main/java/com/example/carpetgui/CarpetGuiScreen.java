@@ -66,6 +66,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.function.Supplier;
 import java.util.jar.JarEntry;
 import java.util.jar.JarInputStream;
 import java.util.regex.Matcher;
@@ -125,7 +126,9 @@ public class CarpetGuiScreen extends Screen {
     private static final Identifier TEX_CUSTOM_BG_PREV = Identifier.of("carpetgui", "dynamic/custom_bg_prev");
     private static final Identifier TEX_DISSOLVE = Identifier.of("carpetgui", "dynamic/dissolve_frame");
 
-    private static boolean uiTexturesReady = false, pickerTexturesReady = false;
+    private static volatile boolean uiTexturesReady = false;
+    private static boolean pickerTexturesReady = false;
+    private static final ConcurrentHashMap<Identifier, NativeImage> PREBUILT_UI_IMAGES = new ConcurrentHashMap<>();
     private static NativeImage pickerBrightImg, pickerAlphaImg;
     private static NativeImageBackedTexture pickerBrightTex, pickerAlphaTex;
 
@@ -752,6 +755,8 @@ public class CarpetGuiScreen extends Screen {
         private static double builtGuiScale = -1.0;
         private static int scratchSize = 128, originX = 32, originY = 92;
         private static Font customFontBase = null;
+        private static boolean fontBasesResolved = false;
+        private static final List<Font> LATIN_BASES = new ArrayList<>(), CJK_BASES = new ArrayList<>();
         private static final List<Font> LATIN_CHAIN = new ArrayList<>(), CJK_CHAIN = new ArrayList<>();
         private static final List<AtlasPage> PAGES = new ArrayList<>();
         private static final Map<Integer, Glyph> GLYPHS = new HashMap<>();
@@ -842,32 +847,42 @@ public class CarpetGuiScreen extends Screen {
             } catch (Throwable ignored) {}
         }
 
-        private static void buildFontChains(float bakePx) {
-            LATIN_CHAIN.clear(); CJK_CHAIN.clear();
-            if (customFontBase != null) {
-                Font f = customFontBase.deriveFont(Font.PLAIN, bakePx);
-                LATIN_CHAIN.add(f); CJK_CHAIN.add(f);
-            }
+        private static void resolveFontBasesIfNeeded() {
+            if (fontBasesResolved) return;
+            fontBasesResolved = true;
+            LATIN_BASES.clear(); CJK_BASES.clear();
+            int baseReserve = (customFontBase != null) ? 1 : 0;
             for (String n : new String[]{"Inter", "MiSans", "HarmonyOS Sans", "SF Pro Text", "SF Pro Display",
                     "Noto Sans", "Roboto", "Aptos", "BIZ UDPGothic", "Yu Gothic UI Semilight", "Yu Gothic",
                     "Hiragino Sans", "Yu Gothic UI", "Segoe UI Semilight", "Segoe UI", "Arial"}) {
                 Font f = new Font(n, Font.PLAIN, 1);
                 if (f.getFamily().equalsIgnoreCase(n)) {
-                    LATIN_CHAIN.add(f.deriveFont(Font.PLAIN, bakePx));
-                    if (LATIN_CHAIN.size() >= 2) break;
+                    LATIN_BASES.add(f);
+                    if (baseReserve + LATIN_BASES.size() >= 2) break;
                 }
             }
             for (String n : new String[]{"BIZ UDPGothic", "Noto Sans JP", "Noto Sans CJK JP", "Hiragino Sans",
                     "Yu Gothic UI Semilight", "Yu Gothic", "Yu Gothic UI", "Meiryo UI", "Meiryo", "MS UI Gothic"}) {
                 Font f = new Font(n, Font.PLAIN, 1);
                 if (f.getFamily().equalsIgnoreCase(n)) {
-                    CJK_CHAIN.add(f.deriveFont(Font.PLAIN, bakePx));
-                    if (CJK_CHAIN.size() >= 2) break;
+                    CJK_BASES.add(f);
+                    if (baseReserve + CJK_BASES.size() >= 2) break;
                 }
             }
-            Font d1 = new Font(Font.SANS_SERIF, Font.PLAIN, 1).deriveFont(Font.PLAIN, bakePx);
-            Font d2 = new Font(Font.DIALOG, Font.PLAIN, 1).deriveFont(Font.PLAIN, bakePx);
-            LATIN_CHAIN.add(d1); LATIN_CHAIN.add(d2); CJK_CHAIN.add(d1); CJK_CHAIN.add(d2);
+            Font d1 = new Font(Font.SANS_SERIF, Font.PLAIN, 1);
+            Font d2 = new Font(Font.DIALOG, Font.PLAIN, 1);
+            LATIN_BASES.add(d1); LATIN_BASES.add(d2); CJK_BASES.add(d1); CJK_BASES.add(d2);
+        }
+
+        private static void buildFontChains(float bakePx) {
+            resolveFontBasesIfNeeded();
+            LATIN_CHAIN.clear(); CJK_CHAIN.clear();
+            if (customFontBase != null) {
+                Font f = customFontBase.deriveFont(Font.PLAIN, bakePx);
+                LATIN_CHAIN.add(f); CJK_CHAIN.add(f);
+            }
+            for (Font base : LATIN_BASES) LATIN_CHAIN.add(base.deriveFont(Font.PLAIN, bakePx));
+            for (Font base : CJK_BASES) CJK_CHAIN.add(base.deriveFont(Font.PLAIN, bakePx));
         }
 
         private static Font selectFont(char c) {
@@ -3129,6 +3144,7 @@ public class CarpetGuiScreen extends Screen {
         }
         Thread t = new Thread(() -> {
             try {
+                prebuildUiImagesAsync();
                 CarpetGuiTranslations.getRuleName("");
                 SmoothFont.prewarmAwtSubsystem();
                 GlassSoundEngine.rebuildBankIfNeeded(false);
@@ -3277,30 +3293,68 @@ public class CarpetGuiScreen extends Screen {
         return ex;
     }
 
-    // 動的UIテクスチャ生成
+    private static void putPrebuiltIfAbsent(Identifier id, Supplier<NativeImage> builder) {
+        if (uiTexturesReady || PREBUILT_UI_IMAGES.containsKey(id)) return;
+        NativeImage img = builder.get();
+        if (uiTexturesReady) { img.close(); return; }
+        NativeImage prev = PREBUILT_UI_IMAGES.putIfAbsent(id, img);
+        if (prev != null) img.close();
+    }
+
+    private static NativeImage takePrebuiltOrBuild(Identifier id, Supplier<NativeImage> builder) {
+        NativeImage img = PREBUILT_UI_IMAGES.remove(id);
+        return (img != null) ? img : builder.get();
+    }
+
+    private static void prebuildUiImagesAsync() {
+        putPrebuiltIfAbsent(TEX_TRACK_PILL, () -> buildPillImage(TOGGLE_TEX_W, TOGGLE_TEX_H, 0xFFFFFFFF));
+        putPrebuiltIfAbsent(TEX_KNOB, () -> buildKnobImage(KNOB_TEX_SIZE));
+        putPrebuiltIfAbsent(TEX_SLIDER_KNOB, () -> buildSliderKnobImage(SLIDER_KNOB_TEX_SIZE));
+        putPrebuiltIfAbsent(TEX_GLASS_FILL, () -> buildGlassImage(ROUND_TEX_SIZE, ROUND_TEX_CORNER, false));
+        putPrebuiltIfAbsent(TEX_GLASS_BORDER, () -> buildGlassImage(ROUND_TEX_SIZE, ROUND_TEX_CORNER, true));
+        putPrebuiltIfAbsent(TEX_GLASS_LIQUID, () -> buildLiquidGlassImage(ROUND_TEX_SIZE, ROUND_TEX_CORNER));
+        putPrebuiltIfAbsent(TEX_GLASS_SHADOW, () -> buildGlassShadowImage(ROUND_TEX_SIZE, ROUND_TEX_CORNER));
+        putPrebuiltIfAbsent(TEX_RIPPLE, () -> buildRippleImage(FX_TEX_SIZE));
+        putPrebuiltIfAbsent(TEX_STAR_OFF, () -> buildStarImage(STAR_TEX_SIZE, false));
+        putPrebuiltIfAbsent(TEX_STAR_ON, () -> buildStarImage(STAR_TEX_SIZE, true));
+        putPrebuiltIfAbsent(TEX_RESET, () -> buildResetIconImage(ICON_TEX_SIZE));
+        putPrebuiltIfAbsent(TEX_SEARCH, () -> buildSearchIconImage(ICON_TEX_SIZE));
+        putPrebuiltIfAbsent(TEX_CLEAR, () -> buildClearIconImage(ICON_TEX_SIZE));
+        putPrebuiltIfAbsent(TEX_ARROW_DOWN, () -> buildChevronIconImage(ICON_TEX_SIZE, false));
+        putPrebuiltIfAbsent(TEX_ARROW_UP, () -> buildChevronIconImage(ICON_TEX_SIZE, true));
+        putPrebuiltIfAbsent(TEX_TRI_LEFT, () -> buildTriangleIconImage(ICON_TEX_SIZE, true));
+        putPrebuiltIfAbsent(TEX_TRI_RIGHT, () -> buildTriangleIconImage(ICON_TEX_SIZE, false));
+    }
+
+    // 動的UIテクスチャ生成（事前生成済みNativeImageを優先してGL登録のみ行う）
     private static void ensureUiTextures() {
         if (uiTexturesReady) return;
         uiTexturesReady = true;
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc == null || mc.getTextureManager() == null) return;
 
-        registerSmoothTex(mc, TEX_TRACK_PILL, buildPillImage(TOGGLE_TEX_W, TOGGLE_TEX_H, 0xFFFFFFFF));
-        registerSmoothTex(mc, TEX_KNOB, buildKnobImage(KNOB_TEX_SIZE));
-        registerSmoothTex(mc, TEX_SLIDER_KNOB, buildSliderKnobImage(SLIDER_KNOB_TEX_SIZE));
-        registerSmoothTex(mc, TEX_GLASS_FILL, buildGlassImage(ROUND_TEX_SIZE, ROUND_TEX_CORNER, false));
-        registerSmoothTex(mc, TEX_GLASS_BORDER, buildGlassImage(ROUND_TEX_SIZE, ROUND_TEX_CORNER, true));
-        registerSmoothTex(mc, TEX_GLASS_LIQUID, buildLiquidGlassImage(ROUND_TEX_SIZE, ROUND_TEX_CORNER));
-        registerSmoothTex(mc, TEX_GLASS_SHADOW, buildGlassShadowImage(ROUND_TEX_SIZE, ROUND_TEX_CORNER));
-        registerSmoothTex(mc, TEX_RIPPLE, buildRippleImage(FX_TEX_SIZE));
-        registerSmoothTex(mc, TEX_STAR_OFF, buildStarImage(STAR_TEX_SIZE, false));
-        registerSmoothTex(mc, TEX_STAR_ON, buildStarImage(STAR_TEX_SIZE, true));
-        registerSmoothTex(mc, TEX_RESET, buildResetIconImage(ICON_TEX_SIZE));
-        registerSmoothTex(mc, TEX_SEARCH, buildSearchIconImage(ICON_TEX_SIZE));
-        registerSmoothTex(mc, TEX_CLEAR, buildClearIconImage(ICON_TEX_SIZE));
-        registerSmoothTex(mc, TEX_ARROW_DOWN, buildChevronIconImage(ICON_TEX_SIZE, false));
-        registerSmoothTex(mc, TEX_ARROW_UP, buildChevronIconImage(ICON_TEX_SIZE, true));
-        registerSmoothTex(mc, TEX_TRI_LEFT, buildTriangleIconImage(ICON_TEX_SIZE, true));
-        registerSmoothTex(mc, TEX_TRI_RIGHT, buildTriangleIconImage(ICON_TEX_SIZE, false));
+        registerSmoothTex(mc, TEX_TRACK_PILL, takePrebuiltOrBuild(TEX_TRACK_PILL, () -> buildPillImage(TOGGLE_TEX_W, TOGGLE_TEX_H, 0xFFFFFFFF)));
+        registerSmoothTex(mc, TEX_KNOB, takePrebuiltOrBuild(TEX_KNOB, () -> buildKnobImage(KNOB_TEX_SIZE)));
+        registerSmoothTex(mc, TEX_SLIDER_KNOB, takePrebuiltOrBuild(TEX_SLIDER_KNOB, () -> buildSliderKnobImage(SLIDER_KNOB_TEX_SIZE)));
+        registerSmoothTex(mc, TEX_GLASS_FILL, takePrebuiltOrBuild(TEX_GLASS_FILL, () -> buildGlassImage(ROUND_TEX_SIZE, ROUND_TEX_CORNER, false)));
+        registerSmoothTex(mc, TEX_GLASS_BORDER, takePrebuiltOrBuild(TEX_GLASS_BORDER, () -> buildGlassImage(ROUND_TEX_SIZE, ROUND_TEX_CORNER, true)));
+        registerSmoothTex(mc, TEX_GLASS_LIQUID, takePrebuiltOrBuild(TEX_GLASS_LIQUID, () -> buildLiquidGlassImage(ROUND_TEX_SIZE, ROUND_TEX_CORNER)));
+        registerSmoothTex(mc, TEX_GLASS_SHADOW, takePrebuiltOrBuild(TEX_GLASS_SHADOW, () -> buildGlassShadowImage(ROUND_TEX_SIZE, ROUND_TEX_CORNER)));
+        registerSmoothTex(mc, TEX_RIPPLE, takePrebuiltOrBuild(TEX_RIPPLE, () -> buildRippleImage(FX_TEX_SIZE)));
+        registerSmoothTex(mc, TEX_STAR_OFF, takePrebuiltOrBuild(TEX_STAR_OFF, () -> buildStarImage(STAR_TEX_SIZE, false)));
+        registerSmoothTex(mc, TEX_STAR_ON, takePrebuiltOrBuild(TEX_STAR_ON, () -> buildStarImage(STAR_TEX_SIZE, true)));
+        registerSmoothTex(mc, TEX_RESET, takePrebuiltOrBuild(TEX_RESET, () -> buildResetIconImage(ICON_TEX_SIZE)));
+        registerSmoothTex(mc, TEX_SEARCH, takePrebuiltOrBuild(TEX_SEARCH, () -> buildSearchIconImage(ICON_TEX_SIZE)));
+        registerSmoothTex(mc, TEX_CLEAR, takePrebuiltOrBuild(TEX_CLEAR, () -> buildClearIconImage(ICON_TEX_SIZE)));
+        registerSmoothTex(mc, TEX_ARROW_DOWN, takePrebuiltOrBuild(TEX_ARROW_DOWN, () -> buildChevronIconImage(ICON_TEX_SIZE, false)));
+        registerSmoothTex(mc, TEX_ARROW_UP, takePrebuiltOrBuild(TEX_ARROW_UP, () -> buildChevronIconImage(ICON_TEX_SIZE, true)));
+        registerSmoothTex(mc, TEX_TRI_LEFT, takePrebuiltOrBuild(TEX_TRI_LEFT, () -> buildTriangleIconImage(ICON_TEX_SIZE, true)));
+        registerSmoothTex(mc, TEX_TRI_RIGHT, takePrebuiltOrBuild(TEX_TRI_RIGHT, () -> buildTriangleIconImage(ICON_TEX_SIZE, false)));
+
+        for (NativeImage leftover : PREBUILT_UI_IMAGES.values()) {
+            try { leftover.close(); } catch (Throwable ignored) {}
+        }
+        PREBUILT_UI_IMAGES.clear();
     }
 
     private static void ensurePickerTextures() {
@@ -3500,26 +3554,52 @@ public class CarpetGuiScreen extends Screen {
     private static NativeImage buildStarImage(int size, boolean filled) {
         NativeImage img = new NativeImage(size, size, true);
         double oR = size * 0.43, iR = oR * 0.41, cx = (size - 1.0) / 2.0, cy = cx + oR * 0.09;
-        double[] vx = new double[10], vy = new double[10];
+        double[] vx = new double[10], vy = new double[10], ex = new double[10], ey = new double[10], invL2 = new double[10];
         for (int i = 0; i < 10; i++) {
             double ang = -Math.PI / 2.0 + i * (Math.PI / 5.0), r = (i % 2 == 0) ? oR : iR;
             vx[i] = cx + r * Math.cos(ang); vy[i] = cy + r * Math.sin(ang);
         }
+        for (int i = 0, j = 9; i < 10; j = i++) {
+            double dx = vx[i] - vx[j], dy = vy[i] - vy[j];
+            ex[i] = dx; ey[i] = dy;
+            double l2 = dx * dx + dy * dy;
+            invL2[i] = (l2 > 1e-12) ? (1.0 / l2) : 0.0;
+        }
         double rr = size * 0.032, sw = size * 0.095, aa = size * 0.042;
+        double outerBound = oR + rr + aa + 1.5;
+        double innerBound = Math.max(0.0, iR - sw - rr - aa - 1.5);
+        double outerBound2 = outerBound * outerBound;
+        double innerBound2 = innerBound * innerBound;
         double[] offs = { -0.25, 0.25 };
         for (int y = 0; y < size; y++) {
+            double dyc = y - cy, dyc2 = dyc * dyc;
             int lum = (int) Math.round(clamp01(filled ? 1.0 - (y / (double) (size - 1)) * 0.10 : 1.0) * 255.0);
             for (int x = 0; x < size; x++) {
+                double dxc = x - cx, d2c = dxc * dxc + dyc2;
+                if (d2c > outerBound2) {
+                    img.setColorArgb(x, y, (lum << 16) | (lum << 8) | lum);
+                    continue;
+                }
+                if (d2c < innerBound2) {
+                    int a = filled ? 255 : 0;
+                    img.setColorArgb(x, y, (a << 24) | (lum << 16) | (lum << 8) | lum);
+                    continue;
+                }
                 double acc = 0.0;
                 for (double oy : offs) {
                     double sy = y + oy;
                     for (double ox : offs) {
                         double sx = x + ox;
-                        double minD = Double.MAX_VALUE; boolean in = false;
+                        double minD2 = Double.MAX_VALUE; boolean in = false;
                         for (int i = 0, j = 9; i < 10; j = i++) {
-                            minD = Math.min(minD, distToSegment(sx, sy, vx[j], vy[j], vx[i], vy[i]));
+                            double t = ((sx - vx[j]) * ex[i] + (sy - vy[j]) * ey[i]) * invL2[i];
+                            t = (t < 0.0) ? 0.0 : (t > 1.0 ? 1.0 : t);
+                            double pdx = sx - (vx[j] + ex[i] * t), pdy = sy - (vy[j] + ey[i] * t);
+                            double pd2 = pdx * pdx + pdy * pdy;
+                            if (pd2 < minD2) minD2 = pd2;
                             if (((vy[i] > sy) != (vy[j] > sy)) && (sx < (vx[j] - vx[i]) * (sy - vy[i]) / (vy[j] - vy[i]) + vx[i])) in = !in;
                         }
+                        double minD = Math.sqrt(minD2);
                         double sd = (in ? -minD : minD) - rr;
                         double cov = filled ? clamp01(0.5 - sd / aa) : clamp01(clamp01(0.5 - sd / aa) - clamp01(0.5 - (sd + sw) / aa));
                         acc += cov;
@@ -6476,7 +6556,7 @@ public class CarpetGuiScreen extends Screen {
             SmoothFont.ensureChars("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_-./:%()[]設定テーマ言語カラーサウンド背景BGMその他閉じる初期化 ", false);
             SmoothFont.uploadAllDirty();
         }
-        ensureChatFilterRegistered(); ensureSettingsLoaded(); ensureUiTextures();
+        ensureChatFilterRegistered(); ensureSettingsLoaded();
         bgSlideshowLastSwitchMs = System.currentTimeMillis();
         bgCrossfadeAlpha = 1.0f;
         if (!(bgRandom && usePhotoBackground && applyPrefetchedRandomBgIfReady(false))) {
@@ -7111,14 +7191,10 @@ public class CarpetGuiScreen extends Screen {
         float cg = ((coreRgb >>> 8) & 0xFF) / 255.0f;
         float cb = (coreRgb & 0xFF) / 255.0f;
 
-        // DrawContextのバッチを先にフラッシュし、直接GL描画後にステートを完全復元する
-        ctx.draw();
         Matrix4f mat = ctx.getMatrices().peek().getPositionMatrix();
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
         RenderSystem.disableCull();
-        RenderSystem.disableDepthTest();
-        RenderSystem.depthMask(false);
         RenderSystem.setShader(ShaderProgramKeys.POSITION_COLOR);
 
         // フェザーエッジ（左右エッジ→透明）の2層リボンで完全アンチエイリアス描画
@@ -7137,9 +7213,6 @@ public class CarpetGuiScreen extends Screen {
             drawTrailCapAA(mat, head.x, head.y, coreW * headAge, coreA * headAge * headAge, cr, cg, cb);
         }
 
-        RenderSystem.setShaderColor(1.0f, 1.0f, 1.0f, 1.0f);
-        RenderSystem.depthMask(true);
-        RenderSystem.enableDepthTest();
         RenderSystem.enableCull();
         RenderSystem.disableBlend();
     }
